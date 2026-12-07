@@ -327,8 +327,11 @@ export function dataUsed(account: string, except?: ID) {
 
 export function spritesUsed(account: string, adding?: { sha: string, bytes: number }) {
 	const sizes = new Map<string, number>();
-	for (const loaded of ownedDexes(account)) {
-		for (const image of loaded.uploads.values()) sizes.set(image.sha, image.bytes);
+	const owned = ownedDexes(account);
+	for (const loaded of owned) {
+		for (const image of loaded.uploads.values()) {
+			if (owned.some(dex => dex.row.dexid === image.dexid)) sizes.set(image.sha, image.bytes);
+		}
 	}
 	if (adding) sizes.set(adding.sha, adding.bytes);
 	return [...sizes.values()].reduce((total, bytes) => total + bytes, 0);
