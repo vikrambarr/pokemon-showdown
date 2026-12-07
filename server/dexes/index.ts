@@ -2086,9 +2086,6 @@ function validateFormat(loaded: LoadedDex, input: AnyObject, old?: FormatData): 
 		for (const field of ['gameType', ...FORMAT_LISTS, ...FORMAT_FLAGS]) {
 			if (from[field as keyof Format] !== undefined) data[field] = JSON.parse(json(from[field as keyof Format]));
 		}
-		if (old && (old.gameType || 'singles') !== (data.gameType || 'singles')) {
-			throw new Chat.ErrorMessage(`A format's game type can't change; make a new format instead.`);
-		}
 		data.from = from.id;
 		if (modOf(loaded, from.mod)) data.mod = from.mod;
 		else delete data.mod;
@@ -2098,9 +2095,6 @@ function validateFormat(loaded: LoadedDex, input: AnyObject, old?: FormatData): 
 		if (field === 'name' || field === 'from' || field === 'id') continue;
 		if (field === 'gameType') {
 			if (!GAME_TYPES.includes(value)) throw new Chat.ErrorMessage(`"gameType" must be one of: ${GAME_TYPES.join(', ')}.`);
-			if (old && (old.gameType || 'singles') !== value) {
-				throw new Chat.ErrorMessage(`A format's game type can't change; make a new format instead.`);
-			}
 		} else if (FORMAT_LISTS.includes(field)) {
 			if (!Array.isArray(value) || value.length > 512 || value.some(rule => typeof rule !== 'string' || rule.length > 100)) {
 				throw new Chat.ErrorMessage(`"${field}" must be a list of rule names.`);

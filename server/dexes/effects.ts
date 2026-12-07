@@ -170,7 +170,10 @@ export const EDITABLE: { [table in EffectTable]: string[] } = {
 		...MOVE_BOOLEANS, 'desc', 'shortDesc', 'animations',
 	],
 	Abilities: ['flags', 'suppressWeather', 'desc', 'shortDesc'],
-	Items: ['fling', 'naturalGift', 'boosts', 'ignoreKlutz', 'spritenum', 'desc', 'shortDesc'],
+	Items: [
+		'fling', 'naturalGift', 'boosts', 'itemUser', 'forcedForme', 'megaStone', 'zMove', 'zMoveFrom', 'zMoveType',
+		'onPlate', 'onMemory', 'onDrive', ...ITEM_BOOLEANS, 'spritenum', 'desc', 'shortDesc',
+	],
 	Conditions: ['duration', 'counterMax', 'noCopy', 'affectsFainted', 'desc', 'shortDesc'],
 };
 
