@@ -39,6 +39,7 @@ export interface DexRow {
 	parents: ID[];
 	official: boolean;
 	visibility: Visibility;
+	password?: string | null;
 	description: string;
 	effectlists: { [table in ListTable]?: { added?: ID[], removed?: ID[] } };
 	created: number;
@@ -902,6 +903,10 @@ export function battleData(formatid: string) {
 	return { hash: loaded.data.hash, format: formatData(loaded, data, toID(formatid)), ...(mod ? { engine: mod } : {}) };
 }
 
+export function hiddenFormat(formatid: string) {
+	return currentDexes().get(formatDexes.get(toID(formatid))!)?.row.visibility === 'private';
+}
+
 function saveLayer(loaded: LoadedDex) {
 	const { data } = loaded;
 	if (savedLayers.has(data.hash)) return;
@@ -1057,6 +1062,10 @@ async function setVisibilityImpl(loaded: LoadedDex, visibility: string) {
 		throw new Chat.ErrorMessage(`A dex can be ${VISIBILITIES.join(' or ')}.`);
 	}
 	await database().query(SQL`UPDATE dexes SET visibility = ${visibility} WHERE dexid = ${loaded.row.dexid}`);
+	if (visibility === 'private') {
+		await database().query(SQL`UPDATE dexes SET password = ${crypto.randomBytes(16).toString('hex')}
+			WHERE dexid = ${loaded.row.dexid} AND password IS NULL`);
+	}
 	return save(loaded);
 }
 

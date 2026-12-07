@@ -46,6 +46,7 @@ import { type PartialModlogEntry, mainModlog } from './modlog';
 import { Replays } from './replays';
 import * as crypto from 'crypto';
 import type { SubProcessesConfig } from './config-loader';
+import { hiddenFormat } from './dexes';
 
 /*********************************************************
  * the Room object.
@@ -2290,6 +2291,7 @@ export const Rooms = {
 			room.setPrivate(room.parent.settings.isPrivate || false);
 		} else {
 			game.checkPrivacySettings(options);
+			if (!room.settings.isPrivate && hiddenFormat(options.format)) room.setPrivate('hidden');
 		}
 
 		for (const p of players) {

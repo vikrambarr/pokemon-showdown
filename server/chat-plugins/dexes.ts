@@ -59,6 +59,30 @@ async function viewer(user: User) {
 	}
 }
 
+const opened = new WeakMap<User, Set<ID>>();
+
+function open(user: User, loaded: Dexes.LoadedDex) {
+	if (!opened.has(user)) opened.set(user, new Set());
+	opened.get(user)!.add(loaded.row.dexid);
+}
+
+async function readable(user: User, target: string) {
+	let loaded = Dexes.viewDex(target);
+	const [, name, password] = /^(.*)-(\w+)pw$/.exec(target.trim()) || [];
+	if (!loaded && name) {
+		loaded = Dexes.viewDex(name);
+		if (loaded?.row.password === password) open(user, loaded);
+	}
+	if (!loaded || opened.get(user)?.has(loaded.row.dexid)) return loaded;
+	return Dexes.listed(loaded, await viewer(user)) ? loaded : undefined;
+}
+
+async function checkBase(user: User, base: string) {
+	for (const part of base.split('+')) {
+		if (Dexes.findDex(part) && !await readable(user, part)) throw new Chat.ErrorMessage(`There's no dex called "${part.trim()}".`);
+	}
+}
+
 async function owned(user: User, name: string) {
 	const loaded = Dexes.getDex(name);
 	if (loaded.row.ownerid !== await Dexes.accountOf(user) && !user.can('bypassall')) {
@@ -90,6 +114,7 @@ async function applyEdit(user: User, dexid: string, edit: AnyObject) {
 	if (edit.editor) loaded = await Dexes.setEditor(loaded, `${edit.editor}`, !!edit.add);
 	if (edit.clear) loaded = await Dexes.clearDex(loaded);
 	let stale: string[] = [];
+	if (edit.base !== undefined) await checkBase(user, `${edit.base}`);
 	if (edit.base !== undefined) ({ loaded, stale } = await Dexes.setBase(loaded, `${edit.base}`));
 	const skipped: string[] = [];
 	if (edit.addpokemon) {
@@ -350,6 +375,7 @@ function summary(loaded: Dexes.LoadedDex) {
 		owner: loaded.row.ownername,
 		editors: [...loaded.editors.values()],
 		visibility: loaded.row.visibility,
+		...(loaded.row.visibility === 'private' ? { password: loaded.row.password } : {}),
 		description: loaded.row.description,
 		created: loaded.row.created,
 		updated: loaded.row.updated,
@@ -396,7 +422,7 @@ async function forkHTML(user: User, target: string) {
 	const [dexName, sourceName, kind, rest] = args(target, 4, usage);
 	const [name, flag] = rest.split(',').map(part => part.trim());
 	const frozen = toID(flag) === 'static';
-	const source = sourceDex(sourceName);
+	const source = await sourceDex(user, sourceName);
 	const table = toAnyTable(kind);
 	if (source.row.official && (table === 'Pokedex' || Dexes.LIST_TABLES.includes(table as Dexes.ListTable))) {
 		return addHTML(await Dexes.editable(user, dexName), source, table as 'Pokedex' | Dexes.ListTable, [name], frozen);
@@ -415,7 +441,7 @@ async function forkLineHTML(user: User, target: string) {
 	const [dexName, sourceName, rest] = args(target, 3, `/crq dexforkline [your dex], [from dex], [pokemon], [static]`);
 	const [name, flag] = rest.split(',').map(part => part.trim());
 	const frozen = toID(flag) === 'static';
-	const source = sourceDex(sourceName);
+	const source = await sourceDex(user, sourceName);
 	if (source.row.official) {
 		const line = Dexes.evoLine(source, name).map(species => species.name);
 		return addHTML(await Dexes.editable(user, dexName), source, 'Pokedex', line, frozen);
@@ -431,8 +457,8 @@ async function forkLineHTML(user: User, target: string) {
 	return buf;
 }
 
-function sourceDex(name: string) {
-	const source = Dexes.viewDex(name);
+async function sourceDex(user: User, name: string) {
+	const source = await readable(user, name);
 	if (!source) throw new Chat.ErrorMessage(`There's no dex called "${name}".`);
 	return source;
 }
@@ -559,13 +585,13 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 			sprites: account ? Dexes.spritesUsed(account) : 0, spriteLimit: Dexes.MAX_SPRITE_STORAGE,
 		};
 	},
-	dex(target) {
-		const loaded = Dexes.viewDex(target);
+	async dex(target, user) {
+		const loaded = await readable(user, target);
 		if (!loaded) return null;
 		return { ...summary(loaded), ...Dexes.clientData(loaded), parentids: loaded.row.parents };
 	},
-	dexentries(target) {
-		const loaded = Dexes.viewDex(target);
+	async dexentries(target, user) {
+		const loaded = await readable(user, target);
 		if (!loaded) return null;
 		return dexEntries(loaded);
 	},
@@ -578,12 +604,14 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 		const [uploadid, input] = Utils.splitFirst(target, ',').map(part => part.trim());
 		return { uploadid, credits: await Credits.setCredits(user, uploadid, parseJSON(input).credits) };
 	},
-	async dexeditors(target) {
-		return { people: await Credits.people(target.trim()) };
+	async dexeditors(target, user) {
+		const loaded = await readable(user, target);
+		return { people: loaded ? await Credits.people(loaded.row.dexid) : [] };
 	},
 	async dexcreditsearch(target, user) {
 		const [dexid, query] = Utils.splitFirst(target, ',').map(part => part.trim());
-		return { profiles: await Credits.suggestions(user, dexid, query) };
+		const loaded = await readable(user, dexid);
+		return { profiles: await Credits.suggestions(user, loaded?.row.dexid || '', query) };
 	},
 	async dexupload(target, user) {
 		return { url: await uploadURL(user, target) };
@@ -597,6 +625,7 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 	async dexcreate(target, user) {
 		checkEnabled(user);
 		const input = parseJSON(target);
+		await checkBase(user, `${input.base || 'gen9'}`);
 		let loaded = await Dexes.createDex(user, `${input.name || ''}`, `${input.base || 'gen9'}`);
 		if (input.visibility === 'private') loaded = await Dexes.setVisibility(loaded, 'private');
 		return { id: loaded.row.dexid };
@@ -619,25 +648,27 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 	},
 	async dexformat(target, user) {
 		const [formatid, draft] = Utils.splitFirst(target, ',').map(part => part.trim());
-		if (!draft) return Dexes.formatDetails(formatid);
 		const details = Dexes.formatDetails(formatid);
+		const owner = details && Dexes.findDex(details.dexid);
+		if (owner) open(user, owner);
+		if (!draft) return details;
 		if (details) await Dexes.editable(user, details.dexid);
 		return Dexes.formatDetails(formatid, parseJSON(draft));
 	},
 	dexrules(target) {
 		return Dexes.formatRules(target);
 	},
-	dexsource(target) {
+	async dexsource(target, user) {
 		const [dexid, from, kind] = Utils.splitFirst(target, ',', 2).map(part => part.trim());
-		const loaded = Dexes.findDex(dexid);
+		const loaded = await readable(user, dexid);
 		if (!loaded) return null;
 		const table = toID(kind) && toID(kind) !== 'pokemon' ? toTable(kind) : 'Pokedex';
 		if (table !== 'Pokedex' && !Dexes.LIST_TABLES.includes(table as Dexes.ListTable)) return null;
 		return { species: Dexes.sourceIds(loaded, table as 'Pokedex' | Dexes.ListTable, from) };
 	},
-	dexeffect(target) {
+	async dexeffect(target, user) {
 		const [dexid, kind, name] = Utils.splitFirst(target, ',', 2).map(part => part.trim());
-		const loaded = Dexes.viewDex(dexid);
+		const loaded = await readable(user, dexid);
 		const table = EFFECT_TABLES[toID(kind)];
 		if (!loaded || !table) return null;
 		if (table === 'Conditions') return { dexid: loaded.row.dexid, ...conditionEditor(loaded, toID(name)) };

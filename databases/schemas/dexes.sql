@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS dexes (
 ALTER TABLE dexes ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
 ALTER TABLE dexes ADD COLUMN IF NOT EXISTS effectlists JSONB NOT NULL DEFAULT '{}';
 ALTER TABLE dexes DROP COLUMN IF EXISTS pool;
+ALTER TABLE dexes ADD COLUMN IF NOT EXISTS password TEXT;
+UPDATE dexes SET password = replace(gen_random_uuid()::text, '-', '') WHERE visibility = 'private' AND password IS NULL;
 
 CREATE INDEX IF NOT EXISTS dexes_ownerid ON dexes (ownerid);
 
