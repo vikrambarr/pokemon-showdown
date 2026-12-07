@@ -132,7 +132,11 @@ const object = (fields: Fields): Check => (value, field, data, old) => {
 	return checkFields(value, isObject(old) ? old : undefined, fields, `${field}.`, data);
 };
 
-const type = slot('type');
+const type: Check = (value, field, data, old) => {
+	const name = slot('type')(value, field, data, old) as string;
+	if (data.TypeChart[toID(name)]?.isNonstandard === 'Future') fail(field, `${name} isn't a type in this generation.`);
+	return name;
+};
 const category = slot('category');
 const stat = slot('stat', { value: 'atk' });
 const status = slot('status');

@@ -101,14 +101,17 @@ const FIELDS = new Map<string, Field>([
 		const types = list(value, 'types', type => (type === '???' ? type : fromDex(dex.types, type, 'type')));
 		if (types.length > 4) throw new Chat.ErrorMessage(`A Pokemon can have at most 4 types.`);
 		if (new Set(types).size < types.length) throw new Chat.ErrorMessage(`A Pokemon can't have the same type twice.`);
+		const future = types.find(type => dex.types.get(type).isNonstandard === 'Future');
+		if (future) throw new Chat.ErrorMessage(`${future} isn't a type in Gen ${dex.gen}.`);
 		return types;
 	}],
-	['baseStats', value => {
+	['baseStats', (value, dex) => {
 		if (!value || typeof value !== 'object' || Object.keys(value).some(stat => !STATS.includes(stat))) {
 			throw new Chat.ErrorMessage(`"baseStats" must be an object with ${STATS.join(', ')}.`);
 		}
 		const baseStats: AnyObject = {};
 		for (const stat of STATS) baseStats[stat] = number((value as AnyObject)[stat], `baseStats.${stat}`, 0, 255, true);
+		if (dex.gen === 1) baseStats.spd = baseStats.spa;
 		return baseStats;
 	}],
 	['abilities', (value, dex) => {
