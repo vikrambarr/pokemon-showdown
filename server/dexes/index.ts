@@ -3,7 +3,8 @@ import * as crypto from 'crypto';
 import { FS, Utils } from '../../lib';
 import { SQL, PGDatabase } from '../../lib/database';
 import {
-	baseEffect, buildBase, buildDex, buildFormat, EFFECT_TABLES, fusedEngine, isBuiltDex, isObject, releaseDex, type DexLayer,
+	baseEffect, buildBase, buildDex, buildFormat, canStack, EFFECT_TABLES, fusedEngine, isBuiltDex, isObject, releaseDex,
+	type DexLayer,
 	type EffectTable,
 } from '../../sim/dex-custom';
 import { handlersOf } from '../../sim/dex-handlers';
@@ -387,9 +388,18 @@ function formatMods(loaded: LoadedDex) {
 		};
 		const champions = Object.keys(Dex.dexes).filter(id => id.startsWith('champions') && builtOn(id) &&
 			Dex.mod(Dex.mod(id).includeData().parentMod!).currentMod === own);
-		formatModsCache.set(own, ['', ...new Set([...champions, ...[...used].filter(builtOn)])]);
+		formatModsCache.set(own, [
+			'', ...new Set([...champions, ...[...used].filter(builtOn)]),
+			...[...used].filter(id => canStack(Dex, own, id)).map(id => `${own}${id}`),
+		]);
 	}
 	return formatModsCache.get(own)!;
+}
+
+function modName(loaded: LoadedDex, mod: string) {
+	const own = Dex.mod(loaded.row.mod).currentMod;
+	const id = mod.startsWith(own) ? mod.slice(own.length) : '';
+	return id && canStack(Dex, own, id) ? `${own} + ${id}` : mod || loaded.row.mod;
 }
 
 function modOf(loaded: LoadedDex, mod?: string) {
@@ -818,8 +828,8 @@ export function formatDetails(formatid: string, draft?: AnyObject) {
 	}
 	const details = {
 		id, name: data.name, dex: loaded.row.name, dexid: loaded.row.dexid,
-		mod: modOf(loaded, data.mod) || (genDexes.has(loaded.row.dexid) ? validator.format.mod : loaded.row.mod),
-		mods: formatMods(loaded).map(mod => ({ id: mod, name: mod || loaded.row.mod })),
+		mod: modName(loaded, modOf(loaded, data.mod) || (genDexes.has(loaded.row.dexid) ? validator.format.mod : '')),
+		mods: formatMods(loaded).map(mod => ({ id: mod, name: modName(loaded, mod) })),
 		gameType: data.gameType || 'singles', ruleset: data.ruleset || [],
 		banlist: data.banlist || [], unbanlist: data.unbanlist || [], restricted: data.restricted || [],
 		tiers: (data as AnyObject).tiers || {}, tierview: (data as AnyObject).tierview || '',

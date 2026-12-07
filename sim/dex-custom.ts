@@ -281,7 +281,7 @@ function worldPokedex(data: DexLayer, base: typeof Dex) {
 const fusedEngines = new Set<string>();
 
 export function isBuiltDex(mod: string) {
-	return built.has(mod) || fusedEngines.has(mod);
+	return built.has(mod) || fusedEngines.has(mod) || stacked.has(mod);
 }
 
 function mergeEntry(
@@ -452,8 +452,65 @@ export function copyEngine(dex: ModdedDex, mod: string, tables: readonly string[
 	}
 }
 
+const STACKED_TABLES = ['Moves', 'Abilities', 'Items', 'Conditions', 'Rulesets', 'FormatsData', 'TypeChart', 'Scripts'];
+const STACKED_SKIPPED = ['init', 'inherit', 'gen'];
+
+function changedKeys(entry: AnyObject, original: AnyObject | undefined) {
+	return Object.keys(entry).filter(key => !original || (entry[key] !== original[key] &&
+		(typeof entry[key] === 'function' || JSON.stringify(entry[key]) !== JSON.stringify(original[key]))));
+}
+
+export function canStack(base: typeof Dex, engine: string, id: string) {
+	const own = base.mod(engine);
+	const root = base.mod(`gen${own.gen}`);
+	if (own === root || !base.dexes[id] || isBuiltDex(id)) return false;
+	const mod = base.mod(id);
+	if (mod === own || mod === root || mod.gen !== own.gen || base.mod(mod.parentMod) !== root) return false;
+	return ['Pokedex', 'Learnsets'].every(table => {
+		const entries: AnyObject = (mod.data as AnyObject)[table];
+		return Object.keys(entries).every(id => entries[id] === (root.data as AnyObject)[table][id]);
+	});
+}
+
+const stacked = new Set<string>();
+
+function stackedEngine(base: typeof Dex, engine: string) {
+	base.mod('base');
+	if (base.dexes[engine]) return base.mod(engine);
+	const ownid = Object.keys(base.dexes).find(id => engine.startsWith(id) && base.dexes[engine.slice(id.length)] &&
+		canStack(base, id, engine.slice(id.length)));
+	if (!ownid) return base.mod(engine);
+	const own = base.mod(ownid);
+	const mod: AnyObject = base.mod(engine.slice(ownid.length)).data;
+	const root: AnyObject = base.mod(`gen${own.gen}`).data;
+	const dex = new base.ModdedDex(engine);
+	dex.parentMod = own.currentMod;
+	dex.gen = own.gen;
+	const dataCache: AnyObject = { ...own.data };
+	for (const table of STACKED_TABLES) {
+		const target: AnyObject = dataCache[table] = { ...dataCache[table] };
+		for (const id in mod[table]) {
+			const entry = mod[table][id];
+			const original = root[table][id];
+			if (entry === original || (table === 'Scripts' && STACKED_SKIPPED.includes(id))) continue;
+			if (!isObject(entry) || !isObject(target[id])) {
+				target[id] = entry;
+				continue;
+			}
+			target[id] = { ...target[id] };
+			for (const key of changedKeys(entry, original)) target[id][key] = entry[key];
+		}
+	}
+	dex.dataCache = dataCache as ModdedDex['dataCache'];
+	dex.getAlias = alias => own.getAlias(alias);
+	dex.forGen = gen => (!gen || gen === dex.gen ? dex : base.forGen(gen));
+	base.dexes[engine] = dex;
+	stacked.add(engine);
+	return dex;
+}
+
 export function fusedEngine(base: typeof Dex, engine: string) {
-	const original = base.mod(engine);
+	const original = stackedEngine(base, engine);
 	const id = `${original.currentMod}fusions`;
 	if (base.dexes[id]) return base.dexes[id];
 	const dex = new base.ModdedDex(id);
