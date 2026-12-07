@@ -538,8 +538,7 @@ const sentSummaries = new WeakMap<Connection, Map<ID, string>>();
 export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 	async dexes(target, user) {
 		const account = await viewer(user);
-		const list = toID(target) ? Dexes.search(target, account) :
-			[...Dexes.dexes.values()].filter(loaded => Dexes.listed(loaded, account));
+		const list = [...Dexes.dexes.values()].filter(loaded => Dexes.shown(loaded, account));
 		const sent = sentSummaries.get(this.connection);
 		const digests = new Map<ID, string>();
 		sentSummaries.set(this.connection, digests);
@@ -549,6 +548,9 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 			digests.set(data.id, digest);
 			return sent?.get(data.id) === digest ? { id: data.id } : data;
 		});
+	},
+	async dexsearch(target, user) {
+		return { dexes: Dexes.search(target, await viewer(user)).map(summary) };
 	},
 	async dexstorage(target, user) {
 		const account = await viewer(user);

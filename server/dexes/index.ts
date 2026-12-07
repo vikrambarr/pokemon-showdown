@@ -67,6 +67,7 @@ export const MAX_PARENTS = 8;
 export const MAX_EDITORS = 8;
 export const MAX_DESCRIPTION = 512;
 export const VISIBILITIES = ['public', 'private'];
+const MAX_SEARCH_RESULTS = 50;
 
 const GAME_TYPES = ['singles', 'doubles', 'triples', 'multi', 'freeforall'];
 const FORMAT_LISTS = ['ruleset', 'banlist', 'unbanlist', 'restricted'];
@@ -1026,9 +1027,16 @@ export function listed(loaded: LoadedDex, account: string | null) {
 		(!!account && (loaded.row.ownerid === account || loaded.editors.has(account)));
 }
 
+export function shown(loaded: LoadedDex, account: string | null) {
+	return loaded.row.official || (!!account && (loaded.row.ownerid === account || loaded.editors.has(account)));
+}
+
 export function search(text: string, account: string | null) {
 	const query = toID(text);
-	return [...currentDexes().values()].filter(loaded => listed(loaded, account) && toID(loaded.row.name).includes(query));
+	if (!query) return [];
+	return [...currentDexes().values()].filter(loaded => listed(loaded, account) && (
+		[loaded.row.name, loaded.row.ownername, ...loaded.editors.values()].some(name => toID(name).includes(query))
+	)).slice(0, MAX_SEARCH_RESULTS);
 }
 
 async function setVisibilityImpl(loaded: LoadedDex, visibility: string) {
