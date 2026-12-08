@@ -144,7 +144,10 @@ const FIELDS = new Map<string, Field>([
 		return { M, F };
 	}],
 	['prevo', (value, dex, names) => relative(value, 'prevo', dex, names)],
-	['evos', (value, dex, names) => list(value, 'evos', evo => relative(evo, 'evos', dex, names))],
+	['evos', (value, dex, names) => {
+		if (!Array.isArray(value)) throw new Chat.ErrorMessage(`"evos" must be a list.`);
+		return value.map(evo => relative(evo, 'evos', dex, names));
+	}],
 	['evoType', value => fromList(value, EVO_TYPES, 'evoType')],
 	['evoLevel', value => number(value, 'evoLevel', 1, 100, true)],
 	['evoItem', (value, dex) => fromDex(dex.items, value, 'item')],
@@ -228,14 +231,20 @@ export function validateEntry(
 	}
 
 	const data: AnyObject = { ...old?.data, name: official ? official.name : name };
+	if (input.evos) {
+		const kept: string[] = (old ? resolveSpecies(dex, old, original) : official)?.evos || [];
+		for (const evo of kept) {
+			if (!names.has(toID(evo))) names.set(toID(evo), evo);
+		}
+	}
 	for (const field in input) {
 		if (['name', 'inheritsFrom', 'learnset'].includes(field)) continue;
 		const check = FIELDS.get(field);
 		if (!check) {
 			throw new Chat.ErrorMessage(`"${field}" isn't something you can set. You can set: ${[...FIELDS.keys()].join(', ')}.`);
 		}
-		if (input[field] === null && !original && (official?.[field] ?? officialTiers?.[field]) !== undefined &&
-			!REQUIRED_FIELDS.includes(field)) {
+		if (input[field] === null && (field === 'prevo' || (!original &&
+			(official?.[field] ?? officialTiers?.[field]) !== undefined && !REQUIRED_FIELDS.includes(field)))) {
 			data[field] = null;
 		} else if (input[field] === null) {
 			delete data[field];
@@ -246,6 +255,9 @@ export function validateEntry(
 	if (official && (input.baseSpecies !== undefined || input.forme !== undefined)) {
 		throw new Chat.ErrorMessage(`${official.name} already exists, so its base species and forme can't change.`);
 	}
+	if ([data.prevo, ...(Array.isArray(data.evos) ? data.evos : [])].some(other => toID(other) === speciesid)) {
+		throw new Chat.ErrorMessage(`${name} can't evolve into itself.`);
+	}
 	if (data.forme && !data.baseSpecies) throw new Chat.ErrorMessage(`A "forme" needs a "baseSpecies".`);
 	if (data.baseSpecies) {
 		const prefix = `${data.baseSpecies}-`;
@@ -255,6 +267,14 @@ export function validateEntry(
 		}
 	}
 	const base: AnyObject | undefined = original?.species || official || (inheritsfrom ? dex.data.Pokedex[inheritsfrom] : undefined);
+	if (original && Array.isArray(data.evos)) {
+		const from: string[] = original.species.evos || [];
+		const has = (evos: string[], evo: string) => evos.some(other => toID(other) === toID(evo));
+		const added = data.evos.filter((evo: string) => !has(from, evo));
+		const removed = from.filter(evo => !has(data.evos, evo));
+		if (added.length || removed.length) data.evos = { added, removed };
+		else delete data.evos;
+	}
 	for (const field of MERGED_FIELDS) {
 		if (!isObject(input[field]) || !isObject(base?.[field])) continue;
 		const changed: AnyObject = {};
@@ -291,6 +311,12 @@ export function resolveSpecies(dex: ModdedDex, entry: SpeciesEntry, original?: O
 	for (const field of MERGED_FIELDS) {
 		if (!isObject(data[field]) || !isObject(base[field])) continue;
 		data[field] = Object.fromEntries(Object.entries({ ...base[field], ...data[field] }).filter(([, value]) => value !== null));
+	}
+	if (isObject(data.evos)) {
+		const { added, removed } = data.evos as { added: string[], removed: string[] };
+		const has = (evos: string[], evo: string) => evos.some(other => toID(other) === toID(evo));
+		const from: string[] = base.evos || [];
+		data.evos = [...from.filter(evo => !has(removed, evo)), ...added.filter(evo => !has(from, evo))];
 	}
 	if (official) return { ...base, ...data };
 	return { ...base, ...data, num: entry.num, gen: dex.gen };
@@ -355,4 +381,64 @@ export function resolveEntries(dex: ModdedDex, entries: Iterable<SpeciesEntry>, 
 		if (!base.otherFormes?.includes(forme.name)) base.otherFormes = [...base.otherFormes || [], forme.name];
 	}
 	return { Pokedex, Learnsets, FormatsData };
+}
+
+export function linkEvolutions(
+	dex: ModdedDex, Pokedex: AnyObject, species: string[], world: Set<string>, entries: Map<ID, SpeciesEntry>
+) {
+	const get = (id: string): AnyObject | undefined => Pokedex[id] || dex.data.Pokedex[id];
+	const idOf = (name: unknown) => {
+		const id = toID(name);
+		return get(id) || !dex.species.get(id).exists ? id : dex.species.get(id).id;
+	};
+	const listed = new Set(species);
+	const all = new Set([...Object.keys(dex.data.Pokedex), ...Object.keys(Pokedex)]);
+	const inDex = new Set([...all].filter(id => listed.has(id) || !world.has(id)));
+	const listing = new Map<string, string[]>();
+	for (const id of [...all].sort()) {
+		for (const evo of get(id)!.evos || []) {
+			const child = idOf(evo);
+			if (get(child) || child === id) continue;
+			if (!listing.has(child)) listing.set(child, []);
+			listing.get(child)!.push(id);
+		}
+	}
+	const parentOf = (id: string): string => {
+		const own = entries.get(id as ID)?.data.prevo;
+		if (own !== undefined) return idOf(own);
+		const data = get(id);
+		return data ? idOf(data.prevo) : listing.get(id)?.[0] || '';
+	};
+	const children = new Map<string, string[]>();
+	const prevos = new Map<string, string>();
+	for (const id of inDex) {
+		const seen = [id];
+		let parent = parentOf(id);
+		while (parent && !inDex.has(parent) && !seen.includes(parent)) {
+			seen.push(parent);
+			parent = parentOf(parent);
+		}
+		if (!parent || seen.includes(parent)) continue;
+		prevos.set(id, parent);
+		if (!children.has(parent)) children.set(parent, []);
+		children.get(parent)!.push(id);
+	}
+	const baseOf = (id: string) => toID(get(id)!.baseSpecies) || id;
+	const evolutions: { [id: string]: { prevo?: string, evos?: string[] } } = {};
+	for (const id of listed) {
+		const data = get(id);
+		if (!data) continue;
+		const prevo = prevos.has(id) ? get(prevos.get(id)!)!.name : '';
+		const order: string[] = (data.evos || []).map(idOf);
+		const rank = (evo: string) => (order.includes(evo) ? order.indexOf(evo) : order.length);
+		const kept = order.filter(evo => inDex.has(evo) && prevos.get(evo) !== id &&
+			entries.get(evo as ID)?.data.prevo !== null && (!prevos.has(evo) || baseOf(prevos.get(evo)!) === baseOf(id)));
+		const evos = [...new Set([...children.get(id) || [], ...kept])].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+			.map(evo => get(evo)!.name);
+		const links = {
+			...((data.prevo || '') === prevo ? {} : { prevo }), ...((data.evos || []).join() === evos.join() ? {} : { evos }),
+		};
+		if (Object.keys(links).length) evolutions[id] = links;
+	}
+	return evolutions;
 }

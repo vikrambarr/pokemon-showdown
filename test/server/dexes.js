@@ -1235,4 +1235,99 @@ describe('Dexes', () => {
 			await db.query(SQL`DROP FUNCTION delay_fork()`);
 		}
 	});
+
+	it('should link evolutions around Pokemon that are taken out, and relink them when they come back', async () => {
+		await fixture();
+		const validate = (species, moves) => TeamValidatorAsync.get(formatOf('Mocha Dex', 'OU')).validateTeam(Teams.pack([{
+			species, ability: 'Static', moves, evs: { hp: 4 }, nature: 'Modest',
+		}]));
+		const species = name => byName('mochadex').dex.species.get(name);
+		assert.equal((await validate('Raichu', ['celebrate'])).charAt(0), '1');
+		await Dexes.deletePokemon(byName('mochadex'), ['Pikachu']);
+		assert.equal(species('Raichu').prevo, 'Pichu');
+		assert.deepEqual(species('Pichu').evos, ['Raichu', 'Raichu-Alola']);
+		assert.equal(species('Pichu').nfe, true);
+		assert.match(await validate('Raichu', ['celebrate']), /can't learn Celebrate/);
+		const learns = name => Dex.mod('gen9').species.getLearnsetData(name).learnset;
+		const baby = Object.keys(learns('pichu')).find(move => learns('pichu')[move].some(source => source.startsWith('9')) &&
+			!learns('pikachu')[move] && !learns('raichu')[move]);
+		assert.equal((await validate('Raichu', [baby])).charAt(0), '1');
+		assert.deepEqual(Dexes.evoLine(byName('mochadex'), 'Raichu').map(each => each.name), ['Pichu', 'Raichu', 'Raichu-Alola']);
+		await Dexes.deletePokemon(byName('mochadex'), ['Pichu']);
+		assert.equal(species('Raichu').prevo, '');
+		assert.match(await validate('Raichu', [baby]), /can't learn/);
+		await Dexes.deletePokemon(byName('mochadex'), ['Raichu', 'Raichu-Alola']);
+		await Dexes.addPokemon(byName('mochadex'), '', ['Pikachu']);
+		assert.equal(species('Pikachu').prevo, '');
+		assert.deepEqual(species('Pikachu').evos, []);
+		assert.equal(species('Pikachu').nfe, false);
+		await Dexes.addPokemon(byName('mochadex'), '', ['Pichu', 'Raichu']);
+		assert.equal(species('Raichu').prevo, 'Pikachu');
+		assert.equal(species('Pikachu').prevo, 'Pichu');
+		assert.deepEqual(species('Pichu').evos, ['Pikachu']);
+		assert.equal(byName('mochadex').data.evolutions, undefined);
+		assert.equal((await validate('Raichu', ['celebrate'])).charAt(0), '1');
+	});
+
+	it('should keep both sides of an evolution in step', async () => {
+		await fixture();
+		const species = name => byName('mochadex').dex.species.get(name);
+		const stored = name => byName('mochadex').entries.get(toID(name)).data;
+		const put = input => Dexes.putEntry(byName('mochadex'), input);
+		await put({ name: 'Voltling', inheritsFrom: 'Pichu', learnset: { spore: ['9L1'] } });
+		await put({ name: 'Voltmax', inheritsFrom: 'Raichu', learnset: { thunder: ['9M'] } });
+		await put({ name: 'Voltlet', prevo: 'Voltling', learnset: { sacredfire: ['9L1'] } });
+		assert.deepEqual(stored('Voltling').evos, ['Voltlet']);
+		await put({ name: 'Voltlet', evos: ['Voltmax'] });
+		assert.equal(stored('Voltmax').prevo, 'Voltlet');
+		assert.deepEqual(Dexes.evoLine(byName('mochadex'), 'Voltmax').map(each => each.name), ['Voltling', 'Voltlet', 'Voltmax']);
+
+		await put({ name: 'Voltlet', evos: [] });
+		assert.equal(stored('Voltmax').prevo, null);
+		assert.equal(species('Voltmax').prevo, '');
+		await put({ name: 'Voltmax', prevo: 'Voltling' });
+		assert.deepEqual(species('Voltling').evos, ['Voltlet', 'Voltmax']);
+		await put({ name: 'Voltlet', evos: ['Voltmax'] });
+		assert.deepEqual(stored('Voltling').evos, ['Voltlet']);
+		assert.equal(species('Voltmax').prevo, 'Voltlet');
+		await put({ name: 'Voltmax', prevo: null });
+		assert.deepEqual(stored('Voltlet').evos, []);
+		assert.equal(species('Voltlet').nfe, false);
+		await put({ name: 'Voltmax', prevo: 'Voltlet' });
+		assert.match((await put({ name: 'Voltmax', evos: ['Voltmax'] }).catch(e => e)).message, /can't evolve into itself/);
+
+		const validate = moves => TeamValidatorAsync.get(formatOf('Mocha Dex', 'OU')).validateTeam(Teams.pack([{
+			species: 'Voltmax', ability: 'Static', moves, evs: { hp: 4 }, nature: 'Modest',
+		}]));
+		assert.equal((await validate(['spore', 'sacredfire', 'thunder'])).charAt(0), '1');
+		await Dexes.deleteEntry(byName('mochadex'), ['Voltlet']);
+		assert.equal(species('Voltmax').prevo, 'Voltling');
+		assert.deepEqual(species('Voltling').evos, ['Voltmax']);
+		assert.equal((await validate(['spore', 'thunder'])).charAt(0), '1');
+		assert.match(await validate(['sacredfire', 'thunder']), /can't learn Sacred Fire/);
+		await put({ name: 'Voltling', evos: ['Voltmax', 'Voltlet'] }).catch(() => {});
+		await put({ name: 'Voltling', evos: ['Voltmax'] });
+		assert.equal(stored('Voltmax').prevo, 'Voltling');
+		await put({ name: 'Voltlet', inheritsFrom: 'Pikachu' });
+		assert.equal(species('Voltmax').prevo, 'Voltling');
+	});
+
+	it('should store only the evolutions a copy adds or takes away', async () => {
+		await fixture({ copy: true });
+		const source = () => byName('mochadex');
+		await Dexes.putEntry(source(), { name: 'Voltmax', inheritsFrom: 'Raichu', prevo: 'Voltlet' });
+		await Dexes.forkEntry(byName('copydex'), source(), 'Pokedex', 'Voltlet');
+		const copied = () => byName('copydex').entries.get('voltlet').data;
+		const raw = () => byName('copydex').data.Pokedex.voltlet.evos;
+		await Dexes.putEntry(byName('copydex'), { name: 'Copymon', inheritsFrom: 'Raichu', prevo: 'Voltlet' });
+		assert.deepEqual(copied().evos, { added: ['Copymon'], removed: [] });
+		await Dexes.putEntry(source(), { name: 'Voltnew', inheritsFrom: 'Raichu', prevo: 'Voltlet' });
+		assert.deepEqual(raw(), ['Voltmax', 'Voltnew', 'Copymon']);
+		assert.deepEqual(byName('copydex').dex.species.get('Voltlet').evos, ['Voltmax', 'Copymon']);
+		await Dexes.putEntry(byName('copydex'), { name: 'Voltlet', evos: [] });
+		assert.equal(copied().evos.added.length, 0);
+		assert.equal(byName('copydex').entries.get('copymon').data.prevo, null);
+		await Dexes.putEntry(byName('copydex'), { name: 'Voltlet', prevo: null });
+		assert.equal(byName('copydex').dex.species.get('Voltlet').prevo, '');
+	});
 });

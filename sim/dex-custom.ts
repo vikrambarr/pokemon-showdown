@@ -32,6 +32,7 @@ export interface DexLayer {
 	Pokedex: DexTable<SpeciesData>;
 	Learnsets: DexTable<LearnsetData>;
 	FormatsData: DexTable<SpeciesFormatsData>;
+	evolutions?: DexTable<{ prevo?: string, evos?: string[] }>;
 	TypeChart?: DexTable<TypeData>;
 	effects?: { [table in EffectTable]?: DexTable<EffectEdit> };
 	lists?: { [table in 'Moves' | 'Abilities' | 'Items']?: { added: string[], removed: string[] } };
@@ -266,6 +267,13 @@ export function loadLayer(hash: string): DexLayer {
 	}
 	const path = `${(global as any).Config?.dexdatapath || 'dex-data'}/${hash}.json`;
 	return JSON.parse(fs.readFileSync(path, 'utf8'));
+}
+
+function linked(Pokedex: DexTable<SpeciesData>, evolutions: DexLayer['evolutions'] = {}) {
+	for (const [id, links] of Object.entries(evolutions)) {
+		if (Pokedex[id]) Pokedex[id] = { ...Pokedex[id], ...links };
+	}
+	return Pokedex;
 }
 
 function worldPokedex(data: DexLayer, base: typeof Dex) {
@@ -597,7 +605,7 @@ export function buildDex(input: DexData, base = Dex, engine?: string): ModdedDex
 		dex.gen = parent.gen;
 		dex.dataCache = {
 			...parent.data,
-			Pokedex: { ...parent.data.Pokedex, ...data.Pokedex },
+			Pokedex: linked({ ...parent.data.Pokedex, ...data.Pokedex }, data.evolutions),
 			Learnsets: { ...parent.data.Learnsets, ...data.Learnsets },
 			FormatsData: { ...parent.data.FormatsData, ...data.FormatsData },
 			TypeChart: { ...parent.data.TypeChart, ...data.TypeChart },

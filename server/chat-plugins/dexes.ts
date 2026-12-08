@@ -231,7 +231,7 @@ const countsCache = new WeakMap<Dexes.LoadedDex, AnyObject[]>();
 const entriesCache = new WeakMap<Dexes.LoadedDex, AnyObject>();
 
 const UNCOMPARED = new Set([
-	'gen', 'isNonstandard', 'num', 'rating', 'evos', 'otherFormes', 'cosmeticFormes', 'formeOrder',
+	'gen', 'isNonstandard', 'num', 'rating', 'prevo', 'evos', 'otherFormes', 'cosmeticFormes', 'formeOrder',
 ]);
 
 function gameOf(loaded: Dexes.LoadedDex) {
@@ -255,7 +255,8 @@ function sortedIds(loaded: Dexes.LoadedDex, table: Dexes.Table, layers: Dexes.Lo
 	const ids = table === 'Pokedex' ? loaded.data.species as ID[] : shownIds(loaded, table, layers);
 	const custom = ids.filter(id => !game[table][id]);
 	const modified = ids.filter(id => game[table][id] && (changed(data[table][id], game[table][id]) ||
-		table === 'Pokedex' && changed(data.Learnsets[id], game.Learnsets[id])));
+		table === 'Pokedex' && (changed(data.Learnsets[id], game.Learnsets[id]) ||
+			loaded.entries.get(id)?.data.prevo !== undefined)));
 	return { ids, custom, modified };
 }
 

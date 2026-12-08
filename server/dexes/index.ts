@@ -16,7 +16,8 @@ import { Tags } from '../../data/tags';
 import * as sprites from './sprites';
 import { Replays } from '../replays';
 import {
-	resolveEntries, TIER_FIELDS, validateEntry, validateName, type Origin, type Original, type SpeciesEntry,
+	linkEvolutions, resolveEntries, resolveSpecies, TIER_FIELDS, validateEntry, validateName,
+	type Origin, type Original, type SpeciesEntry,
 } from './species';
 import {
 	composeEffect, describeEffect, describeText, EDITABLE, EFFECT_NAMES, lookupTables, resolveEdits, validateEffect,
@@ -542,6 +543,8 @@ function compile(
 	const species = parents.length ? [...new Set([
 		...parents.flatMap(parent => parent.species).filter(id => !row.removed.includes(id as ID)), ...row.species, ...custom,
 	])] : [...row.species, ...custom];
+	const world = new Set<string>([...gameSpecies(Dex.mod(row.mod)), ...parents.flatMap(parent => parent.species)]);
+	const evolutions = linkEvolutions(base, resolved.Pokedex, species, world, listed);
 	const lists: NonNullable<DexLayer['lists']> = {};
 	for (const table of LIST_TABLES) {
 		const inherited = parents.map(parent => parent.lists?.[table] || { added: [], removed: [] });
@@ -567,6 +570,7 @@ function compile(
 	}
 	const content = {
 		mod: row.mod, ...(parents.length ? { parents: parents.map(parent => parent.hash) } : {}), species, ...resolved,
+		...(Object.keys(evolutions).length ? { evolutions } : {}),
 		...(Object.keys(TypeChart).length ? { TypeChart } : {}),
 		...(Object.keys(edits).length ? { effects: edits } : {}),
 		...(Object.keys(lists).length ? { lists } : {}),
@@ -963,7 +967,7 @@ export function clientData(loaded: LoadedDex) {
 			(speciesSprites[speciesid] ||= {})[kind] = uploadid;
 		}
 	}
-	const { hash, mod, parents, species, Pokedex, Learnsets, FormatsData } = loaded.data;
+	const { hash, mod, parents, species, Pokedex, Learnsets, FormatsData, evolutions } = loaded.data;
 	const { TypeChart: engineTypes, ...effects } = engineData(mod);
 	const TypeChart = engineTypes || loaded.data.TypeChart ? { ...engineTypes, ...loaded.data.TypeChart } : undefined;
 	const itemSprites: { [itemid: string]: string } = {};
@@ -983,7 +987,7 @@ export function clientData(loaded: LoadedDex) {
 	}
 	return {
 		hash, dexid: loaded.row.dexid, name: loaded.row.name, mod, ...(parents ? { parents } : {}), species,
-		Pokedex, Learnsets, FormatsData,
+		Pokedex, Learnsets, FormatsData, ...(evolutions ? { evolutions } : {}),
 		sprites: speciesSprites, ...effects, ...(TypeChart ? { TypeChart } : {}),
 		...(Object.keys(itemSprites).length ? { itemSprites } : {}),
 		...(Object.keys(typeSprites).length ? { typeSprites } : {}),
@@ -1416,12 +1420,67 @@ async function putEntriesImpl(loaded: LoadedDex, inputs: unknown[]) {
 		}
 		entries.set(entry.speciesid, entry);
 		changed.set(entry.speciesid, entry);
+		for (const link of evolutionEdits(loaded, base, entries, input, entry)) {
+			const other = entries.get(toID(link.name));
+			const from = other?.trackid ? originalOf(other) || undefined : undefined;
+			const linked = named(link, () => validateEntry(link, base, entries, loaded.dex, from));
+			entries.set(linked.speciesid, linked);
+			changed.set(linked.speciesid, linked);
+		}
 	}
 	check(compile(loaded.row, entries, effects));
 	for (const entry of changed.values()) await writeEntry(loaded.row.dexid, 'Pokedex', entry);
 	for (const condition of conditions) await writeEntry(loaded.row.dexid, 'Conditions', condition);
 	const updated = await save(loaded);
 	return { loaded: currentDexes().get(updated.row.dexid) || updated, entries: [...changed.values()] };
+}
+
+function evolutionEdits(
+	loaded: LoadedDex, base: ModdedDex, entries: Map<ID, SpeciesEntry>, input: AnyObject, entry: SpeciesEntry
+) {
+	const edits = new Map<ID, AnyObject>();
+	if (input.prevo === undefined && input.evos === undefined) return [];
+	const inDex = new Set(loaded.data.species);
+	const raw = (id: ID): AnyObject | undefined => {
+		const own = entries.get(id);
+		return own ? resolveSpecies(base, own, (own.trackid && originalOf(own)) || undefined) : base.data.Pokedex[id];
+	};
+	const find = (name: string) => {
+		const id = entries.has(toID(name)) ? toID(name) : loaded.dex.species.get(name).id;
+		return (entries.has(id) || inDex.has(id)) && raw(id) ? id : null;
+	};
+	const edit = (id: ID, fields: AnyObject) => edits.set(id, { name: raw(id)!.name, ...edits.get(id), ...fields });
+	const setEvo = (parent: string, child: string, on: boolean) => {
+		const id = find(parent);
+		if (!id || id === entry.speciesid) return;
+		const evos: string[] = edits.get(id)?.evos || raw(id)!.evos || [];
+		if (evos.some(evo => toID(evo) === toID(child)) === on) return;
+		edit(id, { evos: on ? [...evos, child] : evos.filter(evo => toID(evo) !== toID(child)) });
+	};
+	const name: string = entry.data.name;
+	const before = loaded.dex.species.get(entry.speciesid);
+	const own = raw(entry.speciesid)!;
+	if (input.prevo !== undefined) {
+		if (before.exists && before.prevo && toID(before.prevo) !== toID(own.prevo)) setEvo(before.prevo, name, false);
+		if (own.prevo) setEvo(own.prevo, name, true);
+	}
+	if (input.evos !== undefined) {
+		const evos: string[] = own.evos || [];
+		for (const evo of before.exists ? before.evos : []) {
+			const id = find(evo);
+			if (id && !evos.some(other => toID(other) === toID(evo))) edit(id, { prevo: null });
+		}
+		for (const evo of evos) {
+			const id = find(evo);
+			if (!id || id === entry.speciesid) continue;
+			const child = loaded.dex.species.get(id);
+			const linked = child.exists && toID(child.prevo) === entry.speciesid;
+			if (linked && loaded.dex.species.get(raw(id)!.prevo).exists) continue;
+			if (!linked && child.exists && child.prevo) setEvo(child.prevo, child.name, false);
+			edit(id, { prevo: name });
+		}
+	}
+	return [...edits.values()];
 }
 
 function speciesCondition(loaded: LoadedDex, entry: SpeciesEntry): EffectEntry | null {
