@@ -572,6 +572,7 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 			const data = summary(loaded);
 			const digest = crypto.createHash('sha1').update(JSON.stringify(data)).digest('base64');
 			digests.set(data.id, digest);
+			Dexes.watch(this.connection, data.id);
 			return sent?.get(data.id) === digest ? { id: data.id } : data;
 		});
 	},
@@ -588,6 +589,7 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 	async dex(target, user) {
 		const loaded = await readable(user, target);
 		if (!loaded) return null;
+		Dexes.watch(this.connection, loaded.row.dexid);
 		return { ...summary(loaded), ...Dexes.clientData(loaded), parentids: loaded.row.parents };
 	},
 	async dexentries(target, user) {

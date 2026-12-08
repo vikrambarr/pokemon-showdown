@@ -2186,6 +2186,24 @@ async function deleteFormatImpl(loaded: LoadedDex, name: string) {
 	return save(loaded);
 }
 
+const watching = new WeakMap<Connection, Set<ID>>();
+
+export function watch(connection: Connection, dexid: ID) {
+	if (!watching.has(connection)) watching.set(connection, new Set());
+	watching.get(connection)!.add(dexid);
+}
+
+function announce(previous: Map<ID, LoadedDex>) {
+	const changed = [...new Set([...previous.keys(), ...dexes.keys()])].filter(id => previous.get(id) !== dexes.get(id));
+	if (!changed.length) return;
+	for (const user of Users.users.values()) {
+		for (const connection of user.connections) {
+			const ids = changed.filter(id => watching.get(connection)?.has(id));
+			if (ids.length) connection.send(`|queryresponse|dexchanged|${JSON.stringify(ids)}`);
+		}
+	}
+}
+
 function mutation<T extends (...args: any[]) => Promise<any>>(action: T): T {
 	return (async (...args: Parameters<T>) => {
 		if (mutations.getStore()) return action(...args);
@@ -2222,6 +2240,7 @@ function mutation<T extends (...args: any[]) => Promise<any>>(action: T): T {
 					if (previous.get(id) !== loaded) register(loaded);
 				}
 				pruneBases();
+				announce(previous);
 				return result;
 			} catch (err) {
 				await connection.query('ROLLBACK').catch(err => Monitor.crashlog(err, 'Rolling back a dex edit'));
