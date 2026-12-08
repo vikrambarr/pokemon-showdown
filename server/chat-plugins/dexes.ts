@@ -546,16 +546,14 @@ export const commands: Chat.ChatCommands = {
 		},
 		async rebuildfiles(target, room, user) {
 			this.checkCan('bypassall');
-			const { snapshots, written, sprites } = await Dexes.rebuildFiles();
-			this.sendReply(
-				`Rewrote ${written} of ${snapshots} dex snapshots and ${sprites.written} of ${sprites.total} sprites; the rest were already there.`
-			);
+			const { snapshots, written } = await Dexes.rebuildFiles();
+			this.sendReply(`Rewrote ${written} of ${snapshots} dex snapshots; the rest were already there.`);
 		},
 	},
 	dexeshelp: [
 		`/dexes official [dex], [on|off] - Official dexes, like a fangame's, have no limits: on their size, formats, editors, description or sprites. Requires: ~`,
 		`/dexes deletesprite [dex], [pokemon, item or type], [kind] - Deletes a sprite you uploaded, everywhere it was forked to.`,
-		`/dexes rebuildfiles - Rewrites missing snapshot and sprite files from the database. Requires: ~`,
+		`/dexes rebuildfiles - Rewrites missing snapshot files from the database. Requires: ~`,
 	],
 };
 

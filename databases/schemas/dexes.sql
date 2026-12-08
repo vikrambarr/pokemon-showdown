@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS dex_info (
 );
 
 INSERT INTO dex_info (key, value)
-	SELECT 'version', CASE WHEN to_regclass('dexes') IS NULL THEN '2' ELSE '1' END
+	SELECT 'version', CASE WHEN to_regclass('dexes') IS NULL THEN '4' ELSE '1' END
 	ON CONFLICT (key) DO NOTHING;
 
 CREATE SEQUENCE IF NOT EXISTS dex_ids;
@@ -67,13 +67,12 @@ CREATE TABLE IF NOT EXISTS dex_species (
 CREATE INDEX IF NOT EXISTS dex_species_track ON dex_species (trackdex, trackid);
 
 CREATE TABLE IF NOT EXISTS dex_formats (
-	formatid TEXT PRIMARY KEY,
 	dexid TEXT NOT NULL REFERENCES dexes (dexid) ON DELETE CASCADE ON UPDATE CASCADE,
+	formatid TEXT NOT NULL,
 	data JSONB NOT NULL,
-	updated BIGINT NOT NULL
+	updated BIGINT NOT NULL,
+	PRIMARY KEY (dexid, formatid)
 );
-
-CREATE INDEX IF NOT EXISTS dex_formats_dexid ON dex_formats (dexid);
 
 CREATE TABLE IF NOT EXISTS dex_effects (
 	dexid TEXT NOT NULL REFERENCES dexes (dexid) ON DELETE CASCADE ON UPDATE CASCADE,
@@ -101,7 +100,7 @@ CREATE TABLE IF NOT EXISTS dex_sprites (
 	width INTEGER NOT NULL,
 	height INTEGER NOT NULL,
 	format TEXT NOT NULL,
-	data BYTEA NOT NULL,
+	bytes INTEGER NOT NULL,
 	created BIGINT NOT NULL
 );
 

@@ -274,7 +274,13 @@ describe('Dexes', () => {
 
 		let formatid;
 		({ loaded, formatid } = await Dexes.putFormat(loaded, { name: 'OU', ruleset: ['Standard'] }));
-		assert.match(formatid, /^f[0-9a-f]{10}$/);
+		assert.equal(formatid, `mochadexou${id('Mocha Dex')}`);
+		const renamed = await Dexes.putFormat(loaded, { id: formatid, name: 'Over Used' });
+		assert.equal(renamed.formatid, `mochadexoverused${id('Mocha Dex')}`);
+		assert.equal(Dex.formats.get(formatid).exists, false);
+		({ loaded, formatid } = await Dexes.putFormat(renamed.loaded, { id: renamed.formatid, name: 'OU' }));
+		assert.equal(loaded.formats.size, 1);
+		await assert.rejects(Dexes.createDex(owner, 'Gen 9 Remix', 'gen9'), /can't start with a generation/);
 		assert.equal(Dex.formats.get(formatid).name, '[Mocha Dex] OU');
 		assert.equal(Dexes.battleData(formatid).format.name, '[Mocha Dex] OU');
 		assert.equal(Dexes.battleData('gen9ou'), undefined);
@@ -1124,6 +1130,11 @@ describe('Dexes', () => {
 		const inputLog = (await room.battle.getInputLog()).join('\n');
 		assert(inputLog.includes(`"hash":"${hash}"`));
 		assert(room.battle.room.log.log.some(line => line === `|dex|${hash}`));
+		const snapshot = () => Dexes.database().query(require('../../dist/lib/database').SQL`
+			SELECT hash FROM dex_snapshots WHERE hash = ${hash}
+		`);
+		await Dexes.prune(-1000);
+		assert.equal((await snapshot()).length, 1);
 		room.destroy();
 		p1.destroy();
 		p2.destroy();
@@ -1135,6 +1146,10 @@ describe('Dexes', () => {
 			SELECT hash FROM dex_snapshots WHERE hash = ${hash}
 		`);
 		assert.equal(kept.hash, hash);
+		await Dexes.prune();
+		assert.equal((await snapshot()).length, 1);
+		await Dexes.prune(-1000);
+		assert.equal((await snapshot()).length, 0);
 		assert(byName('wholecopy').entries.get('voltlet').pinned);
 		assert(byName('wholecopy').data.Pokedex.voltlet);
 		await Dexes.deleteDex(byName('wholecopy'));

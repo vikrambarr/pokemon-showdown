@@ -137,9 +137,8 @@ async function writeFile(sha: string, format: string, data: Buffer) {
 }
 
 export async function save(db: PGDatabase, image: ReturnType<typeof decode>) {
-	await db.query(SQL`INSERT INTO dex_sprites (sha, width, height, format, data, created) VALUES (
-		${image.sha}, ${image.width}, ${image.height}, ${image.format},
-		decode(${image.data.toString('base64')}, 'base64'), ${Date.now()}
+	await db.query(SQL`INSERT INTO dex_sprites (sha, width, height, format, bytes, created) VALUES (
+		${image.sha}, ${image.width}, ${image.height}, ${image.format}, ${image.data.length}, ${Date.now()}
 	) ON CONFLICT (sha) DO NOTHING`);
 	await writeFile(image.sha, image.format, image.data);
 }
@@ -166,7 +165,7 @@ export async function upload(
 
 export async function getUploads(db: PGDatabase, ids: string[]) {
 	if (!ids.length) return new Map<string, Upload>();
-	const rows = await db.query<Upload>(SQL`SELECT uploads.*, images.format, images.width, images.height, octet_length(images.data) AS bytes
+	const rows = await db.query<Upload>(SQL`SELECT uploads.*, images.format, images.width, images.height, images.bytes
 		FROM dex_sprite_uploads AS uploads JOIN dex_sprites AS images ON images.sha = uploads.sha
 		WHERE uploads.uploadid IN (${ids})`);
 	return new Map(rows.map(row => [row.uploadid, { ...row, created: Number(row.created) }]));
@@ -199,13 +198,9 @@ export async function sweep(db: PGDatabase, ids: string[], afterCommit?: (remove
 	for (const image of unused) await remove(db, image, afterCommit);
 }
 
-export async function rebuild(db: PGDatabase) {
-	let written = 0;
-	const rows = await db.query<{ sha: string, format: string }>(SQL`SELECT sha, format FROM dex_sprites`);
-	for (const { sha, format } of rows) {
-		if (FS(spritePath(sha, format)).existsSync()) continue;
-		const row = await db.queryOne<{ data: Buffer }>(SQL`SELECT data FROM dex_sprites WHERE sha = ${sha}`);
-		if (row && await writeFile(sha, format, row.data)) written++;
-	}
-	return { total: rows.length, written };
+export async function prune(db: PGDatabase, before: number) {
+	const unused = await db.query<{ sha: string, format: string }>(SQL`DELETE FROM dex_sprites AS images
+		WHERE created <= ${before} AND NOT EXISTS (SELECT 1 FROM dex_sprite_uploads WHERE sha = images.sha)
+		AND NOT EXISTS (SELECT 1 FROM dex_snapshot_sprites WHERE sha = images.sha) RETURNING sha, format`);
+	for (const image of unused) await FS(spritePath(image.sha, image.format)).unlinkIfExists();
 }

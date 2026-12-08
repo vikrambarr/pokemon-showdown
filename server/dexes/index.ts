@@ -86,6 +86,7 @@ export const dexes = new Map<ID, LoadedDex>();
 const formatDexes = new Map<ID, ID>();
 const savedSnapshots = new Set<string>();
 const savedLayers = new Set<string>();
+const PRUNE_AGE = 24 * 60 * 60 * 1000;
 const refreshing = new Map<ID, Promise<LoadedDex | null>>();
 const accounts = new Map<ID, string>();
 const bases = new Map<string, ModdedDex>();
@@ -114,12 +115,7 @@ export function database() {
 }
 
 const json = (value: unknown) => JSON.stringify(value);
-const newID = (prefix: string, taken: (id: ID) => boolean) => {
-	for (;;) {
-		const id = `${prefix}${crypto.randomBytes(5).toString('hex')}` as ID;
-		if (!taken(id)) return id;
-	}
-};
+const formatID = (row: DexRow, name: string) => `${toID(row.name)}${toID(name)}${row.official ? '' : row.dexid}` as ID;
 const tableName = (table: Table) => (
 	table === 'Pokedex' ? 'Pokemon' : table === 'TypeChart' ? 'type' : EFFECT_NAMES[table]
 );
@@ -349,6 +345,9 @@ export function load() {
 		setInterval(() => {
 			if (registeredOn !== Dex) reregister();
 		}, 5 * 1000).unref();
+		const pruning = () => void prune().catch(err => Monitor.crashlog(err, 'Pruning dex snapshots'));
+		setInterval(pruning, PRUNE_AGE).unref();
+		pruning();
 	})());
 }
 
@@ -681,7 +680,7 @@ async function reload(dexid: ID, cascade = false) {
 	const loaded = row ? make(
 		{ ...row, created: Number(row.created), updated: Number(row.updated) },
 		new Map(editors.map(editor => [editor.accountid, editor.name])),
-		rows.entries, new Map(formats.map(format => [format.formatid, format.data])), effects, uploads, !cascade,
+		rows.entries, new Map(formats.map(format => [formatID(row, format.data.name), format.data])), effects, uploads, !cascade,
 	) : null;
 	const old = currentDexes().get(dexid);
 	if (old) {
@@ -953,7 +952,7 @@ export function clientData(loaded: LoadedDex) {
 	for (const image of loaded.uploads.values()) {
 		images[image.uploadid] = {
 			file: `${image.sha}.${image.format}`, width: image.width, height: image.height,
-			uploader: image.uploadername, dex: image.dexname, ...(image.artist ? { artist: image.artist } : {}), ...image.display, pixelated: true,
+			uploader: image.uploadername, dex: currentDexes().get(image.dexid!)?.row.name || image.dexname, ...(image.artist ? { artist: image.artist } : {}), ...image.display, pixelated: true,
 		};
 	}
 	const origins: { [speciesid: string]: string } = {};
@@ -1034,7 +1033,37 @@ export async function rebuildFiles() {
 		const row = await database().queryOne<{ data: AnyObject }>(SQL`SELECT data FROM dex_layers WHERE hash = ${hash}`);
 		if (row && await writeSnapshot(hash, row.data, Config.dexdatapath || 'dex-data')) written++;
 	}
-	return { snapshots: hashes.length + layers.length, written, sprites: await sprites.rebuild(database()) };
+	return { snapshots: hashes.length + layers.length, written };
+}
+
+export async function prune(age = PRUNE_AGE) {
+	if (!Config.usepostgres) return;
+	const before = Date.now() - age;
+	const current = [...currentDexes().values()].map(loaded => loaded.data.hash);
+	const battles = [...Rooms.rooms.values()].map(room => (
+		room.battle && room.log.log.find(line => line.startsWith('|dex|'))?.slice(5)
+	));
+	const replays = await (Replays.db as PGDatabase | null)?.query<{ hash: string }>(SQL`
+		SELECT DISTINCT substring(log from '[|]dex[|]([0-9a-f]{20})') AS hash FROM replays WHERE log LIKE '%|dex|%'`) || [];
+	const used = ['', ...current, ...battles, ...replays.map(replay => replay.hash)].filter(hash => typeof hash === 'string');
+	const snapshots = await database().query<{ hash: string }>(SQL`WITH RECURSIVE kept AS (
+		SELECT hash FROM dex_snapshots WHERE created > ${before} OR hash IN (${used})
+		UNION SELECT parent.value FROM kept JOIN dex_snapshots USING (hash), jsonb_array_elements_text(
+			CASE WHEN jsonb_typeof(dex_snapshots.data->'parents') = 'array' THEN dex_snapshots.data->'parents' ELSE '[]' END
+		) AS parent
+	) DELETE FROM dex_snapshots WHERE hash NOT IN (SELECT hash FROM kept) RETURNING hash`);
+	for (const { hash } of snapshots) {
+		savedSnapshots.delete(hash);
+		await FS(`${Config.dexsnapshotpath || 'dex-snapshots'}/${hash}.json`).unlinkIfExists();
+	}
+	const layers = await database().query<{ hash: string }>(SQL`DELETE FROM dex_layers
+		WHERE created <= ${before} AND hash NOT IN (${['', ...current]}) RETURNING hash`);
+	for (const { hash } of layers) {
+		savedLayers.delete(hash);
+		await FS(`${Config.dexdatapath || 'dex-data'}/${hash}.json`).unlinkIfExists();
+	}
+	await sprites.prune(database(), before);
+	return { snapshots: snapshots.length, layers: layers.length };
 }
 
 export async function accountOf(user: User) {
@@ -1097,7 +1126,18 @@ function checkName(input: string, loaded?: LoadedDex) {
 	const other = [...currentDexes().values()].find(each => each.row.official && toID(each.row.name) === toID(name));
 	if (other && other !== loaded) throw new Chat.ErrorMessage(`There's already an official dex called ${other.row.name}.`);
 	if (Dex.dexes[toID(name)]) throw new Chat.ErrorMessage(`"${name}" is the name of a mod, so a dex can't use it.`);
+	if (/^gen\d/.test(toID(name))) throw new Chat.ErrorMessage(`Dex names can't start with a generation, like "Gen 9".`);
 	return name;
+}
+
+function checkFormats(loaded: LoadedDex, row: DexRow, names: string[]) {
+	for (const name of names) {
+		const formatid = formatID(row, name);
+		const owner = formatDexes.get(formatid);
+		if (owner ? owner !== loaded.row.dexid : Dex.formats.get(formatid).exists) {
+			throw new Chat.ErrorMessage(`There's already a format called ${Dex.formats.get(formatid).name}.`);
+		}
+	}
 }
 
 function resolveBase(on: string, mod?: string, height = 0) {
@@ -1167,6 +1207,7 @@ async function createDexImpl(user: User, name: string, on: string, mod?: string)
 
 async function setNameImpl(loaded: LoadedDex, name: string) {
 	name = checkName(name, loaded);
+	checkFormats(loaded, { ...loaded.row, name }, [...loaded.formats.values()].map(data => data.name));
 	await database().query(SQL`UPDATE dexes SET name = ${name} WHERE dexid = ${loaded.row.dexid}`);
 	return save(loaded);
 }
@@ -1221,6 +1262,7 @@ async function setEditorImpl(loaded: LoadedDex, name: string, add: boolean) {
 
 async function setOfficialImpl(loaded: LoadedDex, official: boolean) {
 	if (official) checkName(loaded.row.name, loaded);
+	checkFormats(loaded, { ...loaded.row, official }, [...loaded.formats.values()].map(data => data.name));
 	await database().query(SQL`UPDATE dexes SET official = ${json(official)} WHERE dexid = ${loaded.row.dexid}`);
 	return save(loaded);
 }
@@ -2201,20 +2243,25 @@ function validateFormat(loaded: LoadedDex, input: AnyObject, old?: FormatData): 
 async function putFormatImpl(loaded: LoadedDex, input: AnyObject) {
 	if (typeof input.name !== 'string') throw new Chat.ErrorMessage(`A format needs a name.`);
 	const named = [...loaded.formats].find(([, data]) => toID(data.name) === toID(input.name))?.[0];
-	const formatid = typeof input.id === 'string' && loaded.formats.has(toID(input.id)) ? toID(input.id) :
-		named || newID('f', id => formatDexes.has(id) || Dex.formats.get(id).exists);
-	if (named && named !== formatid) throw new Chat.ErrorMessage(`${loaded.row.name} already has a format called ${input.name}.`);
-	const old = loaded.formats.get(formatid);
+	const oldid = typeof input.id === 'string' && loaded.formats.has(toID(input.id)) ? toID(input.id) : named;
+	if (named && named !== oldid) throw new Chat.ErrorMessage(`${loaded.row.name} already has a format called ${input.name}.`);
+	const old = oldid && loaded.formats.get(oldid);
 	if (!loaded.row.official && !old && loaded.formats.size >= MAX_FORMATS) {
 		throw new Chat.ErrorMessage(`A dex can have at most ${MAX_FORMATS} formats.`);
 	}
 	if (!loaded.row.official && toID(`${loaded.row.name}${input.name}`).length > 40) {
 		throw new Chat.ErrorMessage(`The dex and format names together can be at most 40 letters and numbers.`);
 	}
-	const data = validateFormat(loaded, input, old);
+	const data = validateFormat(loaded, input, old || undefined);
+	const formatid = formatID(loaded.row, data.name);
+	checkFormats(loaded, loaded.row, [data.name]);
+	if (old) {
+		await database().query(SQL`UPDATE dex_formats SET formatid = ${toID(data.name)}
+			WHERE dexid = ${loaded.row.dexid} AND formatid = ${toID(old.name)}`);
+	}
 	await database().query(SQL`INSERT INTO dex_formats (formatid, dexid, data, updated) VALUES (
-		${formatid}, ${loaded.row.dexid}, ${json(data)}, ${Date.now()}
-	) ON CONFLICT (formatid) DO UPDATE SET data = EXCLUDED.data, updated = EXCLUDED.updated`);
+		${toID(data.name)}, ${loaded.row.dexid}, ${json(data)}, ${Date.now()}
+	) ON CONFLICT (dexid, formatid) DO UPDATE SET data = EXCLUDED.data, updated = EXCLUDED.updated`);
 	return { loaded: await save(loaded), formatid };
 }
 
@@ -2222,7 +2269,8 @@ async function deleteFormatImpl(loaded: LoadedDex, name: string) {
 	const formatid = loaded.formats.has(toID(name)) ? toID(name) :
 		[...loaded.formats].find(([, data]) => toID(data.name) === toID(name))?.[0] || toID(name);
 	if (!loaded.formats.has(formatid)) throw new Chat.ErrorMessage(`${loaded.row.name} has no format called "${name}".`);
-	await database().query(SQL`DELETE FROM dex_formats WHERE formatid = ${formatid}`);
+	await database().query(SQL`DELETE FROM dex_formats
+		WHERE dexid = ${loaded.row.dexid} AND formatid = ${toID(loaded.formats.get(formatid)!.name)}`);
 	return save(loaded);
 }
 
