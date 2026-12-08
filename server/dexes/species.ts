@@ -123,7 +123,10 @@ const FIELDS = new Map<string, Field>([
 			if (!['0', '1', 'H', 'S'].includes(slot)) throw new Chat.ErrorMessage(`"${slot}" isn't an ability slot.`);
 			abilities[slot] = fromDex(dex.abilities, (value as AnyObject)[slot], 'ability');
 		}
-		if (!abilities['0']) throw new Chat.ErrorMessage(`An ability in slot "0" is required.`);
+		if (!abilities['0']) {
+			abilities['0'] = abilities['1'] || 'No Ability';
+			delete abilities['1'];
+		}
 		return abilities;
 	}],
 	['eggGroups', value => (Array.isArray(value) && !value.length ? [] : list(value, 'eggGroups', group => (
