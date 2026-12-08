@@ -14,6 +14,7 @@ import { TeamValidator } from '../../sim/team-validator';
 import type { PokemonSet } from '../../sim/teams';
 import { Tags } from '../../data/tags';
 import * as sprites from './sprites';
+import { Replays } from '../replays';
 import {
 	resolveEntries, TIER_FIELDS, validateEntry, validateName, type Origin, type Original, type SpeciesEntry,
 } from './species';
@@ -158,7 +159,7 @@ function liveOriginal(table: Table, entry: Entry): AnyObject | null {
 }
 
 function originalData(table: Table, entry: Entry) {
-	return entry.trackdex ? entry.pinned || liveOriginal(table, entry) : null;
+	return entry.trackid ? entry.pinned || liveOriginal(table, entry) : null;
 }
 
 export function originalOf(entry: SpeciesEntry): Original | null {
@@ -172,7 +173,7 @@ function originalEffect(table: Table, entry: Entry): Entry | null {
 }
 
 export function effectiveOf(table: Table, entry: Entry): Entry | null {
-	if (!entry.trackdex) return entry;
+	if (!entry.trackid) return entry;
 	if (table === 'Pokedex') {
 		const original = originalData(table, entry);
 		return original && { ...entry, sprites: { ...original.sprites, ...entry.sprites } };
@@ -473,7 +474,7 @@ function compile(
 	const listed = new Map(entries);
 	const originals = new Map<ID, Original>();
 	for (const [id, entry] of entries) {
-		if (!entry.trackdex) continue;
+		if (!entry.trackid) continue;
 		const original = originalOf(entry);
 		if (original) originals.set(id, original);
 		else fail(`${entry.data.name}'s original can't be found.`, () => listed.delete(id));
@@ -651,13 +652,19 @@ export function refresh(dexid: ID, cascade = false): Promise<LoadedDex | null> {
 }
 
 async function reload(dexid: ID, cascade = false) {
-	const [[row], editors, entries, formats, effectRows] = await Promise.all([
+	const [[row], editors, entries, formats, effectRows, parents] = await Promise.all([
 		database().query<DexRow>(SQL`SELECT * FROM dexes WHERE dexid = ${dexid}`),
 		database().query<{ accountid: string, name: string }>(SQL`SELECT * FROM dex_editors WHERE dexid = ${dexid}`),
 		database().query<SpeciesEntry>(SQL`SELECT * FROM dex_species WHERE dexid = ${dexid}`),
 		database().query<{ formatid: ID, data: FormatData }>(SQL`SELECT * FROM dex_formats WHERE dexid = ${dexid}`),
 		database().query<EffectEntry>(SQL`SELECT * FROM dex_effects WHERE dexid = ${dexid}`),
+		database().query<{ parentid: ID }>(SQL`SELECT parentid FROM dex_parents WHERE dexid = ${dexid} ORDER BY position`),
 	]);
+	if (row) row.parents = parents.map(parent => parent.parentid);
+	for (const entry of [...entries, ...effectRows] as (Entry & { origindex?: ID | null })[]) {
+		if (entry.origin) entry.origin.dexid = entry.origindex || null;
+		delete entry.origindex;
+	}
 	for (const parent of row?.parents || []) {
 		if (!currentDexes().has(parent)) await refresh(parent);
 	}
@@ -697,15 +704,16 @@ async function reload(dexid: ID, cascade = false) {
 }
 
 export function findDex(name: string) {
-	const id = toID(name);
-	return currentDexes().get(id) || [...currentDexes().values()].find(loaded => toID(loaded.row.name) === id);
+	const [, num] = /-(\d+)$/.exec(name.trim()) || [];
+	const id = num ? `d${num}` as ID : toID(name);
+	return currentDexes().get(id) || [...currentDexes().values()].find(loaded => loaded.row.official && toID(loaded.row.name) === id);
 }
 
 const genDexes = new Map<ID, LoadedDex>();
 
 export function viewDex(name: string) {
 	const id = toID(name);
-	if (!isWorld(id)) return findDex(id);
+	if (!isWorld(id)) return findDex(name);
 	if (!genDexes.has(id)) {
 		const row: DexRow = {
 			dexid: id, ownerid: '', ownername: '', name: `Gen ${id.slice(3)}`, mod: id,
@@ -950,7 +958,7 @@ export function clientData(loaded: LoadedDex) {
 	}
 	const origins: { [speciesid: string]: string } = {};
 	for (const entry of loaded.entries.values()) {
-		if (entry.origin) origins[entry.speciesid] = entry.origin.dex;
+		if (entry.origin) origins[entry.speciesid] = originName(entry.origin);
 		for (const [key, uploadid] of Object.entries(usedSprites(loaded, spritesOf('Pokedex', entry)))) {
 			const [speciesid, kind] = key.includes(':') ? key.split(':') : [entry.speciesid, key];
 			(speciesSprites[speciesid] ||= {})[kind] = uploadid;
@@ -996,6 +1004,11 @@ async function saveSnapshots(used?: LoadedDex) {
 		await database().query(SQL`INSERT INTO dex_snapshots (hash, dexid, data, created) VALUES (
 			${data.hash}, ${data.dexid}, ${json(data)}, ${Date.now()}
 		) ON CONFLICT (hash) DO NOTHING`);
+		await database().query(SQL`INSERT INTO dex_snapshot_sprites (hash, sha)
+			SELECT DISTINCT dex_snapshots.hash, split_part(image.value->>'file', '.', 1)
+			FROM dex_snapshots, jsonb_each(dex_snapshots.data->'images') AS image
+			WHERE dex_snapshots.hash = ${data.hash} AND jsonb_typeof(dex_snapshots.data->'images') = 'object'
+			ON CONFLICT DO NOTHING`);
 		await writeSnapshot(data.hash, data);
 		savedSnapshots.add(data.hash);
 	}
@@ -1063,7 +1076,7 @@ async function setVisibilityImpl(loaded: LoadedDex, visibility: string) {
 	}
 	await database().query(SQL`UPDATE dexes SET visibility = ${visibility} WHERE dexid = ${loaded.row.dexid}`);
 	if (visibility === 'private') {
-		await database().query(SQL`UPDATE dexes SET password = ${crypto.randomBytes(16).toString('hex')}
+		await database().query(SQL`UPDATE dexes SET password = ${Replays.generatePassword()}
 			WHERE dexid = ${loaded.row.dexid} AND password IS NULL`);
 	}
 	return save(loaded);
@@ -1081,8 +1094,8 @@ export async function editable(user: User, name: string) {
 function checkName(input: string, loaded?: LoadedDex) {
 	const name = validateName(input, 'dex');
 	if (toID(name).length > 20) throw new Chat.ErrorMessage(`Dex names can be at most 20 letters and numbers long.`);
-	const other = findDex(name);
-	if (other && other !== loaded) throw new Chat.ErrorMessage(`There's already a dex called ${other.row.name}.`);
+	const other = [...currentDexes().values()].find(each => each.row.official && toID(each.row.name) === toID(name));
+	if (other && other !== loaded) throw new Chat.ErrorMessage(`There's already an official dex called ${other.row.name}.`);
 	if (Dex.dexes[toID(name)]) throw new Chat.ErrorMessage(`"${name}" is the name of a mod, so a dex can't use it.`);
 	return name;
 }
@@ -1120,18 +1133,27 @@ export function worldSpecies(loaded: LoadedDex) {
 	return parents.length ? [...new Set(parents.flatMap(parent => parent.data.species))] : gameSpecies(Dex.mod(loaded.row.mod));
 }
 
+async function writeParents(dexid: ID, parents: ID[]) {
+	await database().query(SQL`DELETE FROM dex_parents WHERE dexid = ${dexid}`);
+	for (const [position, parentid] of parents.entries()) {
+		await database().query(SQL`INSERT INTO dex_parents (dexid, position, parentid) VALUES (${dexid}, ${position}, ${parentid})`);
+	}
+}
+
 async function createDexImpl(user: User, name: string, on: string, mod?: string) {
 	name = checkName(name);
 	const { parents, modid, species } = resolveBase(on, mod);
 	const account = await accountOf(user);
-	const dexid = newID('d', id => !!findDex(id) || !!Dex.dexes[id]);
+	const [{ num }] = await database().query<{ num: string }>(SQL`SELECT nextval('dex_ids') AS num`);
+	const dexid = `d${num}` as ID;
 	const now = Date.now();
 	await database().query(SQL`INSERT INTO dexes
-		(dexid, ownerid, ownername, name, mod, species, removed, parents, official, visibility, created, updated)
+		(dexid, ownerid, ownername, name, mod, species, removed, official, visibility, created, updated)
 		VALUES (
 		${dexid}, ${account}, ${user.name}, ${name}, ${modid}, ${json(species)},
-		'[]', ${json(parents.map(parent => parent.row.dexid))}, 'false', 'public', ${now}, ${now}
+		'[]', 'false', 'public', ${now}, ${now}
 	)`);
+	await writeParents(dexid, parents.map(parent => parent.row.dexid));
 	let loaded = (await refresh(dexid))!;
 	if (parents.length === 1) {
 		for (const data of parents[0].formats.values()) {
@@ -1164,8 +1186,9 @@ async function setBaseImpl(loaded: LoadedDex, on: string, mod?: string) {
 	}
 	const stale: string[] = [];
 	check(compile(row, loaded.entries, loaded.effects, stale));
-	await database().query(SQL`UPDATE dexes SET mod = ${modid}, parents = ${json(row.parents)}, species = ${json(species)},
+	await database().query(SQL`UPDATE dexes SET mod = ${modid}, species = ${json(species)},
 		removed = '[]' WHERE dexid = ${loaded.row.dexid}`);
+	await writeParents(loaded.row.dexid, row.parents);
 	return { loaded: await save(loaded), stale };
 }
 
@@ -1197,6 +1220,7 @@ async function setEditorImpl(loaded: LoadedDex, name: string, add: boolean) {
 }
 
 async function setOfficialImpl(loaded: LoadedDex, official: boolean) {
+	if (official) checkName(loaded.row.name, loaded);
 	await database().query(SQL`UPDATE dexes SET official = ${json(official)} WHERE dexid = ${loaded.row.dexid}`);
 	return save(loaded);
 }
@@ -1210,6 +1234,7 @@ async function deleteDexImpl(loaded: LoadedDex) {
 	await pinFollowers(loaded);
 	await database().query(SQL`DELETE FROM dexes WHERE dexid = ${dexid}`);
 	await refresh(dexid);
+	await sweepSprites([...loaded.uploads.keys()]);
 }
 
 async function clearDexImpl(loaded: LoadedDex) {
@@ -1237,6 +1262,19 @@ async function pinFollowers(loaded: LoadedDex, table?: Table, ids?: ID[]) {
 	}
 }
 
+const liveDex = (dexid: ID | null) => (dexid && currentDexes().has(dexid) ? dexid : null);
+const originDex = (origin: Origin | null) => liveDex(origin?.dexid || null);
+const storedOrigin = (origin: Origin | null) => json(origin && { dex: origin.dex, owner: origin.owner, name: origin.name });
+
+export function originName(origin: Origin) {
+	return (origin.dexid && currentDexes().get(origin.dexid)?.row.name) || origin.dex;
+}
+
+function sweepSprites(ids: string[]) {
+	const active = mutations.getStore();
+	return sprites.sweep(database(), ids, active ? remove => active.files.push(remove) : undefined);
+}
+
 async function writeEntry(dexid: ID, table: Table, entry: Entry) {
 	const now = Date.now();
 	if (table === 'Pokedex') {
@@ -1244,31 +1282,33 @@ async function writeEntry(dexid: ID, table: Table, entry: Entry) {
 			speciesid, num, inheritsfrom, data, learnset, sprites: images, origin, trackdex, trackid, pinned,
 		} = entry as SpeciesEntry;
 		await database().query(SQL`INSERT INTO dex_species
-			(dexid, speciesid, num, inheritsfrom, data, learnset, sprites, origin, trackdex, trackid, pinned, updated) VALUES (
+			(dexid, speciesid, num, inheritsfrom, data, learnset, sprites, origin, origindex, trackdex, trackid, pinned, updated) VALUES (
 			${dexid}, ${speciesid}, ${num}, ${inheritsfrom}, ${json(data)}, ${json(learnset)}, ${json(images)},
-			${json(origin)}, ${trackdex}, ${trackid}, ${json(pinned || null)}, ${now}
+			${storedOrigin(origin)}, ${originDex(origin)}, ${liveDex(trackdex)}, ${trackid}, ${json(pinned || null)}, ${now}
 		) ON CONFLICT (dexid, speciesid) DO UPDATE SET num = EXCLUDED.num, inheritsfrom = EXCLUDED.inheritsfrom,
 			data = EXCLUDED.data, learnset = EXCLUDED.learnset, sprites = EXCLUDED.sprites, origin = EXCLUDED.origin,
-			trackdex = EXCLUDED.trackdex, trackid = EXCLUDED.trackid, pinned = EXCLUDED.pinned, updated = EXCLUDED.updated`);
+			origindex = EXCLUDED.origindex, trackdex = EXCLUDED.trackdex, trackid = EXCLUDED.trackid, pinned = EXCLUDED.pinned, updated = EXCLUDED.updated`);
 		return;
 	}
 	const {
 		effectid, num, inheritsfrom, data, slots, events, sprites: images, origin, trackdex, trackid, pinned,
 	} = entry as EffectEntry;
 	await database().query(SQL`INSERT INTO dex_effects
-		(dexid, effecttable, effectid, num, inheritsfrom, data, slots, events, sprites, origin, trackdex, trackid,
+		(dexid, effecttable, effectid, num, inheritsfrom, data, slots, events, sprites, origin, origindex, trackdex, trackid,
 		pinned, updated) VALUES (
 		${dexid}, ${table}, ${effectid}, ${num}, ${inheritsfrom}, ${json(data)}, ${json(slots)}, ${json(events)},
-		${json(images)}, ${json(origin)}, ${trackdex}, ${trackid}, ${json(pinned || null)}, ${now}
+		${json(images)}, ${storedOrigin(origin)}, ${originDex(origin)}, ${liveDex(trackdex)}, ${trackid}, ${json(pinned || null)}, ${now}
 	) ON CONFLICT (dexid, effecttable, effectid) DO UPDATE SET num = EXCLUDED.num, inheritsfrom = EXCLUDED.inheritsfrom,
 		data = EXCLUDED.data, slots = EXCLUDED.slots, events = EXCLUDED.events, sprites = EXCLUDED.sprites,
-		origin = EXCLUDED.origin, trackdex = EXCLUDED.trackdex, trackid = EXCLUDED.trackid, pinned = EXCLUDED.pinned,
+		origin = EXCLUDED.origin, origindex = EXCLUDED.origindex, trackdex = EXCLUDED.trackdex, trackid = EXCLUDED.trackid, pinned = EXCLUDED.pinned,
 		updated = EXCLUDED.updated`);
 }
 
 async function save(loaded: LoadedDex) {
 	await database().query(SQL`UPDATE dexes SET updated = ${Date.now()} WHERE dexid = ${loaded.row.dexid}`);
-	return (await refresh(loaded.row.dexid))!;
+	const updated = (await refresh(loaded.row.dexid))!;
+	await sweepSprites([...loaded.uploads.keys()].filter(uploadid => !updated.uploads.has(uploadid)));
+	return updated;
 }
 
 export function findSpecies(loaded: LoadedDex, names: string[]) {
@@ -1321,7 +1361,7 @@ async function putEntriesImpl(loaded: LoadedDex, inputs: unknown[]) {
 	for (const input of inputs) {
 		if (!isObject(input)) throw new Chat.ErrorMessage(`Each Pokemon needs to be a JSON object, like {"name": "Pikachu"}.`);
 		const old = entries.get(toID(input.name));
-		const original = old?.trackdex ? originalOf(old) || undefined : undefined;
+		const original = old?.trackid ? originalOf(old) || undefined : undefined;
 		const entry = named(input, () => validateEntry(input, base, entries, loaded.dex, original));
 		if (!entry.num && !base.data.Pokedex[entry.speciesid]) {
 			entry.num = newNum('Pokedex', entries.values());
@@ -1393,7 +1433,7 @@ function resets(loaded: LoadedDex, table: Table, ids: ID[]) {
 	const reset = new Map<ID, Entry>();
 	for (const id of ids) {
 		const entry = entriesOf(loaded, table).get(id)!;
-		if (entry.trackdex) reset.set(id, cleared(table, entry));
+		if (entry.trackid) reset.set(id, cleared(table, entry));
 	}
 	return reset;
 }
@@ -1692,7 +1732,7 @@ async function setSpriteImpl(
 	const entrySprites = { ...entry.sprites };
 	if (!decoded) {
 		if (!entrySprites[slot.key] && spritesOf(slot.table, entry)[slot.key]) {
-			throw new Chat.ErrorMessage(`${name}'s ${kind} sprite comes from ${entry.origin?.dex || 'its original'}. Upload your own to replace it.`);
+			throw new Chat.ErrorMessage(`${name}'s ${kind} sprite comes from ${entry.origin ? originName(entry.origin) : 'its original'}. Upload your own to replace it.`);
 		}
 		if (!entrySprites[slot.key]) throw new Chat.ErrorMessage(`${name} has no ${kind} sprite.`);
 		delete entrySprites[slot.key];
@@ -1742,7 +1782,7 @@ async function putEffectsImpl(loaded: LoadedDex, table: EffectTable, inputs: Any
 	const changed: EffectEntry[] = [];
 	for (const input of inputs) {
 		const old = effects[table].get(toID(input.name));
-		const original = old?.trackdex ? originalEffect(table, old) as EffectEntry || undefined : undefined;
+		const original = old?.trackid ? originalEffect(table, old) as EffectEntry || undefined : undefined;
 		const entry = named(input, () => validateEffect(input, table, base, effects[table], lookup, loaded.row.official, original));
 		if (!base.data[table][entry.effectid]) {
 			entry.num ||= newNum(table, effects[table].values());
@@ -1855,7 +1895,7 @@ export function dependencies(
 	const entry = effectiveOf(table, row) || row;
 	visit(entry.data);
 	if (table === 'Pokedex') {
-		const original = row.trackdex ? originalOf(row as SpeciesEntry) : null;
+		const original = row.trackid ? originalOf(row as SpeciesEntry) : null;
 		if (original) visit(original.species);
 		const learnset = { ...original?.learnset?.learnset, ...(row as SpeciesEntry).learnset };
 		visit(Object.keys(learnset).filter(move => learnset[move]));

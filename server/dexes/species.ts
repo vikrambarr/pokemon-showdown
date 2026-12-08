@@ -3,7 +3,7 @@ import { isObject } from '../../sim/dex-custom';
 import type { LearnsetData, SpeciesData, SpeciesFormatsData } from '../../sim/dex-species';
 
 export interface Origin {
-	dexid: ID;
+	dexid: ID | null;
 	dex: string;
 	owner: string;
 	name: string;

@@ -295,7 +295,7 @@ function dexEntries(loaded: Dexes.LoadedDex) {
 	const base = Dexes.baseOf(loaded.row).data;
 	entries.originals = {};
 	for (const entry of loaded.entries.values()) {
-		const original = entry.trackdex ? Dexes.originalOf(entry) : null;
+		const original = entry.trackid ? Dexes.originalOf(entry) : null;
 		const id = base.Pokedex[entry.speciesid] ? entry.speciesid : entry.inheritsfrom;
 		entries.originals[entry.speciesid] = original ?
 			{ ...original.species, learnset: Object.keys(original.learnset?.learnset || {}) } : id && base.Pokedex[id] ?
@@ -309,7 +309,7 @@ function dexEntries(loaded: Dexes.LoadedDex) {
 	]));
 	entries.copies = Object.fromEntries((['Pokedex', 'Moves', 'Abilities', 'Items', 'Conditions', 'TypeChart'] as const)
 		.map(table => [table, Object.fromEntries([...Dexes.entriesOf(loaded, table)].filter(([, entry]) => entry.origin)
-			.map(([id, entry]) => [id, { dex: entry.origin!.dex, follows: !!entry.trackdex && !entry.pinned, edited: !!entry.trackdex && Dexes.isEdited(table, entry) }]))]));
+			.map(([id, entry]) => [id, { dex: Dexes.originName(entry.origin!), follows: !!entry.trackdex && !entry.pinned, edited: !!entry.trackid && Dexes.isEdited(table, entry) }]))]));
 	entriesCache.set(loaded, entries);
 	return entries;
 }

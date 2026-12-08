@@ -41,7 +41,7 @@ export interface Upload {
 	kind: string;
 	accountid: string;
 	uploadername: string;
-	dexid: ID;
+	dexid: ID | null;
 	dexname: string;
 	artist: string | null;
 	display: AnyObject;
@@ -174,14 +174,29 @@ export async function getUploads(db: PGDatabase, ids: string[]) {
 
 export async function remove(db: PGDatabase, image: Upload, afterCommit?: (remove: () => Promise<void>) => void) {
 	await db.query(SQL`DELETE FROM dex_sprite_uploads WHERE uploadid = ${image.uploadid}`);
-	await db.query(SQL`DELETE FROM dex_credits WHERE uploadid = ${image.uploadid}`);
-	const others = await db.queryOne<{ count: string }>(SQL`
-		SELECT count(*) FROM dex_sprite_uploads WHERE sha = ${image.sha}`);
+	const others = await db.queryOne<{ count: string }>(SQL`SELECT (
+		SELECT count(*) FROM dex_sprite_uploads WHERE sha = ${image.sha}
+	) + (
+		SELECT count(*) FROM dex_snapshot_sprites WHERE sha = ${image.sha}
+	) AS count`);
 	if (Number(others?.count)) return;
 	await db.query(SQL`DELETE FROM dex_sprites WHERE sha = ${image.sha}`);
 	const unlink = () => FS(spritePath(image.sha, image.format)).unlinkIfExists();
 	if (afterCommit) afterCommit(unlink);
 	else await unlink();
+}
+
+export async function sweep(db: PGDatabase, ids: string[], afterCommit?: (remove: () => Promise<void>) => void) {
+	if (!ids.length) return;
+	const unused = await db.query<Upload>(SQL`WITH used AS (
+		SELECT sprite.value FROM dex_species, jsonb_each_text(
+			sprites || CASE WHEN jsonb_typeof(pinned->'sprites') = 'object' THEN pinned->'sprites' ELSE '{}' END
+		) AS sprite UNION SELECT sprite.value FROM dex_effects, jsonb_each_text(
+			sprites || CASE WHEN jsonb_typeof(pinned->'sprites') = 'object' THEN pinned->'sprites' ELSE '{}' END
+		) AS sprite
+	) SELECT uploads.*, images.format FROM dex_sprite_uploads AS uploads JOIN dex_sprites AS images ON images.sha = uploads.sha
+		WHERE uploads.uploadid IN (${ids}) AND uploads.uploadid NOT IN (SELECT value FROM used)`);
+	for (const image of unused) await remove(db, image, afterCommit);
 }
 
 export async function rebuild(db: PGDatabase) {

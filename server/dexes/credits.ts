@@ -72,7 +72,7 @@ export async function editable(user: User, uploadids: string[]) {
 	const uploads = await database().query<{ uploadid: string, accountid: string, dexid: ID }>(SQL`
 		SELECT uploadid, accountid, dexid FROM dex_sprite_uploads WHERE uploadid IN (${uploadids})`);
 	for (const upload of uploads) {
-		result[upload.uploadid] = upload.accountid === account || dexes.get(upload.dexid)?.row.ownerid === account ||
+		result[upload.uploadid] = upload.accountid === account || dexes.get(upload.dexid!)?.row.ownerid === account ||
 			user.can('bypassall');
 	}
 	return { account, editable: result };
@@ -96,7 +96,7 @@ export async function setCredits(user: User, uploadid: string, input: unknown) {
 		return { name };
 	}).filter((credit, i, all) => all.findIndex(other => keyOf(other) === keyOf(credit)) === i);
 	const current = (await creditsOf([uploadid]))[uploadid];
-	const owner = dexes.get(upload.dexid)?.row.ownerid;
+	const owner = dexes.get(upload.dexid!)?.row.ownerid;
 	if (upload.accountid !== account && owner !== account && !user.can('bypassall')) {
 		const rest = current.filter(credit => credit.account !== account).map(keyOf);
 		if (rest.length === current.length || rest.join() !== credits.map(keyOf).join()) {

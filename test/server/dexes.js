@@ -27,8 +27,13 @@ function gif(width, height) {
 	return data.toString('base64');
 }
 
-const id = name => Dexes.getDex(name).row.dexid;
-const formatOf = (dex, name) => [...Dexes.getDex(dex).formats].find(([, data]) => toID(data.name) === toID(name))[0];
+const byName = name => {
+	const loaded = [...Dexes.dexes.values()].find(each => toID(each.row.name) === toID(name)) || Dexes.findDex(name);
+	if (!loaded) throw new Error(`No dex called ${name}`);
+	return loaded;
+};
+const id = name => byName(name).row.dexid;
+const formatOf = (dex, name) => [...byName(dex).formats].find(([, data]) => toID(data.name) === toID(name))[0];
 const slotsOf = (loaded, table, name, from, to) => Object.fromEntries(Dexes.effectEditor(loaded, table, name).handlers.flatMap(
 	handler => handler.slots.filter(slot => slot.value === from).map(slot => [`${handler.path}:${slot.index}`, to])
 ));
@@ -68,7 +73,7 @@ describe('Dexes', () => {
 	});
 
 	async function effectsFixture() {
-		let loaded = Dexes.getDex('mochadex');
+		let loaded = byName('mochadex');
 		for (const [table, input] of [
 			['Moves', { name: 'Scorch Soak', inheritsFrom: 'Soak', type: 'Fire' }],
 			['Moves', { name: 'Volt Jab', type: 'Electric', category: 'Physical', basePower: 70 }],
@@ -86,7 +91,7 @@ describe('Dexes', () => {
 	}
 
 	async function copiesFixture() {
-		const source = Dexes.getDex('mochadex');
+		const source = byName('mochadex');
 		for (const name of ['Copy Dex', 'Whole Copy']) {
 			const copy = await Dexes.createDex(editor, name, 'gen9');
 			await Dexes.forkEntry(copy, source, 'Pokedex', 'Voltlet');
@@ -134,31 +139,31 @@ describe('Dexes', () => {
 		const added = await edit({ addpokemon: { from: source.row.dexid, names: ['Bulkmon', 'Okmon'] } });
 		assert.equal(added.skipped.length, 1);
 		assert.match(added.skipped[0], /^Bulkmon: .*own version/);
-		assert(Dexes.getDex('targetdex').entries.has('okmon') && !Dexes.getDex('targetdex').entries.has('bulkmon'));
+		assert(byName('targetdex').entries.has('okmon') && !byName('targetdex').entries.has('bulkmon'));
 		assert.equal((await edit({ addmove: { from: source.row.dexid, names: ['Bulk One', 'Bulk Two'] } })).skipped.length, 1);
-		const moves = () => Dexes.getDex('targetdex').effects.Moves;
+		const moves = () => byName('targetdex').effects.Moves;
 		assert(moves().has('bulkone'));
 		const reset = await edit({ resetmove: ['Tackle', 'Surf'] });
 		assert.equal(reset.error, undefined);
 		assert(!moves().has('tackle') && !moves().has('surf'));
-		assert.equal(reset.hash, Dexes.getDex('targetdex').data.hash);
+		assert.equal(reset.hash, byName('targetdex').data.hash);
 		assert.equal(reset.dex.hash, reset.hash);
 		assert(reset.entries.Moves.includes('bulkone'));
 		assert(reset.dexes.some(summary => summary.id === target.row.dexid && summary.hash === reset.hash));
 		assert.equal((await edit({ deletemove: ['Bulk One', 'Bulk Two'] })).error, undefined);
 		assert.equal(moves().size, 0);
-		const before = Dexes.getDex('targetdex');
+		const before = byName('targetdex');
 		const rejected = await edit({ pokemon: [{ name: 'Pikachu', weightkg: 99 }, { name: 'Eevee', types: ['Fire'] }], move: [{ name: 'Tackle', basePower: 60 }, { name: 'Surf', basePower: -5 }] });
 		assert.match(rejected.error, /^Surf: /);
-		assert.equal(Dexes.getDex('targetdex'), before);
+		assert.equal(byName('targetdex'), before);
 		await Dexes.refresh(before.row.dexid);
-		assert.equal(Dexes.getDex('targetdex').dex.species.get('Pikachu').weightkg, 6);
-		assert(!Dexes.getDex('targetdex').entries.has('eevee'));
+		assert.equal(byName('targetdex').dex.species.get('Pikachu').weightkg, 6);
+		assert(!byName('targetdex').entries.has('eevee'));
 		const saved = await edit({ pokemon: [{ name: 'Pikachu', weightkg: 99 }, { name: 'Eevee', types: ['Fire'] }], move: [{ name: 'Tackle', basePower: 60 }, { name: 'Surf', basePower: 80 }] });
 		assert.equal(saved.error, undefined);
-		assert.equal(Dexes.getDex('targetdex').dex.species.get('Pikachu').weightkg, 99);
-		assert.deepEqual(Dexes.getDex('targetdex').dex.species.get('Eevee').types, ['Fire']);
-		assert.equal(Dexes.getDex('targetdex').dex.moves.get('Surf').basePower, 80);
+		assert.equal(byName('targetdex').dex.species.get('Pikachu').weightkg, 99);
+		assert.deepEqual(byName('targetdex').dex.species.get('Eevee').types, ['Fire']);
+		assert.equal(byName('targetdex').dex.moves.get('Surf').basePower, 80);
 	});
 
 	it('should make a dex with every Pokemon in its base mod', async () => {
@@ -166,7 +171,12 @@ describe('Dexes', () => {
 		assert.equal(loaded.row.ownerid, OWNER);
 		assert(loaded.row.species.includes('pikachu'));
 		assert(!loaded.row.species.includes('pikachuworld') || Dex.species.get('Pikachu-World').isNonstandard === null);
-		await assert.rejects(Dexes.createDex(owner, 'mocha dex', 'gen9'), /already a dex/);
+		assert.match(loaded.row.dexid, /^d\d+$/);
+		const twin = await Dexes.createDex(owner, 'mocha dex', 'gen9');
+		assert.notEqual(twin.row.dexid, loaded.row.dexid);
+		const official = await Dexes.setOfficial(twin, true);
+		await assert.rejects(Dexes.setOfficial(byName('Mocha Dex'), true), /already an official dex/);
+		await Dexes.deleteDex(await Dexes.setOfficial(official, false));
 		await assert.rejects(Dexes.createDex(owner, 'Other', 'nosuchmod'), /isn't a world/);
 	});
 
@@ -190,50 +200,50 @@ describe('Dexes', () => {
 		assert(entries.needed.includes('par') && entries.needed.includes('raindance'));
 		const edit = input => crqHandlers.dexedit.call({ connection: {} }, `${mocha}, ${JSON.stringify(input)}`, owner);
 		assert.equal((await edit({ deletepokemon: ['Rotom', 'Charizard', 'Pikachu-Alola'] })).error, undefined);
-		const removed = Dexes.getDex('mochadex').data.species;
+		const removed = byName('mochadex').data.species;
 		assert(!removed.includes('rotom') && !removed.includes('rotomwash') && !removed.includes('pikachualola'));
 		assert(removed.includes('pikachu'));
 		assert.match((await edit({ addpokemon: { names: ['Nosuchmon'] } })).skipped[0], /isn't in/);
 		assert.deepEqual((await edit({ addpokemon: { names: ['Rotom', 'Pikachu-Alola', 'Pikachu'] } })).skipped, ['Pikachu is already in Mocha Dex']);
-		const added = Dexes.getDex('mochadex').data.species;
+		const added = byName('mochadex').data.species;
 		assert(added.includes('rotomwash') && added.includes('pikachualola') && !added.includes('charizard'));
 		assert.equal((await edit({ addpokemon: { from: 'gen1', names: ['Charizard'] } })).error, undefined);
-		const charizard = Dexes.getDex('mochadex').dex.species.get('Charizard');
+		const charizard = byName('mochadex').dex.species.get('Charizard');
 		assert.equal(charizard.baseStats.spa, 85);
-		assert(Dexes.getDex('mochadex').data.species.includes('charizard') && !Dexes.getDex('mochadex').data.species.includes('charizardmegax'));
+		assert(byName('mochadex').data.species.includes('charizard') && !byName('mochadex').data.species.includes('charizardmegax'));
 		assert.equal((await edit({ resetpokemon: 'Charizard' })).error, undefined);
-		assert.equal(Dexes.getDex('mochadex').dex.species.get('Charizard').baseStats.spa, 109);
-		assert.match((await edit({ addpokemon: { from: 'mochadex', names: ['Pikachu'] } })).error, /main games and official dexes/);
+		assert.equal(byName('mochadex').dex.species.get('Charizard').baseStats.spa, 109);
+		assert.match((await edit({ addpokemon: { from: id('mochadex'), names: ['Pikachu'] } })).error, /main games and official dexes/);
 		assert.match((await edit({ pokemon: { name: 'Pikachu', evos: ['Pikachu'] } })).error, /Pikachu can't evolve into itself/);
 		assert.equal((await edit({ deletemove: ['Thunderbolt'], deleteitem: 'Leftovers' })).error, undefined);
-		assert.deepEqual(Dexes.getDex('mochadex').data.lists, { Moves: { added: [], removed: ['thunderbolt'] }, Items: { added: [], removed: ['leftovers'] } });
+		assert.deepEqual(byName('mochadex').data.lists, { Moves: { added: [], removed: ['thunderbolt'] }, Items: { added: [], removed: ['leftovers'] } });
 		const listed = await crqHandlers.dexentries.call(null, mocha, owner);
 		assert(!listed.Moves.includes('thunderbolt') && listed.Moves.includes('thundershock'));
 		assert.match((await edit({ deletecondition: 'par' })).error, /comes with/);
 		assert.deepEqual((await edit({ addmove: { names: ['Thunderbolt', 'Hidden Power', 'Tackle'] }, additem: { names: ['Leftovers'] } })).skipped,
 			['Hidden Power is already in Mocha Dex', 'Tackle is already in Mocha Dex']);
-		assert.equal(Dexes.getDex('mochadex').data.lists, undefined);
-		assert.equal(Dexes.getDex('mochadex').dex.moves.get('Hidden Power').isNonstandard, 'Past');
+		assert.equal(byName('mochadex').data.lists, undefined);
+		assert.equal(byName('mochadex').dex.moves.get('Hidden Power').isNonstandard, 'Past');
 		assert.deepEqual((await edit({ addmove: { from: 'gen1', names: ['Bite'] } })).skipped, ['Bite is already in Mocha Dex']);
 		assert.equal((await edit({ deletemove: 'Bite' })).error, undefined);
 		assert.equal((await edit({ addmove: { from: 'gen1', names: ['Bite'] } })).error, undefined);
-		assert.equal(Dexes.getDex('mochadex').dex.moves.get('Bite').type, 'Normal');
+		assert.equal(byName('mochadex').dex.moves.get('Bite').type, 'Normal');
 		assert.equal((await edit({ resetmove: 'Bite' })).error, undefined);
-		assert.equal(Dexes.getDex('mochadex').data.lists, undefined);
+		assert.equal(byName('mochadex').data.lists, undefined);
 		assert.deepEqual((await crqHandlers.dexsource.call(null, `${mocha}, gen1, move`, owner)).species.length, 168);
 		const uranium = await Dexes.createDex(editor, 'Uranium Test', 'gen9uranium');
-		const geiger = await Dexes.forkEntry(Dexes.getDex('mochadex'), uranium, 'Abilities', 'Geiger Sense');
+		const geiger = await Dexes.forkEntry(byName('mochadex'), uranium, 'Abilities', 'Geiger Sense');
 		assert.deepEqual(geiger.copied, ['ability Geiger Sense']);
-		const wind = await Dexes.forkEntry(Dexes.getDex('mochadex'), uranium, 'Moves', 'Nuclear Wind');
+		const wind = await Dexes.forkEntry(byName('mochadex'), uranium, 'Moves', 'Nuclear Wind');
 		assert.deepEqual(wind.copied, ['move Nuclear Wind', 'condition Fallout']);
-		const forked = Dexes.getDex('mochadex');
+		const forked = byName('mochadex');
 		assert.equal(forked.effects.Abilities.get('geigersense').inheritsfrom, 'gen9uranium:geigersense');
 		assert.equal(typeof forked.dex.abilities.get('Geiger Sense').onSwitchIn, 'function');
 		assert.equal(forked.dex.conditions.get('fallout').effectType, 'Weather');
 		await Dexes.deleteEffects(forked, 'Moves', ['Nuclear Wind']);
-		await Dexes.deleteEffects(Dexes.getDex('mochadex'), 'Abilities', ['Geiger Sense']);
-		await Dexes.deleteEffects(Dexes.getDex('mochadex'), 'Conditions', ['Fallout']);
-		await Dexes.deleteDex(Dexes.getDex('uraniumtest'));
+		await Dexes.deleteEffects(byName('mochadex'), 'Abilities', ['Geiger Sense']);
+		await Dexes.deleteEffects(byName('mochadex'), 'Conditions', ['Fallout']);
+		await Dexes.deleteDex(byName('uraniumtest'));
 		assert.match((await edit({ pokemon: { name: 'Pichu', prevo: 'Raichu' } })).error, /evolve into each other in a loop/);
 		assert.deepEqual((await crqHandlers.dexsource.call(null, `${mocha}, gen1`, owner)).species.length, 152);
 		assert.match((await crqHandlers.dexedit.call({ connection: {} }, `${mocha}, ${JSON.stringify({ addpokemon: { names: ['Charizard'] } })}`, editor)).error, /edit/);
@@ -241,7 +251,7 @@ describe('Dexes', () => {
 
 	it('should make custom Pokemon, edit existing ones, and play them in its formats', async () => {
 		await fixture();
-		let loaded = await Dexes.editable(owner, 'mochadex');
+		let loaded = await Dexes.editable(owner, id('mochadex'));
 		({ loaded } = await Dexes.putEntry(loaded, {
 			name: 'Voltlet', inheritsFrom: 'Pikachu', types: ['Electric', 'Steel'],
 			learnset: { protect: ['9M'] },
@@ -268,43 +278,46 @@ describe('Dexes', () => {
 		assert.equal(Dex.formats.get(formatid).name, '[Mocha Dex] OU');
 		assert.equal(Dexes.battleData(formatid).format.name, '[Mocha Dex] OU');
 		assert.equal(Dexes.battleData('gen9ou'), undefined);
-		await assert.rejects(Dexes.putFormat(loaded, { name: 'OU', gameType: 'doubles' }), /can't change/);
+		({ loaded } = await Dexes.putFormat(loaded, { name: 'OU', gameType: 'doubles' }));
+		assert.equal(Dex.formats.get(formatid).gameType, 'doubles');
+		({ loaded } = await Dexes.putFormat(loaded, { name: 'OU', gameType: 'singles' }));
+		assert.equal(Dex.formats.get(formatid).gameType, 'singles');
 		await assert.rejects(Dexes.putFormat(loaded, { name: 'Broken', ruleset: ['No Such Rule'] }), /doesn't work/);
 
 		const validator = TeamValidatorAsync.get(formatid);
 		assert.equal((await validator.validateTeam(team('Voltlet'))).charAt(0), '1');
-		await Dexes.setSpecies(Dexes.getDex('mochadex'), Dexes.findSpecies(loaded, ['Pikachu']), false);
+		await Dexes.setSpecies(byName('mochadex'), Dexes.findSpecies(loaded, ['Pikachu']), false);
 		const result = await TeamValidatorAsync.get(formatid).validateTeam(team('Pikachu'));
 		assert(result.startsWith('0') && result.includes(`isn't in this dex`), result);
-		await Dexes.deleteEffects(Dexes.getDex('mochadex'), 'Moves', ['Thunderbolt']);
+		await Dexes.deleteEffects(byName('mochadex'), 'Moves', ['Thunderbolt']);
 		const removed = await TeamValidatorAsync.get(formatid).validateTeam(team('Voltlet'));
 		assert(removed.startsWith('0') && removed.includes(`Thunderbolt isn't in this dex`), removed);
-		await Dexes.addEffects(Dexes.getDex('mochadex'), 'Moves', '', ['Thunderbolt']);
+		await Dexes.addEffects(byName('mochadex'), 'Moves', '', ['Thunderbolt']);
 		assert.equal((await TeamValidatorAsync.get(formatid).validateTeam(team('Voltlet'))).charAt(0), '1');
 	});
 
 	it('should let only its owner and editors change it', async () => {
 		await fixture();
-		await assert.rejects(Dexes.editable(editor, 'mochadex'), /can't edit/);
+		await assert.rejects(Dexes.editable(editor, id('mochadex')), /can't edit/);
 		LoginServer.request = async (action, { userid }) => [userid === 'nobody' ? { names: [] } : { discordid: EDITOR }];
-		await assert.rejects(Dexes.setEditor(Dexes.getDex('mochadex'), 'Nobody', true), /hasn't logged in/);
-		let loaded = await Dexes.setEditor(Dexes.getDex('mochadex'), 'Dex Editor', true);
+		await assert.rejects(Dexes.setEditor(byName('mochadex'), 'Nobody', true), /hasn't logged in/);
+		let loaded = await Dexes.setEditor(byName('mochadex'), 'Dex Editor', true);
 		assert.deepEqual([...loaded.editors], [[EDITOR, 'Dex Editor']]);
-		assert(await Dexes.editable(editor, 'mochadex'));
+		assert(await Dexes.editable(editor, id('mochadex')));
 		loaded = await Dexes.setEditor(loaded, 'Dex Editor', false);
-		await assert.rejects(Dexes.editable(editor, 'mochadex'), /can't edit/);
+		await assert.rejects(Dexes.editable(editor, id('mochadex')), /can't edit/);
 		await assert.rejects(Dexes.setEditor(loaded, 'Dex Editor', false), /isn't an editor/);
 		LoginServer.request = async () => [{ discordid: OWNER }];
 		await assert.rejects(Dexes.setEditor(loaded, 'Dex Owner', true), /owns/);
 		LoginServer.request = async () => [{ discordid: EDITOR }];
 		await Dexes.setEditor(loaded, 'Dex Editor', true);
-		assert(await Dexes.editable(editor, 'mochadex'));
+		assert(await Dexes.editable(editor, id('mochadex')));
 		LoginServer.request = request;
 	});
 
 	it('should keep sprites by their contents', async () => {
 		await fixture({ sprites: true });
-		const loaded = await Dexes.setSprite(owner, Dexes.getDex('mochadex'), 'Voltlet', 'front', png(96, 96));
+		const loaded = await Dexes.setSprite(owner, byName('mochadex'), 'Voltlet', 'front', png(96, 96));
 		const image = loaded.uploads.get(loaded.entries.get('voltlet').sprites.front);
 		assert.match(image.sha, /^[0-9a-f]{64}$/);
 		assert.equal(image.accountid, OWNER);
@@ -324,7 +337,13 @@ describe('Dexes', () => {
 		assert.equal(Dexes.spritesUsed(OWNER), used);
 		again = await Dexes.setSprite(owner, again, 'Voltlet', 'back-shiny', png(80, 80));
 		assert(Dexes.spritesUsed(OWNER) > used);
+		const back = again.uploads.get(again.entries.get('voltlet').sprites['back-shiny']);
+		const stored = () => Dexes.database().query(require('../../dist/lib/database').SQL`
+			SELECT sha FROM dex_sprites WHERE sha = ${back.sha}
+		`);
+		assert.equal((await stored()).length, 1);
 		again = await Dexes.setSprite(owner, again, 'Voltlet', 'back-shiny', null);
+		assert.equal((await stored()).length, 0);
 		await Dexes.setSprite(owner, again, 'Voltlet', 'front-shiny', null);
 		assert.equal(Dexes.spritesUsed(OWNER), used);
 	});
@@ -332,7 +351,7 @@ describe('Dexes', () => {
 	it('should keep GIFs of any size up to the limit, with their settings', async () => {
 		await fixture();
 		const settings = { artist: 'Mocha Artist' };
-		const loaded = await Dexes.setSprite(owner, Dexes.getDex('mochadex'), 'Voltlet', 'back', gif(160, 150), settings);
+		const loaded = await Dexes.setSprite(owner, byName('mochadex'), 'Voltlet', 'back', gif(160, 150), settings);
 		const uploadid = loaded.entries.get('voltlet').sprites.back;
 		const image = Dexes.clientData(loaded).images[uploadid];
 		assert.equal(image.file, `${loaded.uploads.get(uploadid).sha}.gif`);
@@ -382,7 +401,7 @@ describe('Dexes', () => {
 
 	it('should make and edit moves, abilities and items, including values in their code', async () => {
 		await fixture();
-		let loaded = Dexes.getDex('mochadex');
+		let loaded = byName('mochadex');
 		({ loaded } = await Dexes.putEffect(loaded, 'Moves', { name: 'Scorch Soak', inheritsFrom: 'Soak', type: 'Fire' }));
 		({ loaded } = await Dexes.putEffect(loaded, 'Moves', { name: 'Scorch Soak', slots: slotsOf(loaded, 'Moves', 'Scorch Soak', 'Water', 'Fire') }));
 		let editor = Dexes.effectEditor(loaded, 'Moves', 'Scorch Soak');
@@ -434,7 +453,7 @@ describe('Dexes', () => {
 
 	it("should count sprites toward the storage of the dex's owner, whoever uploads them", async () => {
 		await fixture({ editorAccess: true });
-		const loaded = await Dexes.setSprite(editor, Dexes.getDex('mochadex'), 'Voltlet', 'front', png(96, 96));
+		const loaded = await Dexes.setSprite(editor, byName('mochadex'), 'Voltlet', 'front', png(96, 96));
 		const image = loaded.uploads.get(loaded.entries.get('voltlet').sprites.front);
 		assert.equal(image.accountid, EDITOR);
 		assert.equal(Dexes.spritesUsed(OWNER), image.bytes);
@@ -443,19 +462,20 @@ describe('Dexes', () => {
 
 	it('should hide private dexes from lists and searches, but not from their exact names', async () => {
 		await fixture({ editorAccess: true });
-		let loaded = Dexes.getDex('mochadex');
+		let loaded = byName('mochadex');
 		assert.deepEqual(Dexes.search('mocha', null).map(dex => dex.row.dexid), [id('Mocha Dex')]);
 		loaded = await Dexes.setVisibility(loaded, 'private');
 		assert.deepEqual(Dexes.search('mocha', null), []);
 		assert.deepEqual(Dexes.search('mocha', EDITOR).map(dex => dex.row.dexid), [id('Mocha Dex')]);
-		assert.equal(Dexes.getDex('Mocha Dex').row.visibility, 'private');
+		assert.equal(byName('Mocha Dex').row.visibility, 'private');
+		assert.match(loaded.row.password, /^[0-9a-z]{31}$/);
 		await assert.rejects(Dexes.setVisibility(loaded, 'locked'), /public or private/);
 		await Dexes.setVisibility(loaded, 'public');
 	});
 
 	it('should fork entries with what they need, following their originals with their own edits on top', async () => {
 		await fixture({ sprites: true, effects: true });
-		let source = Dexes.getDex('mochadex');
+		let source = byName('mochadex');
 		let copy = await Dexes.createDex(editor, 'Copy Dex', 'gen9');
 		let result = await Dexes.forkEntry(copy, source, 'Pokedex', 'Voltlet');
 		copy = result.loaded;
@@ -469,35 +489,35 @@ describe('Dexes', () => {
 		assert(copy.dex.moves.get('Volt Jab').exists);
 
 		({ loaded: source } = await Dexes.putEntry(source, { name: 'Voltlet', types: ['Electric', 'Fairy'] }));
-		copy = Dexes.getDex('copydex');
+		copy = byName('copydex');
 		assert.deepEqual(copy.data.Pokedex.voltlet.types, ['Electric', 'Fairy']);
 		({ loaded: copy } = await Dexes.putEntry(copy, { name: 'Voltlet', types: ['Electric'] }));
 		assert.equal(copy.entries.get('voltlet').trackdex, id('Mocha Dex'));
 		assert.deepEqual(copy.entries.get('voltlet').data, { name: 'Voltlet', types: ['Electric'] });
 		await Dexes.putEntry(source, { name: 'Voltlet', types: ['Electric', 'Dragon'], weightkg: 12 });
-		copy = Dexes.getDex('copydex');
+		copy = byName('copydex');
 		assert.deepEqual(copy.data.Pokedex.voltlet.types, ['Electric']);
 		assert.equal(copy.data.Pokedex.voltlet.weightkg, 12);
 
-		result = await Dexes.forkEntry(copy, Dexes.getDex('mochadex'), 'Pokedex', 'Voltlet');
+		result = await Dexes.forkEntry(copy, byName('mochadex'), 'Pokedex', 'Voltlet');
 		assert.deepEqual(result.loaded.data.Pokedex.voltlet.types, ['Electric']);
-		await assert.rejects(Dexes.forkEntry(Dexes.getDex('mochadex'), Dexes.getDex('copydex'), 'Moves', 'Volt Jab'),
+		await assert.rejects(Dexes.forkEntry(byName('mochadex'), byName('copydex'), 'Moves', 'Volt Jab'),
 			/already has its own version of the move Volt Jab. Delete it first/);
 
 		const whole = await Dexes.createDex(editor, 'Whole Copy', 'gen9');
-		result = await Dexes.forkEntry(whole, Dexes.getDex('mochadex'), 'Pokedex', 'Voltlet');
-		result = await Dexes.forkEntry(result.loaded, Dexes.getDex('mochadex'), 'Items', 'Volt Orb');
+		result = await Dexes.forkEntry(whole, byName('mochadex'), 'Pokedex', 'Voltlet');
+		result = await Dexes.forkEntry(result.loaded, byName('mochadex'), 'Items', 'Volt Orb');
 		assert.equal(result.loaded.entries.get('voltlet').trackdex, id('Mocha Dex'));
 		assert.deepEqual(result.loaded.data.Pokedex.voltlet.types, ['Electric', 'Dragon']);
 
-		({ loaded: source } = await Dexes.putEffect(Dexes.getDex('mochadex'), 'Items', { name: 'Volt Orb', spriteFrom: 'Leftovers' }));
+		({ loaded: source } = await Dexes.putEffect(byName('mochadex'), 'Items', { name: 'Volt Orb', spriteFrom: 'Leftovers' }));
 		assert.equal(source.dex.items.get('Volt Orb').spritenum, Dex.items.get('Leftovers').spritenum);
-		assert.equal(Dexes.getDex('wholecopy').dex.items.get('Volt Orb').spritenum, Dex.items.get('Leftovers').spritenum);
+		assert.equal(byName('wholecopy').dex.items.get('Volt Orb').spritenum, Dex.items.get('Leftovers').spritenum);
 	});
 
 	it('should build a copy from its original as it is now, with only its own edits on top, until it is made static', async () => {
 		await fixture({ effects: true });
-		let source = Dexes.getDex('mochadex');
+		let source = byName('mochadex');
 		({ loaded: source } = await Dexes.putEntry(source, {
 			name: 'Voltlet', baseStats: { hp: 40, atk: 60, def: 40, spa: 60, spd: 50, spe: 90 }, abilities: { 0: 'Static', H: 'Lightning Rod' },
 		}));
@@ -514,7 +534,7 @@ describe('Dexes', () => {
 			learnset: { thunderbolt: ['9M'] },
 		}));
 		({ loaded: source } = await Dexes.putEffect(source, 'Moves', { name: 'Volt Jab', type: 'Steel' }));
-		copy = Dexes.getDex('copydex');
+		copy = byName('copydex');
 		const voltlet = copy.dex.species.get('Voltlet');
 		assert.deepEqual([voltlet.baseStats.atk, voltlet.baseStats.spe, voltlet.abilities.H], [120, 130, undefined]);
 		assert(copy.dex.data.Learnsets.voltlet.learnset.thunderbolt);
@@ -527,32 +547,32 @@ describe('Dexes', () => {
 		({ loaded: copy } = await Dexes.putEntry(copy, { name: 'Voltlet', weightkg: 50 }));
 		copy = await Dexes.freeze(copy, 'Pokedex', ['Voltlet']);
 		assert(copy.entries.get('voltlet').pinned.species);
-		await Dexes.putEntry(Dexes.getDex('mochadex'), { name: 'Voltlet', types: ['Water'] });
-		const frozen = Dexes.getDex('copydex').dex.species.get('Voltlet');
+		await Dexes.putEntry(byName('mochadex'), { name: 'Voltlet', types: ['Water'] });
+		const frozen = byName('copydex').dex.species.get('Voltlet');
 		assert.deepEqual([frozen.types, frozen.weightkg, frozen.baseStats.spe], [['Electric', 'Steel'], 50, 130]);
-		assert(Dexes.getDex('copydex').dex.data.Learnsets.voltlet.learnset.thunderbolt);
-		await assert.rejects(Dexes.freeze(Dexes.getDex('copydex'), 'Pokedex', ['Voltlet']), /follows another dex/);
-		copy = await Dexes.deleteEntry(Dexes.getDex('copydex'), ['Voltlet']);
+		assert(byName('copydex').dex.data.Learnsets.voltlet.learnset.thunderbolt);
+		await assert.rejects(Dexes.freeze(byName('copydex'), 'Pokedex', ['Voltlet']), /follows another dex/);
+		copy = await Dexes.deleteEntry(byName('copydex'), ['Voltlet']);
 		assert.deepEqual([copy.entries.get('voltlet').data, copy.dex.species.get('Voltlet').weightkg], [{ name: 'Voltlet' }, 6]);
 
 		let still = await Dexes.createDex(editor, 'Static Copy', 'gen9');
-		still = (await Dexes.forkEntry(still, Dexes.getDex('mochadex'), 'Pokedex', 'Voltlet', true)).loaded;
+		still = (await Dexes.forkEntry(still, byName('mochadex'), 'Pokedex', 'Voltlet', true)).loaded;
 		assert(still.entries.get('voltlet').pinned.species);
 		assert.equal(still.entries.get('voltlet').origin.dex, 'Mocha Dex');
-		await Dexes.putEntry(Dexes.getDex('mochadex'), { name: 'Voltlet', types: ['Fire'] });
-		assert.deepEqual(Dexes.getDex('staticcopy').dex.species.get('Voltlet').types, ['Water']);
+		await Dexes.putEntry(byName('mochadex'), { name: 'Voltlet', types: ['Fire'] });
+		assert.deepEqual(byName('staticcopy').dex.species.get('Voltlet').types, ['Water']);
 
-		await Dexes.deleteEntry(Dexes.getDex('mochadex'), ['Voltlet']);
-		const kept = Dexes.getDex('followerdex');
+		await Dexes.deleteEntry(byName('mochadex'), ['Voltlet']);
+		const kept = byName('followerdex');
 		assert(kept.entries.get('voltlet').pinned);
 		assert.deepEqual(kept.dex.species.get('Voltlet').types, ['Fire']);
-		await Dexes.deleteDex(Dexes.getDex('mochadex'));
-		assert.deepEqual(Dexes.getDex('staticcopy').dex.species.get('Voltlet').types, ['Water']);
+		await Dexes.deleteDex(byName('mochadex'));
+		assert.deepEqual(byName('staticcopy').dex.species.get('Voltlet').types, ['Water']);
 	});
 
 	it('should keep only changed stats and ability slots of a Pokemon from its world', async () => {
 		await fixture();
-		let loaded = Dexes.getDex('mochadex');
+		let loaded = byName('mochadex');
 		const pikachu = Dex.species.get('Pikachu');
 		({ loaded } = await Dexes.putEntry(loaded, {
 			name: 'Pikachu', baseStats: { ...pikachu.baseStats, atk: 99 }, abilities: { 0: 'Static' },
@@ -568,6 +588,7 @@ describe('Dexes', () => {
 		let source = await Dexes.createDex(owner, 'Source Dex', 'gen9');
 		({ loaded: source } = await Dexes.putEntry(source, { name: 'Okmon', inheritsFrom: 'Pikachu' }));
 		({ loaded: source } = await Dexes.putEffect(source, 'Moves', { name: 'Ok Move', type: 'Fire' }));
+		({ loaded: source } = await Dexes.putEffect(source, 'Moves', { name: 'Yes Move', type: 'Water' }));
 		source = await Dexes.setOfficial(source, true);
 		const target = await Dexes.createDex(owner, 'Target Dex', 'gen9');
 		const { crqHandlers } = require('../../dist/server/chat-plugins/dexes');
@@ -580,7 +601,19 @@ describe('Dexes', () => {
 		assert.deepEqual(edited.entries.copies.Moves.okmove, { dex: 'Source Dex', follows: true, edited: true });
 		const frozen = await edit({ freezemove: ['Ok Move'] });
 		assert.deepEqual(frozen.entries.copies.Moves.okmove, { dex: 'Source Dex', follows: false, edited: true });
-		assert.equal(Dexes.getDex('targetdex').dex.moves.get('Ok Move').basePower, 40);
+		assert.equal(byName('targetdex').dex.moves.get('Ok Move').basePower, 40);
+		const followed = await edit({ addmove: { from: source.row.dexid, names: ['Yes Move'] } });
+		assert.equal(followed.entries.copies.Moves.yesmove.follows, true);
+		await Dexes.setSprite(owner, byName('sourcedex'), 'Okmon', 'front', png(72, 72));
+		const front = Dexes.clientData(byName('targetdex')).sprites.okmon?.front;
+		await Dexes.deleteDex(await Dexes.setOfficial(byName('sourcedex'), false));
+		const kept = byName('targetdex');
+		assert.equal(kept.dex.moves.get('Yes Move').type, 'Water');
+		assert.equal(kept.effects.Moves.get('yesmove').trackdex, null);
+		assert.equal(kept.entries.get('okmon').origin.dexid, null);
+		assert.equal(kept.dex.species.get('Okmon').exists, true);
+		assert.equal(Dexes.clientData(kept).sprites.okmon?.front, front);
+		assert.equal(kept.uploads.get(front)?.dexid ?? null, null);
 	});
 
 	it('should not let dexes follow each other, or a dex set in them', async () => {
@@ -589,30 +622,30 @@ describe('Dexes', () => {
 		let beta = await Dexes.createDex(owner, 'Beta Dex', 'gen9');
 		({ loaded: beta } = await Dexes.putEntry(beta, { name: 'Betamon', inheritsFrom: 'Eevee' }));
 		await Dexes.forkEntry(beta, alpha, 'Pokedex', 'Alphamon');
-		await Dexes.putEntry(Dexes.getDex('alphadex'), { name: 'Alphamon', types: ['Ghost'] });
-		assert.deepEqual(Dexes.getDex('betadex').dex.species.get('Alphamon').types, ['Ghost']);
-		await assert.rejects(Dexes.forkEntry(Dexes.getDex('alphadex'), Dexes.getDex('betadex'), 'Pokedex', 'Betamon'), /can't follow that/);
-		alpha = (await Dexes.forkEntry(Dexes.getDex('alphadex'), Dexes.getDex('betadex'), 'Pokedex', 'Betamon', true)).loaded;
+		await Dexes.putEntry(byName('alphadex'), { name: 'Alphamon', types: ['Ghost'] });
+		assert.deepEqual(byName('betadex').dex.species.get('Alphamon').types, ['Ghost']);
+		await assert.rejects(Dexes.forkEntry(byName('alphadex'), byName('betadex'), 'Pokedex', 'Betamon'), /can't follow that/);
+		alpha = (await Dexes.forkEntry(byName('alphadex'), byName('betadex'), 'Pokedex', 'Betamon', true)).loaded;
 		assert(alpha.dex.species.get('Betamon').exists);
-		await assert.rejects(Dexes.setBase(Dexes.getDex('alphadex'), 'Beta Dex'), /would loop/);
-		let gamma = await Dexes.createDex(owner, 'Gamma Dex', 'Alpha Dex');
+		await assert.rejects(Dexes.setBase(byName('alphadex'), id('Beta Dex')), /would loop/);
+		let gamma = await Dexes.createDex(owner, 'Gamma Dex', id('Alpha Dex'));
 		({ loaded: gamma } = await Dexes.putEntry(gamma, { name: 'Gammamon', inheritsFrom: 'Pikachu' }));
-		await assert.rejects(Dexes.forkEntry(Dexes.getDex('alphadex'), gamma, 'Pokedex', 'Gammamon'), /can't follow that/);
-		const still = await Dexes.forkEntry(Dexes.getDex('alphadex'), Dexes.getDex('gammadex'), 'Pokedex', 'Gammamon', true);
+		await assert.rejects(Dexes.forkEntry(byName('alphadex'), gamma, 'Pokedex', 'Gammamon'), /can't follow that/);
+		const still = await Dexes.forkEntry(byName('alphadex'), byName('gammadex'), 'Pokedex', 'Gammamon', true);
 		assert(still.loaded.entries.get('gammamon').pinned);
 	});
 
 	it('should delete a sprite everywhere it was forked, but only for its uploader', async () => {
 		await fixture({ sprites: true, effects: true, copies: true });
-		const uploadid = Dexes.getDex('mochadex').entries.get('voltlet').sprites.front;
-		const front = dexid => Dexes.clientData(Dexes.getDex(dexid)).sprites.voltlet?.front;
+		const uploadid = byName('mochadex').entries.get('voltlet').sprites.front;
+		const front = dexid => Dexes.clientData(byName(dexid)).sprites.voltlet?.front;
 		assert.equal(front('copydex'), uploadid);
-		await assert.rejects(Dexes.setSprite(editor, Dexes.getDex('copydex'), 'Voltlet', 'front', null), /comes from Mocha Dex/);
+		await assert.rejects(Dexes.setSprite(editor, byName('copydex'), 'Voltlet', 'front', null), /comes from Mocha Dex/);
 		await assert.rejects(Dexes.deleteSprite(editor, uploadid), /Only Dex Owner/);
 		const { uses } = await Dexes.deleteSprite(owner, uploadid);
 		assert.equal(uses, 1);
 		for (const dexid of ['mochadex', 'copydex', 'wholecopy']) assert.equal(front(dexid), undefined);
-		const loaded = await Dexes.setSprite(owner, Dexes.getDex('mochadex'), 'Voltlet', 'front', png(96, 96));
+		const loaded = await Dexes.setSprite(owner, byName('mochadex'), 'Voltlet', 'front', png(96, 96));
 		assert(front('wholecopy'));
 		assert(loaded.entries.get('voltlet').sprites.front !== uploadid);
 	});
@@ -676,14 +709,14 @@ describe('Dexes', () => {
 		assert.equal((await edit({ condition: { name: 'brn', noCopy: true } })).error, undefined);
 
 		assert.equal((await edit({ pokemon: { name: 'Arceon', inheritsFrom: 'Arceus' } })).error, undefined);
-		let loaded = Dexes.getDex(mocha);
+		let loaded = byName(mocha);
 		assert.equal(loaded.dex.data.Conditions.arceon.name, 'Arceon');
 		assert.equal(typeof loaded.dex.species.get('Arceon').onType, 'function');
 		const arceon = await crqHandlers.dexeffect.call(null, `${mocha}, condition, arceon`, owner);
 		assert(arceon.handlers.some(handler => handler.path === 'onType'));
 		assert.equal((await edit({ pokemon: { name: 'Arceon', types: ['Fire'] } })).error, undefined);
 		assert.equal((await edit({ deletepokemon: ['Arceon'] })).error, undefined);
-		loaded = Dexes.getDex(mocha);
+		loaded = byName(mocha);
 		assert.equal(loaded.dex.data.Conditions.arceon, undefined);
 		assert(!loaded.effects.Conditions.has('arceon'));
 	});
@@ -692,7 +725,7 @@ describe('Dexes', () => {
 		await fixture({ sprites: true, editorAccess: true });
 		const { crqHandlers } = require('../../dist/server/chat-plugins/dexes');
 		const mocha = id('Mocha Dex');
-		const loaded = await Dexes.setSprite(owner, Dexes.getDex(mocha), 'Voltlet', 'back', png(96, 96), { artist: 'Old Artist' });
+		const loaded = await Dexes.setSprite(owner, byName(mocha), 'Voltlet', 'back', png(96, 96), { artist: 'Old Artist' });
 		const { front, back } = loaded.entries.get('voltlet').sprites;
 		const profile = account => ({
 			discordid: account, name: account === OWNER ? 'Dex Owner' : 'Dex Editor', names: [], username: 'handle',
@@ -707,7 +740,8 @@ describe('Dexes', () => {
 			const call = (cmd, target, who = owner) => crqHandlers[cmd].call({ connection: {} }, target, who);
 			const set = (credits, who) => call('dexsetcredits', `${front}, ${JSON.stringify({ credits })}`, who);
 			const listed = await call('dexcredits', `${front},${back}`);
-			assert.deepEqual(listed.credits, { [front]: [], [back]: [{ name: 'Old Artist' }] });
+			const ownerCredit = { account: OWNER, name: 'Dex Owner', username: 'handle', avatar: `https://cdn.example/${OWNER}.png` };
+			assert.deepEqual(listed.credits, { [front]: [ownerCredit], [back]: [{ name: 'Old Artist' }] });
 			assert.deepEqual([listed.account, listed.editable], [OWNER, { [front]: true, [back]: true }]);
 			assert.deepEqual((await call('dexcredits', front, editor)).editable, { [front]: false });
 
@@ -773,10 +807,10 @@ describe('Dexes', () => {
 		({ loaded } = await Dexes.putType(loaded, { name: 'Water', damageTaken: { Fire: 1 } }));
 		assert(Dexes.clientData(loaded).typeSprites.water);
 		await assert.rejects(Dexes.setSprite(owner, loaded, 'Shadow', 'type', png(32, 14)), /has no type called/);
-		await assert.rejects(Dexes.setSprite(owner, loaded, 'Water', 'type', png(65, 14)), /at most 64x64/);
+		await assert.rejects(Dexes.setSprite(owner, loaded, 'Water', 'type', png(65, 14)), /must be 32x14/);
 		loaded = await Dexes.setSprite(owner, loaded, 'Water', 'type', null);
 		assert(!Dexes.clientData(loaded).typeSprites);
-		await Dexes.deleteDex(Dexes.getDex('olddex'));
+		await Dexes.deleteDex(byName('olddex'));
 	});
 
 	it('should make chained formes, types, many Pokemon at once, and formats from existing ones', async () => {
@@ -853,15 +887,15 @@ describe('Dexes', () => {
 		({ loaded } = await Dexes.putFormat(loaded, { name: 'Custom Game', debug: false }));
 		assert.equal(Dex.formats.get(custom).battle, undefined);
 
-		const { copied } = await Dexes.forkEntry(Dexes.getDex('copydex'), loaded, 'Pokedex', 'Venusaur-Delta-Mega');
+		const { copied } = await Dexes.forkEntry(byName('copydex'), loaded, 'Pokedex', 'Venusaur-Delta-Mega');
 		assert.deepEqual(copied.sort(), ['Pokemon Venusaur-Delta', 'Pokemon Venusaur-Delta-Mega', 'type Cosmic']);
-		assert.equal(Dexes.getDex('copydex').dex.getEffectiveness('Cosmic', 'Steel'), -1);
+		assert.equal(byName('copydex').dex.getEffectiveness('Cosmic', 'Steel'), -1);
 		await Dexes.deleteDex(loaded);
 	});
 
 	it('should run a format on its own mod', async () => {
 		await fixture();
-		let loaded = Dexes.getDex('mochadex');
+		let loaded = byName('mochadex');
 		({ loaded } = await Dexes.putEntry(loaded, { name: 'Voltling', inheritsFrom: 'Pichu', learnset: { spore: ['9L1'] } }));
 		({ loaded } = await Dexes.putEntry(loaded, { name: 'Voltlet', prevo: 'Voltling' }));
 		({ loaded } = await Dexes.putEffect(loaded, 'Moves', { name: 'Volt Jab', type: 'Electric', category: 'Physical', basePower: 70, pp: 40 }));
@@ -898,7 +932,7 @@ describe('Dexes', () => {
 
 	it('should give a format fusions with one rule', async () => {
 		await fixture();
-		let loaded = Dexes.getDex('mochadex');
+		let loaded = byName('mochadex');
 		let formatid;
 		({ loaded, formatid } = await Dexes.putFormat(loaded, { name: 'Fusions', ruleset: ['Standard', 'Fusions Mod'] }));
 		assert.deepEqual(loaded.formats.get(formatid).ruleset, ['Standard', 'Fusions Mod']);
@@ -962,15 +996,15 @@ describe('Dexes', () => {
 
 	it('should build dexes on other dexes, keeping only their own changes', async () => {
 		await fixture();
-		const get = Dexes.getDex;
+		const get = byName;
 		await Dexes.putEntries(await Dexes.createDex(owner, 'Parent Dex', 'gen9'), [
 			{ name: 'Sproutle', inheritsFrom: 'Bulbasaur', types: ['Grass'] },
 			{ name: 'Pikachu', types: ['Electric', 'Steel'] },
 		]);
 		await Dexes.putFormat(get('parentdex'), { name: 'OU', from: 'gen9ou' });
-		await assert.rejects(Dexes.createDex(editor, 'gen9', 'Parent Dex'), /name of a mod/);
+		await assert.rejects(Dexes.createDex(editor, 'gen9', id('Parent Dex')), /name of a mod/);
 
-		const child = await Dexes.createDex(editor, 'Child Dex', 'Parent Dex');
+		const child = await Dexes.createDex(editor, 'Child Dex', id('Parent Dex'));
 		assert.deepEqual(child.row.parents, [id('Parent Dex')]);
 		assert.deepEqual(child.data.parents, [get('parentdex').data.hash]);
 		assert(formatOf('Child Dex', 'OU'));
@@ -1008,12 +1042,13 @@ describe('Dexes', () => {
 		assert.equal((await TeamValidatorAsync.get(formatOf('Child Dex', 'OU')).validateTeam(team)).charAt(0), '1');
 
 		await assert.rejects(Dexes.deleteDex(get('parentdex')), /is set in Parent Dex/);
-		const fork = { loaded: await Dexes.createDex(owner, 'Child Fork', 'Child Dex') };
+		const fork = { loaded: await Dexes.createDex(owner, 'Child Fork', id('Child Dex')) };
 		assert.deepEqual(fork.loaded.row.parents, [id('Child Dex')]);
 		assert(fork.loaded.data.species.includes('sproutle'));
 		assert(!fork.loaded.data.species.includes('bulbasaur'));
 
 		assert((await Dexes.setOfficial(get('parentdex'), true)).row.official);
+		await assert.rejects(Dexes.createDex(editor, 'parent dex', 'gen9'), /already an official dex/);
 		await Dexes.deleteDex(fork.loaded);
 		await Dexes.deleteDex(get('childdex'));
 		await Dexes.deleteDex(get('parentdex'));
@@ -1021,7 +1056,7 @@ describe('Dexes', () => {
 
 	it('should build a dex on several dexes, or with another mod\'s engine', async () => {
 		await fixture();
-		const get = Dexes.getDex;
+		const get = byName;
 		await Dexes.putEntries(await Dexes.createDex(owner, 'Left Dex', 'gen9'), [
 			{ name: 'Pikachu', types: ['Electric', 'Steel'] },
 			{ name: 'Sparkit', inheritsFrom: 'Pikachu' },
@@ -1030,12 +1065,12 @@ describe('Dexes', () => {
 			{ name: 'Pikachu', types: ['Electric', 'Water'] },
 			{ name: 'Sproutle', inheritsFrom: 'Bulbasaur', types: ['Grass'] },
 		]);
-		await assert.rejects(Dexes.createDex(editor, 'Bad Dex', 'Left Dex + gen9'), /no dex called "gen9"/);
-		await assert.rejects(Dexes.createDex(editor, 'Bad Dex', 'Left Dex + leftdex'), /same dex twice/);
-		await assert.rejects(Dexes.createDex(editor, 'Bad Dex', 'Left Dex', 'gen7'), /different generation/);
-		await assert.rejects(Dexes.createDex(editor, 'Bad Dex', 'Left Dex', 'nosuchmod'), /isn't a mod/);
+		await assert.rejects(Dexes.createDex(editor, 'Bad Dex', `${id('Left Dex')} + gen9`), /no dex called "gen9"/);
+		await assert.rejects(Dexes.createDex(editor, 'Bad Dex', `${id('Left Dex')} + ${id('Left Dex')}`), /same dex twice/);
+		await assert.rejects(Dexes.createDex(editor, 'Bad Dex', id('Left Dex'), 'gen7'), /different generation/);
+		await assert.rejects(Dexes.createDex(editor, 'Bad Dex', id('Left Dex'), 'nosuchmod'), /isn't a mod/);
 
-		let both = await Dexes.createDex(editor, 'Both Dex', 'Left Dex + Right Dex');
+		let both = await Dexes.createDex(editor, 'Both Dex', `${id('Left Dex')} + ${id('Right Dex')}`);
 		assert.deepEqual(both.row.parents, [id('Left Dex'), id('Right Dex')]);
 		assert.equal(both.formats.size, 0);
 		assert(both.data.species.includes('sproutle'));
@@ -1051,7 +1086,7 @@ describe('Dexes', () => {
 		await assert.rejects(Dexes.deleteDex(get('rightdex')), /is set in Right Dex/);
 		await Dexes.deleteDex(get('bothdex'));
 
-		const mario = await Dexes.createDex(editor, 'Mario Dex', 'Left Dex', 'gen9mariomon');
+		const mario = await Dexes.createDex(editor, 'Mario Dex', id('Left Dex'), 'gen9mariomon');
 		assert.equal(mario.row.mod, 'gen9mariomon');
 		assert(mario.dex.currentMod.startsWith('gen9mariomondex'));
 		assert.equal(Dexes.baseName(mario.row), 'Left Dex (on gen9mariomon)');
@@ -1064,7 +1099,7 @@ describe('Dexes', () => {
 
 	it('should save a snapshot when a battle starts, which outlives the dex', async () => {
 		await fixture({ sprites: true, effects: true, copies: true });
-		const loaded = Dexes.getDex('mochadex');
+		const loaded = byName('mochadex');
 		const formatid = formatOf('Mocha Dex', 'OU');
 		const p1 = makeUser('Dex Player 1');
 		const p2 = makeUser('Dex Player 2');
@@ -1100,23 +1135,23 @@ describe('Dexes', () => {
 			SELECT hash FROM dex_snapshots WHERE hash = ${hash}
 		`);
 		assert.equal(kept.hash, hash);
-		assert(Dexes.getDex('wholecopy').entries.get('voltlet').pinned);
-		assert(Dexes.getDex('wholecopy').data.Pokedex.voltlet);
-		await Dexes.deleteDex(Dexes.getDex('wholecopy'));
-		await Dexes.deleteDex(Dexes.getDex('copydex'));
+		assert(byName('wholecopy').entries.get('voltlet').pinned);
+		assert(byName('wholecopy').data.Pokedex.voltlet);
+		await Dexes.deleteDex(byName('wholecopy'));
+		await Dexes.deleteDex(byName('copydex'));
 	});
 	it('should reject parent changes that create evolution loops in descendants and restore both versions', async () => {
 		await fixture();
 		let parent = await Dexes.createDex(owner, 'Loop Parent', 'gen9');
-		const child = await Dexes.createDex(editor, 'Loop Child', 'Loop Parent');
+		const child = await Dexes.createDex(editor, 'Loop Child', id('Loop Parent'));
 		await Dexes.putEntry(child, { name: 'Charmander', evos: ['Bulbasaur'] });
-		parent = Dexes.getDex('Loop Parent');
-		const before = [parent.data.hash, Dexes.getDex('Loop Child').data.hash];
+		parent = byName('Loop Parent');
+		const before = [parent.data.hash, byName('Loop Child').data.hash];
 		await assert.rejects(Dexes.putEntry(parent, { name: 'Bulbasaur', evos: ['Charmander'] }), /loop/);
-		assert.deepEqual([Dexes.getDex('Loop Parent').data.hash, Dexes.getDex('Loop Child').data.hash], before);
+		assert.deepEqual([byName('Loop Parent').data.hash, byName('Loop Child').data.hash], before);
 		await Dexes.refresh(parent.row.dexid);
-		assert.deepEqual([Dexes.getDex('Loop Parent').data.hash, Dexes.getDex('Loop Child').data.hash], before);
-		assert(!Dexes.getDex('Loop Parent').entries.has('bulbasaur'));
+		assert.deepEqual([byName('Loop Parent').data.hash, byName('Loop Child').data.hash], before);
+		assert(!byName('Loop Parent').entries.has('bulbasaur'));
 	});
 
 	it('should roll back every entry when a batch write fails', async () => {
@@ -1124,15 +1159,15 @@ describe('Dexes', () => {
 		const { SQL } = require('../../dist/lib/database');
 		const db = Dexes.database();
 		await db.query(SQL`ALTER TABLE dex_species ADD CONSTRAINT reject_second CHECK (speciesid <> 'rejectmon')`);
-		const loaded = Dexes.getDex('Mocha Dex');
+		const loaded = byName('Mocha Dex');
 		try {
 			await assert.rejects(Dexes.putEntries(loaded, [
 				{ name: 'Acceptmon', inheritsFrom: 'Pikachu' },
 				{ name: 'Rejectmon', inheritsFrom: 'Pikachu' },
 			]), /reject_second/);
 			await Dexes.refresh(loaded.row.dexid);
-			assert(!Dexes.getDex('Mocha Dex').entries.has('acceptmon'));
-			assert(!Dexes.getDex('Mocha Dex').entries.has('rejectmon'));
+			assert(!byName('Mocha Dex').entries.has('acceptmon'));
+			assert(!byName('Mocha Dex').entries.has('rejectmon'));
 		} finally {
 			await db.query(SQL`ALTER TABLE dex_species DROP CONSTRAINT reject_second`);
 		}
@@ -1140,12 +1175,12 @@ describe('Dexes', () => {
 
 	it('should apply concurrent edits against the latest saved entry', async () => {
 		await fixture();
-		const loaded = Dexes.getDex('Mocha Dex');
+		const loaded = byName('Mocha Dex');
 		await Promise.all([
 			Dexes.putEntry(loaded, { name: 'Voltlet', types: ['Water'] }),
 			Dexes.putEntry(loaded, { name: 'Voltlet', weightkg: 42 }),
 		]);
-		const species = Dexes.getDex('Mocha Dex').dex.species.get('Voltlet');
+		const species = byName('Mocha Dex').dex.species.get('Voltlet');
 		assert.deepEqual(species.types, ['Water']);
 		assert.equal(species.weightkg, 42);
 	});
@@ -1153,7 +1188,7 @@ describe('Dexes', () => {
 	it('should publish parent and tracked fork changes together after committing', async () => {
 		await fixture();
 		const { SQL } = require('../../dist/lib/database');
-		const source = Dexes.getDex('Mocha Dex');
+		const source = byName('Mocha Dex');
 		const copy = await Dexes.createDex(editor, 'Pending Copy', 'gen9');
 		await Dexes.forkEntry(copy, source, 'Pokedex', 'Voltlet');
 		const db = Dexes.database();
@@ -1174,11 +1209,11 @@ describe('Dexes', () => {
 				});
 			}
 			assert(pending);
-			assert.deepEqual(Dexes.getDex('Mocha Dex').dex.species.get('Voltlet').types, ['Electric', 'Steel']);
+			assert.deepEqual(byName('Mocha Dex').dex.species.get('Voltlet').types, ['Electric', 'Steel']);
 			assert.equal(Dex.formats.get(formatOf('Mocha Dex', 'OU')).mod, source.dex.currentMod);
 			await edit;
-			assert.deepEqual(Dexes.getDex('Mocha Dex').dex.species.get('Voltlet').types, ['Water']);
-			assert.deepEqual(Dexes.getDex('Pending Copy').dex.species.get('Voltlet').types, ['Water']);
+			assert.deepEqual(byName('Mocha Dex').dex.species.get('Voltlet').types, ['Water']);
+			assert.deepEqual(byName('Pending Copy').dex.species.get('Voltlet').types, ['Water']);
 		} finally {
 			await edit;
 			await db.query(SQL`DROP TRIGGER delay_fork ON dex_species`);
