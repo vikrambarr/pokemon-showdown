@@ -12,7 +12,6 @@ import * as net from 'net';
 import { YouTube, Twitch } from '../chat-plugins/youtube';
 import { Net, Utils } from '../../lib';
 import { RoomSections } from './room-settings';
-import { discordWhois } from '../chat-plugins/meta';
 
 const ONLINE_SYMBOL = ` \u25C9 `;
 const OFFLINE_SYMBOL = ` \u25CC `;
@@ -220,7 +219,6 @@ export const commands: Chat.ChatCommands = {
 				}).join(", ");
 				if (prevNames) buf += `<br />Previous names: ${prevNames}`;
 			}
-			void discordWhois(this, targetUser.s1 || targetUser.id);
 		}
 		if (canViewPunishments) {
 			if (targetUser.namelocked) {
@@ -387,7 +385,6 @@ export const commands: Chat.ChatCommands = {
 		if (Users.globalAuth.sectionLeaders.has(userid)) {
 			buf += `<br />Section Leader (${RoomSections.sectionNames[Users.globalAuth.sectionLeaders.get(userid)!]})`;
 		}
-		if (user.can('alts')) void discordWhois(this, targetUser?.s1 || userid);
 
 		buf += `<br /><br />`;
 		let atLeastOne = false;

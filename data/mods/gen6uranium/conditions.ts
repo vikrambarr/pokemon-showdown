@@ -1,7 +1,6 @@
 export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDataTable = {
 	slp: {
-		name: 'slp',
-		effectType: 'Status',
+		inherit: true,
 		onStart(target, source, sourceEffect) {
 			if (sourceEffect?.effectType === 'Move') {
 				this.add('-status', target, 'slp', '[from] move: ' + sourceEffect.name);
@@ -14,11 +13,6 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.add('-end', target, 'Nightmare', '[silent]');
 			}
 		},
-		onSwitchIn(target) {
-			this.effectState.time += this.effectState.skippedTime;
-			this.effectState.skippedTime = 0;
-		},
-		onBeforeMovePriority: 10,
 		onBeforeMove(pokemon, target, move) {
 			pokemon.statusState.time--;
 			if (pokemon.statusState.time <= 0) {

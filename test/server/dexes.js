@@ -44,15 +44,16 @@ const team = species => Teams.pack([{
 }]);
 
 describe('Dexes', () => {
-	let owner, editor, usepostgres, request;
+	let owner, editor, usepostgres, connection, request;
 
 	before(async function () {
 		if (!Config.usepostgres) return this.skip();
 		request = LoginServer.request;
 		usepostgres = Config.usepostgres;
-		Config.usepostgres = { ...usepostgres, options: '-c search_path=dexes_test' };
 		Config.dexes = ' ';
-		const { Client } = require('pg');
+		const { Client, Pool } = require('pg');
+		connection = Dexes.database().connection;
+		Dexes.database().connection = new Pool({ ...usepostgres, options: '-c search_path=dexes_test' });
 		const client = new Client(usepostgres);
 		await client.connect();
 		await client.query(`DROP SCHEMA IF EXISTS dexes_test CASCADE; CREATE SCHEMA dexes_test`);
@@ -65,9 +66,12 @@ describe('Dexes', () => {
 		Dexes.setAccount(editor.id, EDITOR);
 	});
 
-	after(() => {
+	after(async () => {
 		if (request) LoginServer.request = request;
-		if (usepostgres) Config.usepostgres = usepostgres;
+		if (connection) {
+			await Dexes.database().connection.end();
+			Dexes.database().connection = connection;
+		}
 		owner?.destroy();
 		editor?.destroy();
 	});
@@ -452,7 +456,7 @@ describe('Dexes', () => {
 		}]));
 		assert.equal(result.charAt(0), '1', result);
 
-		loaded = await Dexes.deleteEffect(loaded, 'Items', ['Choice Band']);
+		loaded = await Dexes.resetEntries(loaded, 'Items', ['Choice Band']);
 		assert(Dex.mod(loaded.data.mod).items.get('choiceband').exists);
 		assert.equal(loaded.data.effects.Items.choiceband, undefined);
 	});
@@ -477,6 +481,24 @@ describe('Dexes', () => {
 		assert.match(loaded.row.password, /^[0-9a-z]{31}$/);
 		await assert.rejects(Dexes.setVisibility(loaded, 'locked'), /public or private/);
 		await Dexes.setVisibility(loaded, 'public');
+	});
+
+	it('should ladder the formats of public dexes that validate teams, and find formats by name', async () => {
+		await fixture({ editorAccess: true });
+		let loaded = byName('mochadex');
+		({ loaded } = await Dexes.putFormat(loaded, { name: 'Sandbox', from: 'gen9customgame' }));
+		const ou = formatOf('Mocha Dex', 'OU');
+		assert.equal(Dex.formats.get(ou).searchShow, true);
+		assert(Dex.formats.get(ou).rated);
+		assert.equal(Dex.formats.get(formatOf('Mocha Dex', 'Sandbox')).searchShow, false);
+		assert.deepEqual(Dexes.searchFormats('mochadexou', null), [{ id: ou, name: '[Mocha Dex] OU', dexid: id('Mocha Dex'), dex: 'Mocha Dex', ladder: true }]);
+		assert.deepEqual(Dexes.searchFormats('sandbox', null).map(format => format.name), ['[Mocha Dex] Sandbox']);
+		loaded = await Dexes.setVisibility(loaded, 'private');
+		assert.equal(Dex.formats.get(ou).searchShow, false);
+		assert.deepEqual(Dexes.searchFormats('mochadexou', null), []);
+		assert.deepEqual(Dexes.searchFormats('mochadexou', EDITOR).map(format => format.id), [ou]);
+		await Dexes.setVisibility(loaded, 'public');
+		assert.equal(Dex.formats.get(ou).searchShow, true);
 	});
 
 	it('should fork entries with what they need, following their originals with their own edits on top', async () => {
@@ -547,7 +569,7 @@ describe('Dexes', () => {
 		assert(!copy.dex.data.Learnsets.voltlet.learnset.protect);
 		assert.deepEqual([copy.dex.moves.get('Volt Jab').type, copy.dex.moves.get('Volt Jab').basePower], ['Steel', 90]);
 
-		copy = await Dexes.deleteEntry(copy, ['Voltlet']);
+		copy = await Dexes.resetEntries(copy, 'Pokedex', ['Voltlet']);
 		assert.equal(copy.entries.get('voltlet').trackdex, id('Mocha Dex'));
 		assert.equal(copy.dex.species.get('Voltlet').baseStats.atk, 60);
 		({ loaded: copy } = await Dexes.putEntry(copy, { name: 'Voltlet', weightkg: 50 }));
@@ -558,7 +580,7 @@ describe('Dexes', () => {
 		assert.deepEqual([frozen.types, frozen.weightkg, frozen.baseStats.spe], [['Electric', 'Steel'], 50, 130]);
 		assert(byName('copydex').dex.data.Learnsets.voltlet.learnset.thunderbolt);
 		await assert.rejects(Dexes.freeze(byName('copydex'), 'Pokedex', ['Voltlet']), /follows another dex/);
-		copy = await Dexes.deleteEntry(byName('copydex'), ['Voltlet']);
+		copy = await Dexes.resetEntries(byName('copydex'), 'Pokedex', ['Voltlet']);
 		assert.deepEqual([copy.entries.get('voltlet').data, copy.dex.species.get('Voltlet').weightkg], [{ name: 'Voltlet' }, 6]);
 
 		let still = await Dexes.createDex(editor, 'Static Copy', 'gen9');
@@ -568,7 +590,7 @@ describe('Dexes', () => {
 		await Dexes.putEntry(byName('mochadex'), { name: 'Voltlet', types: ['Fire'] });
 		assert.deepEqual(byName('staticcopy').dex.species.get('Voltlet').types, ['Water']);
 
-		await Dexes.deleteEntry(byName('mochadex'), ['Voltlet']);
+		await Dexes.resetEntries(byName('mochadex'), 'Pokedex', ['Voltlet']);
 		const kept = byName('followerdex');
 		assert(kept.entries.get('voltlet').pinned);
 		assert.deepEqual(kept.dex.species.get('Voltlet').types, ['Fire']);
@@ -804,7 +826,7 @@ describe('Dexes', () => {
 		assert(loaded.dex.types.names().includes('Fairy'));
 		assert.equal(loaded.dex.getEffectiveness('Fairy', 'Dragon'), 1);
 		assert.equal(loaded.dex.getEffectiveness('Fairy', 'Cosmic'), 1);
-		loaded = await Dexes.deleteEffect(loaded, 'TypeChart', ['Fairy']);
+		loaded = await Dexes.resetEntries(loaded, 'TypeChart', ['Fairy']);
 		assert.equal(loaded.dex.getEffectiveness('Fairy', 'Cosmic'), 0);
 
 		loaded = await Dexes.setSprite(owner, loaded, 'water', 'type', png(32, 14));
@@ -843,8 +865,8 @@ describe('Dexes', () => {
 		}));
 		await assert.rejects(Dexes.putEntry(loaded, { name: 'Bulbasaur-X', baseSpecies: 'Venusaur' }), /like "Venusaur-/);
 		await assert.rejects(Dexes.putEntry(loaded, { name: 'Venusaur', baseSpecies: 'Bulbasaur' }), /can't change/);
-		await assert.rejects(Dexes.deleteEffect(loaded, 'TypeChart', ['Cosmic']), /isn't in this dex/);
-		await assert.rejects(Dexes.deleteEntry(loaded, ['Venusaur-Delta']), /isn't in this dex/);
+		await assert.rejects(Dexes.resetEntries(loaded, 'TypeChart', ['Cosmic']), /isn't in this dex/);
+		await assert.rejects(Dexes.resetEntries(loaded, 'Pokedex', ['Venusaur-Delta']), /isn't in this dex/);
 
 		const { dex } = loaded;
 		assert.deepEqual(dex.items.get('Delta Venusaurite').megaStone, { 'Venusaur-Delta': 'Venusaur-Delta-Mega' });
@@ -1300,7 +1322,7 @@ describe('Dexes', () => {
 			species: 'Voltmax', ability: 'Static', moves, evs: { hp: 4 }, nature: 'Modest',
 		}]));
 		assert.equal((await validate(['spore', 'sacredfire', 'thunder'])).charAt(0), '1');
-		await Dexes.deleteEntry(byName('mochadex'), ['Voltlet']);
+		await Dexes.resetEntries(byName('mochadex'), 'Pokedex', ['Voltlet']);
 		assert.equal(species('Voltmax').prevo, 'Voltling');
 		assert.deepEqual(species('Voltling').evos, ['Voltmax']);
 		assert.equal((await validate(['spore', 'thunder'])).charAt(0), '1');

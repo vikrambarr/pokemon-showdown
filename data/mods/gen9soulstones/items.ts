@@ -387,9 +387,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				target.useItem();
 			}
 		},
-		num: 0,
 		shortDesc: "Raises holder's Speed by 1 stage if it gets affected by Intimidate or Dishearten. Single use.",
-		gen: 9,
 	},
 	rockyhelmet: {
 		inherit: true,
@@ -399,7 +397,6 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			}
 		},
 		shortDesc: "If holder is hit by a Physical move, the attacker loses 1/8 of its max HP.",
-		gen: 9,
 	},
 	assaultarmor: {
 		name: "Assault Armor",

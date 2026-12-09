@@ -6,7 +6,7 @@ const { Battle } = require('../../dist/sim/battle');
 let battle;
 
 function createBattle(teams) {
-	const format = new Dex.Format({ name: 'Mariomon Test', mod: 'gen9mariomon', effectType: 'Format', ruleset: [] });
+	const format = new Dex.Format({ name: 'Mariomon Test', mod: 'gen9mariomon', effectType: 'Format', ruleset: ['Frostbite Mod'] });
 	const created = new Battle({ format, seed: [1, 2, 3, 4] });
 	created.setPlayer('p1', { team: teams[0] });
 	created.setPlayer('p2', { team: teams[1] });

@@ -18,7 +18,7 @@ interface Profile {
 	avatar: string;
 }
 
-export const MAX_CREDITS = 8;
+const MAX_CREDITS = 8;
 const PROFILE_TIME = 60 * 1000;
 const profileCache = new Map<string, { profile: Profile | null, time: number }>();
 
@@ -114,9 +114,9 @@ export async function setCredits(user: User, uploadid: string, input: unknown) {
 	const db = database();
 	await db.query(SQL`DELETE FROM dex_credits WHERE uploadid = ${uploadid}`);
 	for (const [position, credit] of credits.entries()) {
-		await db.query(SQL`INSERT INTO dex_credits (uploadid, position, accountid, name, addedby, added) VALUES (
-			${uploadid}, ${position}, ${credit.account || null}, ${credit.name}, ${account}, ${Date.now()}
-		)`);
+		await db.query(SQL`INSERT INTO dex_credits (${{
+			uploadid, position, accountid: credit.account || null, name: credit.name, addedby: account, added: Date.now(),
+		}})`);
 	}
 	await db.query(SQL`UPDATE dex_sprite_uploads SET credited = true WHERE uploadid = ${uploadid}`);
 	return (await creditsOf([uploadid]))[uploadid];

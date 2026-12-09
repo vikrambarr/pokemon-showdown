@@ -372,7 +372,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 			let formeIndex = formeOrder.indexOf('-' + pokemon.species.name.split('-').pop()!);
 			if (formeIndex === -1) formeIndex = 4;
 			if (formeIndex > targetForme) {
-				for (const name of ['Hydreigon-Mega']) {
+				for (const name of ['Hydreigon-Mega', 'Hydroupa']) {
 					if (pokemon.species.name.startsWith(name)) {
 						pokemon.formeChange(name + formeOrder[targetForme], this.effect, true);
 					}
@@ -384,7 +384,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		},
 		onModifyMove(move, pokemon, target) {
 			if (
-				!['Hydreigon-Mega'].some(item => pokemon.species.name.includes(item) || pokemon.m.fusion?.includes(item)) ||
+				!['Hydreigon-Mega', 'Hydroupa'].some(item => pokemon.species.name.includes(item) || pokemon.m.fusion?.includes(item)) ||
 				move.category === "Status" || !move.basePower
 			) return;
 
@@ -396,7 +396,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 
 			if (move.id === 'clangoroussoulblaze') delete move.selfBoost;
 
-			for (const name of ['Hydreigon-Mega']) {
+			for (const name of ['Hydreigon-Mega', 'Hydroupa']) {
 				const formes = [name + '', name + '-Six', name + '-Seven', name + '-Eight', name + '-Nine'];
 
 				let index = formes.indexOf(pokemon.species.name);
@@ -408,8 +408,10 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 			}
 		},
 		onBasePower(basePower, pokemon, target, move) {
-			if (!['Hydreigon-Mega'].some(item => pokemon.species.name.includes(item) || pokemon.m.fusion?.includes(item))) return;
-			for (const name of ['Hydreigon-Mega']) {
+			if (
+				!['Hydreigon-Mega', 'Hydroupa'].some(item => pokemon.species.name.includes(item) || pokemon.m.fusion?.includes(item))
+			) return;
+			for (const name of ['Hydreigon-Mega', 'Hydroupa']) {
 				const formes = [name + '', name + '-Six', name + '-Seven', name + '-Eight', name + '-Nine'];
 
 				const index = formes.indexOf(pokemon.species.name);
@@ -420,7 +422,9 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 			}
 		},
 		onSourceDamagingHit(damage, target, pokemon, move) {
-			if (['Hydreigon-Mega'].some(item => pokemon.species.name.includes(item) || pokemon.m.fusion?.includes(item))) {
+			if (
+				['Hydreigon-Mega', 'Hydroupa'].some(item => pokemon.species.name.includes(item) || pokemon.m.fusion?.includes(item))
+			) {
 				if (move.multihit && typeof (move.multihit) === 'number' && Math.floor(move.multihit - 1) === move.hit) {
 					move = { ...this.effectState.move };
 				}
@@ -448,9 +452,6 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		onStart(target) {
 			this.add('-activate', target, 'ability: Omnitype');
 		},
-		onLevitate() {
-			return true;
-		},
 		onTryHit(source, target, move) {
 			source.setType([
 				'Bug', 'Dark', 'Dragon', 'Electric',
@@ -467,6 +468,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		name: "Omnitype",
 		shortDesc: "When defending, the user has every type.",
 		rating: 4,
+		countsAs: 'levitate',
 	},
 	pendulum: {
 		onStart(pokemon) {

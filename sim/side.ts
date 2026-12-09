@@ -24,7 +24,7 @@ import type { RequestState } from './battle';
 import { Pokemon, type EffectState } from './pokemon';
 import { State } from './state';
 import { toID } from './dex';
-import { countedAs, countedCondition, countingHolder, countsAs } from './counts-as';
+import { countedAs, countingHolder, countsAs } from './counts-as';
 import { type Move } from './dex-moves';
 
 /** A single action that can be chosen. Choices will have one Action for each pokemon. */
@@ -446,7 +446,7 @@ export class Side {
 	}
 
 	getSideCondition(status: string | Effect): Effect | null {
-		status = countedCondition(this.battle.dex, this.sideConditions, status) as Effect;
+		status = this.battle.dex.conditions.get(status) as Effect;
 		if (!this.sideConditions[status.id]) return null;
 		return status;
 	}
@@ -500,7 +500,7 @@ export class Side {
 
 	getSlotCondition(target: Pokemon | number, status: string | Effect) {
 		if (target instanceof Pokemon) target = target.position;
-		status = countedCondition(this.battle.dex, this.slotConditions[target], status) as Effect;
+		status = this.battle.dex.conditions.get(status) as Effect;
 		if (!this.slotConditions[target][status.id]) return null;
 		return status;
 	}
@@ -884,7 +884,7 @@ export class Side {
 				}
 			}
 		}
-		if (req.moves.every(m => m.disabled || countsAs(this.battle.dex, 'Moves', m.id, 'struggle'))) {
+		if (req.moves.every(m => m.disabled || m.id === 'struggle')) {
 			if (req.canMegaEvo) {
 				req.canMegaEvo = false;
 				updated = true;

@@ -8,7 +8,7 @@
 import { State } from './state';
 import { type EffectState } from './pokemon';
 import { toID } from './dex';
-import { countedAs, countedCondition, countingHolder, countsAs } from './counts-as';
+import { countedAs, countingHolder, countsAs } from './counts-as';
 
 export class Field {
 	readonly battle: Battle;
@@ -48,7 +48,7 @@ export class Field {
 				if (this.battle.gen > 5 || this.weatherState.duration === 0) {
 					return false;
 				}
-			} else if (this.battle.gen > 2 || countsAs(this.battle.dex, 'Conditions', status.id, 'sandstorm')) {
+			} else if (this.battle.gen > 2 || status.id === 'sandstorm') {
 				return false;
 			}
 		}
@@ -217,7 +217,7 @@ export class Field {
 	}
 
 	getPseudoWeather(status: string | Effect) {
-		status = countedCondition(this.battle.dex, this.pseudoWeather, status);
+		status = this.battle.dex.conditions.get(status);
 		return this.pseudoWeather[status.id] ? status : null;
 	}
 

@@ -3,7 +3,7 @@ import { Dex, toID, type DexTable, type ModdedDex } from './dex';
 import type { TypeData } from './dex-data';
 import type { Format, FormatData } from './dex-formats';
 import type { LearnsetData, SpeciesData, SpeciesFormatsData } from './dex-species';
-import type { BattleActions } from './battle-actions';
+import { BattleActions } from './battle-actions';
 import type { Pokemon } from './pokemon';
 import { Rulesets as PokeathlonRulesets } from '../data/pokeathlon-rulesets';
 import { Fusions } from '../data/fusions';
@@ -361,15 +361,10 @@ export function buildBase(
 
 function canMegaEvo(this: BattleActions, pokemon: Pokemon) {
 	const species = pokemon.baseSpecies;
-	const altForme = species.otherFormes && this.dex.species.get(species.otherFormes[0]);
 	const item = pokemon.getItem();
-	if ((this.battle.gen <= 7 || this.battle.ruleTable.has('+tag:past') ||
-		this.battle.ruleTable.has('+tag:future')) &&
-		altForme?.isMega && altForme?.requiredMove &&
-		pokemon.baseMoves.includes(toID(altForme.requiredMove)) && !item.zMove) {
-		return altForme.name;
+	if (!item.megaStone || species.otherFormes && this.dex.species.get(species.otherFormes[0]).requiredMove) {
+		return BattleActions.prototype.canMegaEvo.call(this, pokemon);
 	}
-	if (!item.megaStone) return null;
 	if (item.megaStone[species.name]) {
 		const female = this.dex.species.get(item.megaStone[species.name].replace(/-M$/, '-F'));
 		return pokemon.gender === 'F' && female.exists ? female.name : item.megaStone[species.name];
@@ -485,11 +480,11 @@ const stacked = new Set<string>();
 function stackedEngine(base: typeof Dex, engine: string) {
 	base.mod('base');
 	if (base.dexes[engine]) return base.mod(engine);
-	const ownid = Object.keys(base.dexes).find(id => engine.startsWith(id) && base.dexes[engine.slice(id.length)] &&
-		canStack(base, id, engine.slice(id.length)));
-	if (!ownid) return base.mod(engine);
-	const own = base.mod(ownid);
-	const mod: AnyObject = base.mod(engine.slice(ownid.length)).data;
+	const modid = Object.keys(base.dexes).find(id => engine.startsWith(id) && base.dexes[engine.slice(id.length)] &&
+		canStack(base, engine.slice(id.length), id));
+	if (!modid) return base.mod(engine);
+	const own = base.mod(engine.slice(modid.length));
+	const mod: AnyObject = base.mod(modid).data;
 	const root: AnyObject = base.mod(`gen${own.gen}`).data;
 	const dex = new base.ModdedDex(engine);
 	dex.parentMod = own.currentMod;
@@ -739,7 +734,6 @@ export function releaseDex(dex: ModdedDex) {
 const FORMAT_SCRIPTS = ['battle', 'side', 'pokemon', 'actions', 'field', 'queue'];
 
 export function buildFormat(dex: ModdedDex, formatData: FormatData): Format {
-	const ruleset = ['Dex Pokemon', 'Dex Snapshot', ...formatData.ruleset || []];
 	const source = Dex.formats.get(`${(formatData as AnyObject).from || ''}`);
 	const code: AnyObject = {};
 	for (const [key, value] of source.exists ? Object.entries(source) : []) {
@@ -750,6 +744,8 @@ export function buildFormat(dex: ModdedDex, formatData: FormatData): Format {
 	const battle = formatData.debug ? { ...scripts, trunc: Math.trunc } : Object.keys(scripts).length ? scripts : undefined;
 	const tiers = (formatData as AnyObject).tiers;
 	const formatDex = isObject(tiers) && Object.keys(tiers).length ? tieredDex(dex, tiers) : dex;
+	const { engineRules } = formatDex.data.Scripts as ModdedBattleScriptsData;
+	const ruleset = ['Dex Pokemon', 'Dex Snapshot', ...engineRules || [], ...formatData.ruleset || []];
 	const build = (rules: string[]) => {
 		const format = new formatDex.Format({
 			...code, ...formatData, battle, effectType: 'Format', mod: formatDex.currentMod, ruleset: rules, baseRuleset: rules,

@@ -7,7 +7,7 @@
 
 import { State } from './state';
 import { toID } from './dex';
-import { countedAs, countedBase, countedCondition, countingHolder, countsAs } from './counts-as';
+import { countedAs, countedBase, countingHolder, countsAs } from './counts-as';
 import type { DynamaxOptions, MoveRequestData, PokemonMoveRequestData, PokemonSwitchRequestData } from './side';
 
 /** A Pokemon's move slot. */
@@ -355,7 +355,7 @@ export class Pokemon {
 
 		this.name = set.name.substr(0, 20);
 		this.fullname = `${this.side.id}: ${this.name}`;
-		this.m.fusion = this.battle.ruleTable.has('fusionsmod') ? this.set.fusion : undefined;
+		if (this.battle.ruleTable.has('fusionsmod')) this.m.fusion = this.set.fusion;
 
 		set.level = this.battle.clampIntRange(set.adjustLevel || set.level || 100, 1, 9999);
 		this.level = set.level;
@@ -377,7 +377,7 @@ export class Pokemon {
 		for (const moveid of this.set.moves) {
 			let move = this.battle.dex.moves.get(moveid);
 			if (!move.id) continue;
-			if (countsAs(this.battle.dex, 'Moves', move.id, 'hiddenpower') && move.type !== 'Normal') {
+			if (move.id === 'hiddenpower' && move.type !== 'Normal') {
 				if (!set.hpType) set.hpType = move.type;
 				move = this.battle.dex.moves.get('hiddenpower');
 			}
@@ -1012,10 +1012,10 @@ export class Pokemon {
 		let hasValidMove = false;
 		for (const moveSlot of this.moveSlots) {
 			let moveName = moveSlot.move;
-			if (countsAs(this.battle.dex, 'Moves', moveSlot.id, 'hiddenpower')) {
+			if (moveSlot.id === 'hiddenpower') {
 				moveName = `Hidden Power ${this.hpType}`;
 				if (this.battle.gen < 6) moveName += ` ${this.hpPower}`;
-			} else if (countsAs(this.battle.dex, 'Moves', moveSlot.id, ['return', 'frustration'])) {
+			} else if (moveSlot.id === 'return' || moveSlot.id === 'frustration') {
 				const basePowerCallback = this.battle.dex.moves.get(moveSlot.id).basePowerCallback as (pokemon: Pokemon) => number;
 				moveName += ` ${basePowerCallback(this)}`;
 			}
@@ -1333,7 +1333,7 @@ export class Pokemon {
 		this.timesAttacked = pokemon.timesAttacked;
 		for (const [i, moveSlot] of pokemon.moveSlots.entries()) {
 			let moveName = moveSlot.move;
-			if (countsAs(this.battle.dex, 'Moves', moveSlot.id, 'hiddenpower')) {
+			if (moveSlot.id === 'hiddenpower') {
 				moveName = 'Hidden Power ' + this.hpType;
 			}
 			const move = this.battle.dex.moves.get(moveSlot.id);
@@ -1382,9 +1382,9 @@ export class Pokemon {
 		if (this.battle.gen === 4) {
 			if (this.species.num === 487) {
 				// Giratina formes
-				if (this.species.name === 'Giratina' && countsAs(this.battle.dex, 'Items', this.item, 'griseousorb')) {
+				if (this.species.name === 'Giratina' && this.item === 'griseousorb') {
 					this.formeChange('Giratina-Origin');
-				} else if (this.species.name === 'Giratina-Origin' && !countsAs(this.battle.dex, 'Items', this.item, 'griseousorb')) {
+				} else if (this.species.name === 'Giratina-Origin' && this.item !== 'griseousorb') {
 					this.formeChange('Giratina');
 				}
 			}
@@ -1438,8 +1438,8 @@ export class Pokemon {
 		}
 		if (this.battle.gen <= 1) {
 			// Gen 1: Re-Apply burn and para drops.
-			if (countsAs(this.battle.dex, 'Conditions', this.status, 'par')) this.modifyStat!('spe', 0.25);
-			if (countsAs(this.battle.dex, 'Conditions', this.status, 'brn')) this.modifyStat!('atk', 0.5);
+			if (this.status === 'par') this.modifyStat!('spe', 0.25);
+			if (this.status === 'brn') this.modifyStat!('atk', 0.5);
 		}
 		this.speed = this.storedStats.spe;
 		return species;
@@ -2063,7 +2063,7 @@ export class Pokemon {
 	}
 
 	getVolatile(status: string | Effect) {
-		status = countedCondition(this.battle.dex, this.volatiles, status) as Effect;
+		status = this.battle.dex.conditions.get(status) as Effect;
 		if (!this.volatiles[status.id]) return null;
 		return status;
 	}
@@ -2192,7 +2192,6 @@ export class Pokemon {
 		// If a Fire/Flying type uses Burn Up and Roost, it becomes ???/Flying-type, but it's still grounded.
 		if (!negateImmunity && this.hasType('Flying') && !(this.hasType('???') && 'roost' in this.volatiles)) return false;
 		if (this.hasAbility(['levitate', 'eelevate']) && !this.battle.suppressingAbility(this)) return null;
-		if (this.battle.runEvent('Levitate', this, null, null, false) && !this.battle.suppressingAbility(this)) return null;
 		if ('magnetrise' in this.volatiles) return false;
 		if ('telekinesis' in this.volatiles) return false;
 		return !countsAs(this.battle.dex, 'Items', item, 'airballoon');
@@ -2262,7 +2261,7 @@ export class Pokemon {
 			!this.battle.suppressingAbility(this)) {
 			if (move.hit === 1) delete this.abilityState.resisted; // reset for first hit
 			if (this.abilityState.resisted) return -1; // all hits of multi-hit move should be not very effective
-			if (move.category === 'Status' || countsAs(this.battle.dex, 'Moves', move.id, 'struggle') || !this.runImmunity(move) ||
+			if (move.category === 'Status' || move.id === 'struggle' || !this.runImmunity(move) ||
 				totalTypeMod < 0 || this.hp < this.maxhp) {
 				return totalTypeMod;
 			}

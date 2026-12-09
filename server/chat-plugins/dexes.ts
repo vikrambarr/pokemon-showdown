@@ -1,14 +1,15 @@
 import * as crypto from 'crypto';
-import * as http from 'http';
 import { Utils } from '../../lib';
 import * as Dexes from '../dexes';
 import * as Credits from '../dexes/credits';
-import { engineChecks } from '../dexes/effects';
+import { EFFECT_NAMES, GETTERS, engineChecks } from '../dexes/effects';
 import { fusedEngine, type EffectTable } from '../../sim/dex-custom';
 import { STATUSES, handlersOf, parseHandler } from '../../sim/dex-handlers';
-import { MAX_SPRITE_BYTES, checkKind, toKind, toSettings } from '../dexes/sprites';
+import { toKind } from '../dexes/sprites';
 
-void Dexes.load().catch(err => Monitor.crashlog(err, 'Loading dexes'));
+export function start() {
+	void Dexes.load().catch(err => Monitor.crashlog(err, 'Loading dexes'));
+}
 
 function checkEnabled(user: User) {
 	if (!Config.usepostgres || Config.dexes === undefined || Config.dexes === false) {
@@ -36,9 +37,9 @@ function args(target: string, count: number, usage: string) {
 	return parts;
 }
 
-const EFFECT_TABLES: { [name: string]: EffectTable } = {
-	move: 'Moves', ability: 'Abilities', item: 'Items', condition: 'Conditions',
-};
+const EFFECT_TABLES = Object.fromEntries(
+	Object.entries(EFFECT_NAMES).map(([table, name]) => [name, table])
+) as { [name: string]: EffectTable };
 
 function toTable(input: string) {
 	const table = EFFECT_TABLES[toID(input)];
@@ -49,14 +50,6 @@ function toTable(input: string) {
 function toAnyTable(input: string): Dexes.Table {
 	if (toID(input) === 'type') return 'TypeChart';
 	return toID(input) === 'pokemon' ? 'Pokedex' : toTable(input);
-}
-
-async function viewer(user: User) {
-	try {
-		return user.registered ? await Dexes.accountOf(user) : null;
-	} catch {
-		return null;
-	}
 }
 
 const opened = new WeakMap<User, Set<ID>>();
@@ -74,7 +67,7 @@ async function readable(user: User, target: string) {
 		if (loaded?.row.password === password) open(user, loaded);
 	}
 	if (!loaded || opened.get(user)?.has(loaded.row.dexid)) return loaded;
-	return Dexes.listed(loaded, await viewer(user)) ? loaded : undefined;
+	return Dexes.listed(loaded, await Dexes.accountOf(user).catch(() => null)) ? loaded : undefined;
 }
 
 async function checkBase(user: User, base: string) {
@@ -83,25 +76,15 @@ async function checkBase(user: User, base: string) {
 	}
 }
 
-async function owned(user: User, name: string) {
-	const loaded = Dexes.getDex(name);
-	if (loaded.row.ownerid !== await Dexes.accountOf(user) && !user.can('bypassall')) {
-		throw new Chat.ErrorMessage(`Only the owner of ${loaded.row.name} can do that.`);
-	}
-	return loaded;
-}
-
 const COUNTED: [Dexes.Table, string][] = [
 	['Pokedex', 'Pok&eacute;mon'], ...Dexes.LIST_TABLES.map(table => [table, table] as [EffectTable, string]), ['TypeChart', 'Types'],
 ];
-
-const GETTERS = { Moves: 'moves', Abilities: 'abilities', Items: 'items', Conditions: 'conditions', TypeChart: 'types' } as const;
 
 async function applyEdit(user: User, dexid: string, edit: AnyObject) {
 	let loaded = await Dexes.editable(user, dexid);
 	const owner = ['name', 'visibility', 'base', 'clear', 'delete'].some(key => edit[key] !== undefined) ||
 		(edit.editor && (edit.add || toID(edit.editor) !== user.id));
-	if (owner) loaded = await owned(user, dexid);
+	if (owner) loaded = await Dexes.editable(user, dexid, true);
 	if (edit.delete) {
 		await Dexes.deleteDex(loaded);
 		return { id: null };
@@ -128,7 +111,7 @@ async function applyEdit(user: User, dexid: string, edit: AnyObject) {
 	if (edit.pokemon) ({ loaded } = await Dexes.putEntries(loaded, toInputs(edit.pokemon)));
 	for (const op of edit.tiers ? toInputs(edit.tiers) : []) loaded = await Dexes.setTiers(loaded, op);
 	if (edit.deletepokemon) loaded = await Dexes.deletePokemon(loaded, toList(edit.deletepokemon));
-	if (edit.resetpokemon) loaded = await Dexes.deleteEntry(loaded, toList(edit.resetpokemon));
+	if (edit.resetpokemon) loaded = await Dexes.resetEntries(loaded, 'Pokedex', toList(edit.resetpokemon));
 	for (const kind in EFFECT_TABLES) {
 		const table = EFFECT_TABLES[kind];
 		if (table === 'Conditions' && edit[kind] && toInputs(edit[kind]).some(input => !loaded.dex.data.Conditions[toID(input?.name)])) {
@@ -146,10 +129,10 @@ async function applyEdit(user: User, dexid: string, edit: AnyObject) {
 		}
 		if (edit[`freeze${kind}`]) loaded = await Dexes.freeze(loaded, table, toList(edit[`freeze${kind}`]));
 		if (edit[`delete${kind}`]) loaded = await Dexes.deleteEffects(loaded, table, toList(edit[`delete${kind}`]));
-		if (edit[`reset${kind}`]) loaded = await Dexes.deleteEffect(loaded, table, toList(edit[`reset${kind}`]));
+		if (edit[`reset${kind}`]) loaded = await Dexes.resetEntries(loaded, table, toList(edit[`reset${kind}`]));
 	}
 	for (const input of edit.type ? toInputs(edit.type) : []) ({ loaded } = await Dexes.putType(loaded, input));
-	if (edit.deletetype) loaded = await Dexes.deleteEffect(loaded, 'TypeChart', toList(edit.deletetype));
+	if (edit.deletetype) loaded = await Dexes.resetEntries(loaded, 'TypeChart', toList(edit.deletetype));
 	if (edit.freezetype) loaded = await Dexes.freeze(loaded, 'TypeChart', toList(edit.freezetype));
 	if (edit.sprite) {
 		const { name, kind, image, settings } = edit.sprite;
@@ -186,7 +169,7 @@ function neededConditions(loaded: Dexes.LoadedDex, entries: AnyObject) {
 	const queue: AnyObject[] = [data.Scripts, ...(['Moves', 'Abilities', 'Items'] as const).flatMap(table => entries[table].map((id: ID) => data[table][id]))];
 	for (const id of needed) queue.push(data.Conditions[id]);
 	for (const entry of queue) {
-		for (const match of serialize(entry).matchAll(/(['"`])([^'"`\n]{1,40})\1/g)) {
+		for (const match of Dexes.serialize(entry).matchAll(Dexes.QUOTED)) {
 			const id = toID(match[2]);
 			if (!conditions.has(id) || needed.has(id)) continue;
 			needed.add(id);
@@ -206,7 +189,7 @@ function conditionRefs(loaded: Dexes.LoadedDex) {
 	for (const table of Dexes.LIST_TABLES) {
 		for (const id of shownIds(loaded, table)) {
 			const found = new Set<ID>();
-			for (const match of serialize(data[table][id]).matchAll(/(['"`])([^'"`\n]{1,40})\1/g)) {
+			for (const match of Dexes.serialize(data[table][id]).matchAll(Dexes.QUOTED)) {
 				const ref = toID(match[2]);
 				if (ref !== id && data.Conditions[ref] && !data.Pokedex[ref]) found.add(ref);
 			}
@@ -234,24 +217,14 @@ const UNCOMPARED = new Set([
 	'gen', 'isNonstandard', 'num', 'rating', 'prevo', 'evos', 'otherFormes', 'cosmeticFormes', 'formeOrder',
 ]);
 
-function gameOf(loaded: Dexes.LoadedDex) {
-	let game = Dex.mod(loaded.row.mod);
-	while (!game.isBase && !/^gen\d+$/.test(game.currentMod)) game = Dex.mod(game.parentMod);
-	return fusedEngine(Dex, game.currentMod);
-}
-
-function serialize(value: unknown) {
-	return JSON.stringify(value, (key, each) => typeof each === 'function' ? String(each) : each);
-}
-
 function changed(entry: AnyObject | undefined, original: AnyObject | undefined) {
 	if (!entry || !original) return entry !== original;
 	return [...new Set([...Object.keys(entry), ...Object.keys(original)])].some(key =>
-		!UNCOMPARED.has(key) && serialize(entry[key]) !== serialize(original[key]));
+		!UNCOMPARED.has(key) && Dexes.serialize(entry[key]) !== Dexes.serialize(original[key]));
 }
 
 function sortedIds(loaded: Dexes.LoadedDex, table: Dexes.Table, layers: Dexes.LoadedDex[]) {
-	const data = loaded.dex.data, game = gameOf(loaded).data;
+	const data = loaded.dex.data, game = fusedEngine(Dex, Dexes.gameOf(loaded.row.mod).currentMod).data;
 	const ids = table === 'Pokedex' ? loaded.data.species as ID[] : shownIds(loaded, table, layers);
 	const custom = ids.filter(id => !game[table][id]);
 	const modified = ids.filter(id => game[table][id] && (changed(data[table][id], game[table][id]) ||
@@ -384,37 +357,10 @@ function summary(loaded: Dexes.LoadedDex) {
 		entries: loaded.entries.size,
 		counts: countsOf(loaded),
 		formats: [...loaded.formats].map(([formatid, data]) => ({
-			id: formatid, name: Dex.formats.get(formatid).name, ...(Dexes.formatMod(data) ? { mod: Dexes.formatMod(data) } : {}),
+			id: formatid, name: Dex.formats.get(formatid).name, ...(data.mod ? { mod: data.mod } : {}),
+			...(Dexes.laddered(loaded, data) ? { ladder: true } : {}),
 		})),
 	};
-}
-
-const UPLOAD_TIME = 5 * 60 * 1000;
-const MAX_UPLOADS = 20;
-const uploads = new Map<string, {
-	userid: ID, dex: string, name: string, kind: string, settings: AnyObject, official: boolean, expires: number,
-}>();
-
-async function uploadURL(user: User, target: string) {
-	checkEnabled(user);
-	const [dexName, name, rest] = args(target, 3, `/crq dexupload [dex], [pokemon, item or type], [kind], [settings JSON]`);
-	const [kind, settings] = Utils.splitFirst(rest, ',').map(part => part.trim());
-	const loaded = await Dexes.editable(user, dexName);
-	const upload = {
-		userid: user.id, dex: loaded.row.dexid, name, kind: toKind(kind), settings: settings ? parseJSON(settings) : {},
-		official: loaded.row.official, expires: Date.now() + UPLOAD_TIME,
-	};
-	checkKind(upload.kind, upload.official);
-	toSettings(upload.settings, upload.official);
-	for (const [token, other] of uploads) {
-		if (other.expires < Date.now()) uploads.delete(token);
-	}
-	if ([...uploads.values()].filter(other => other.userid === user.id).length >= MAX_UPLOADS) {
-		throw new Chat.ErrorMessage(`You have too many upload links waiting. Use them or wait a few minutes.`);
-	}
-	const token = crypto.randomBytes(16).toString('hex');
-	uploads.set(token, upload);
-	return `https://${Config.routes?.client || 'play.pokemonshowdown.com'}/dexes/upload/${token}`;
 }
 
 async function forkHTML(user: User, target: string) {
@@ -485,59 +431,19 @@ function missingHTML(source: Dexes.LoadedDex, missing: string[]) {
 	return Utils.html`<br />These are built into ${source.row.mod}'s code, so they can't be forked and won't work in your dex: ${missing.join(', ')}`;
 }
 
-async function receiveUpload(request: http.IncomingMessage, response: http.ServerResponse) {
-	const reply = (status: number, body: AnyObject) => {
-		response.writeHead(status, { 'Content-Type': 'application/json' });
-		response.end(JSON.stringify(body));
-	};
-	const token = /^\/dexes\/upload\/([0-9a-f]{32})$/.exec(request.url || '')?.[1];
-	const upload = token ? uploads.get(token) : undefined;
-	if (request.method !== 'POST' || !upload || upload.expires < Date.now()) {
-		return reply(404, { error: `That upload link is wrong or has run out. Try again.` });
-	}
-	uploads.delete(token!);
-	const chunks: Buffer[] = [];
-	let size = 0;
-	for await (const chunk of request) {
-		size += chunk.length;
-		if (!upload.official && size > MAX_SPRITE_BYTES) return reply(413, { error: `Sprites can be at most ${MAX_SPRITE_BYTES / 1024}KB.` });
-		chunks.push(chunk);
-	}
-	const user = Users.get(upload.userid);
-	if (!user?.connected) return reply(403, { error: `Stay logged in to the server while you upload.` });
-	try {
-		checkEnabled(user);
-		const loaded = await Dexes.setSprite(
-			user, await Dexes.editable(user, upload.dex), upload.name, upload.kind,
-			Buffer.concat(chunks).toString('base64'), upload.settings
-		);
-		reply(200, { success: `Set the ${upload.kind} sprite of ${upload.name} in ${loaded.row.name}.` });
-	} catch (e: any) {
-		if (e instanceof Chat.ErrorMessage) return reply(400, { error: e.message });
-		Monitor.crashlog(e, 'A sprite upload');
-		reply(500, { error: `Something went wrong saving that sprite.` });
-	}
-}
-
-const uploadServer = Config.dexuploadport && !Config.lazysockets ? http.createServer((request, response) => {
-	void receiveUpload(request, response);
-}).on('error', err => Monitor.crashlog(err, 'The dex upload server')).listen(Config.dexuploadport, '127.0.0.1') : null;
-
-export function destroy() {
-	uploadServer?.close();
-}
-
 export const commands: Chat.ChatCommands = {
 	dexes: {
 		async official(target, room, user) {
 			this.checkCan('bypassall');
-			const [dexName, value] = args(target, 2, `/dexes official [dex], [on|off]`);
+			const [dexName, value] = Utils.splitFirst(target, ',').map(part => part.trim());
+			if (!value) return this.parse('/help dexes');
 			const loaded = await Dexes.setOfficial(Dexes.getDex(dexName), toID(value) === 'on');
 			this.sendReply(`${loaded.row.name} is ${loaded.row.official ? 'now' : 'no longer'} official.`);
 		},
 		async deletesprite(target, room, user) {
 			checkEnabled(user);
-			const [dexName, name, kind] = args(target, 3, `/dexes deletesprite [dex], [pokemon, item or type], [kind]`);
+			const [dexName, name, kind] = Utils.splitFirst(target, ',', 2).map(part => part.trim());
+			if (!kind) return this.parse('/help dexes');
 			const loaded = Dexes.getDex(dexName);
 			const slot = Dexes.spriteSlot(loaded, name, toKind(kind));
 			const entry = slot.table === 'Pokedex' ? Dexes.getEntry(loaded, slot.name) : Dexes.getEffect(loaded, slot.table, slot.name);
@@ -559,10 +465,11 @@ export const commands: Chat.ChatCommands = {
 };
 
 const sentSummaries = new WeakMap<Connection, Map<ID, string>>();
+const dexParts = new WeakMap<User, string>();
 
 export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 	async dexes(target, user) {
-		const account = await viewer(user);
+		const account = await Dexes.accountOf(user).catch(() => null);
 		const list = [...Dexes.dexes.values()].filter(loaded => Dexes.shown(loaded, account));
 		const sent = sentSummaries.get(this.connection);
 		const digests = new Map<ID, string>();
@@ -576,10 +483,13 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 		});
 	},
 	async dexsearch(target, user) {
-		return { dexes: Dexes.search(target, await viewer(user)).map(summary) };
+		return { dexes: Dexes.search(target, await Dexes.accountOf(user).catch(() => null)).map(summary) };
+	},
+	async dexformatsearch(target, user) {
+		return { formats: Dexes.searchFormats(target, await Dexes.accountOf(user).catch(() => null)) };
 	},
 	async dexstorage(target, user) {
-		const account = await viewer(user);
+		const account = await Dexes.accountOf(user).catch(() => null);
 		return {
 			data: account ? Dexes.dataUsed(account) : 0, dataLimit: Dexes.MAX_DATA_STORAGE,
 			sprites: account ? Dexes.spritesUsed(account) : 0, spriteLimit: Dexes.MAX_SPRITE_STORAGE,
@@ -614,9 +524,6 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 		const loaded = await readable(user, dexid);
 		return { profiles: await Credits.suggestions(user, loaded?.row.dexid || '', query) };
 	},
-	async dexupload(target, user) {
-		return { url: await uploadURL(user, target) };
-	},
 	async dexfork(target, user) {
 		return { html: await forkHTML(user, target) };
 	},
@@ -631,10 +538,22 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 		if (input.visibility === 'private') loaded = await Dexes.setVisibility(loaded, 'private');
 		return { id: loaded.row.dexid };
 	},
+	dexpart(target, user) {
+		checkEnabled(user);
+		const parts = (dexParts.get(user) || '') + target;
+		dexParts.delete(user);
+		if (parts.length > (user.registered ? 2 * 1024 * 1024 : 100 * 1024)) {
+			throw new Chat.ErrorMessage(`This is too much to save at once.`);
+		}
+		dexParts.set(user, parts);
+		return null;
+	},
 	async dexedit(target, user) {
 		checkEnabled(user);
 		const [dexid, input] = Utils.splitFirst(target, ',').map(part => part.trim());
-		const edit = parseJSON(input);
+		const parts = dexParts.get(user) || '';
+		dexParts.delete(user);
+		const edit = parseJSON(parts + input);
 		const result: AnyObject = await Dexes.transaction(() => applyEdit(user, dexid, edit));
 		const loaded = result.id && Dexes.findDex(result.id);
 		if (loaded) {
@@ -682,7 +601,7 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 };
 
 for (const [name, handler] of Object.entries(crqHandlers)) {
-	if (name === 'dexes') continue;
+	if (name === 'dexes' || name === 'dexpart') continue;
 	crqHandlers[name] = async function (target, user, trustable) {
 		let data;
 		try {

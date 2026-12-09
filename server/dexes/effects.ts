@@ -1,4 +1,4 @@
-import { FS } from '../../lib';
+import { FS, Utils } from '../../lib';
 import { Dex, type ModdedDex } from '../../sim/dex';
 import {
 	baseEffect, effectSlots, inheritedEffect, isObject, REPLACED, UNSAFE, type EffectEdit, type EffectTable,
@@ -32,6 +32,10 @@ export interface EffectEntry {
 export const EFFECT_NAMES: { [table in EffectTable]: string } = {
 	Moves: 'move', Abilities: 'ability', Items: 'item', Conditions: 'condition',
 };
+
+export const GETTERS = {
+	Moves: 'moves', Abilities: 'abilities', Items: 'items', Conditions: 'conditions', TypeChart: 'types',
+} as const;
 
 type Check = (value: unknown, field: string, data: AnyObject, old: unknown) => unknown;
 type Fields = { [field: string]: Check };
@@ -378,7 +382,7 @@ function checkEffect(
 	const entry: EffectEntry = {
 		effecttable: table, effectid, num: old?.num || 0, inheritsfrom: original ? null : inheritsfrom,
 		data: { ...combine(start, checkFields(fields, base, FIELDS[table], '', data)), name: official ? official.name : name },
-		slots: keep ? JSON.parse(JSON.stringify(old!.slots)) : {}, events: keep ? { ...old!.events } : {},
+		slots: keep ? Utils.deepClone(old!.slots) : {}, events: keep ? { ...old!.events } : {},
 		sprites: old?.sprites || {}, origin: old?.origin || null, trackdex: old?.trackdex || null, trackid: old?.trackid || null,
 		pinned: old?.pinned || null,
 	};
@@ -491,7 +495,6 @@ export function describeEffect(
 export function describeText(dex: ModdedDex, table: EffectTable, edit: EffectEdit, id: ID) {
 	const { baseid, base } = baseEffect(dex, table, id, edit);
 	if (!base || table === 'Conditions') return {};
-	const getter = { Moves: dex.moves, Abilities: dex.abilities, Items: dex.items }[table];
-	const descs = dex.text.get(getter.get(baseid) as any) as AnyObject;
+	const descs = dex.text.get(dex[GETTERS[table]].get(baseid) as any) as AnyObject;
 	return { desc: edit.data.desc ?? descs.desc, shortDesc: edit.data.shortDesc ?? descs.shortDesc };
 }

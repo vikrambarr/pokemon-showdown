@@ -4,7 +4,7 @@ const SKIPPED: { [table: string]: string[] } = {
 		'frustration', 'gearup', 'fishiousrend', 'rollingkick', 'flameburst', 'snaptrap', 'eggbomb', 'grassyterrain',
 		'electricterrain', 'psychicterrain', 'thousandarrows', 'fireball', 'infernalblade',
 	],
-	Abilities: ['disguise', 'illuminate', 'hivemind', 'retribution'],
+	Abilities: ['disguise', 'illuminate', 'hivemind', 'retribution', 'ripen'],
 	Items: ['yacheberry'],
 	Conditions: ['frb', 'gem'],
 };

@@ -11,6 +11,7 @@ export const Scripts: ModdedBattleScriptsData = {
 	init() {
 		Object.assign(this.data.Rulesets, Rulesets);
 		this.data.Conditions.zoroark = this.mod('gen9insurgence').data.Conditions.zoroark;
+		this.data.Abilities.illusion = this.mod('gen9insurgence').data.Abilities.illusion;
 	},
 	queue: {
 		resolveAction(action, midTurn) {

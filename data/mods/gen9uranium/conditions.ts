@@ -1,23 +1,6 @@
 export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDataTable = {
 	slp: {
-		name: 'slp',
-		effectType: 'Status',
-		onStart(target, source, sourceEffect) {
-			if (sourceEffect?.effectType === 'Ability') {
-				this.add('-status', target, 'slp', '[from] ability: ' + sourceEffect.name, `[of] ${source}`);
-			} else if (sourceEffect?.effectType === 'Move') {
-				this.add('-status', target, 'slp', '[from] move: ' + sourceEffect.name);
-			} else {
-				this.add('-status', target, 'slp');
-			}
-			this.effectState.startTime = this.random(2, 5);
-			this.effectState.time = this.effectState.startTime;
-
-			if (target.removeVolatile('nightmare')) {
-				this.add('-end', target, 'Nightmare', '[silent]');
-			}
-		},
-		onBeforeMovePriority: 10,
+		inherit: true,
 		onBeforeMove(pokemon, target, move) {
 			let nightterror = false;
 			for (const foe of pokemon.foes()) {
@@ -43,8 +26,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 	},
 	gem: {
-		duration: 1,
-		affectsFainted: true,
+		inherit: true,
 		onBasePower(basePower, user, target, move) {
 			this.debug('Gem Boost');
 			return this.chainModify(1.5);

@@ -6,7 +6,7 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			[
 				['DNA Splicers', ['Kyurem-White', 'Kyurem-Black']],
 				['N-Solarizer', ['Necrozma-Dusk-Mane']],
-				['N-Solarizer', ['Necrozma-Dawn-Wings']],
+				['N-Lunarizer', ['Necrozma-Dawn-Wings']],
 				['Reins of Unity', ['Calyrex-Ice', 'Calyrex-Shadow']],
 			].forEach(
 				data => team.some(

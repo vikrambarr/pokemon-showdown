@@ -414,7 +414,6 @@ export class User extends Chat.MessageContext {
 	lastReportTime: number;
 	lastNewNameTime = 0;
 	newNames = 0;
-	challengeOnly = false;
 	s1: string;
 	s2: string;
 	s3: string;
@@ -1451,8 +1450,8 @@ export class User extends Chat.MessageContext {
 			return false; // but end the loop here
 		}
 
-		const throttleDelay = this.isPublicBot ? THROTTLE_DELAY_PUBLIC_BOT : this.trusted || this.registered ?
-			THROTTLE_DELAY_TRUSTED : THROTTLE_DELAY;
+		const throttleDelay = this.isPublicBot ? THROTTLE_DELAY_PUBLIC_BOT : this.trusted ? THROTTLE_DELAY_TRUSTED :
+			THROTTLE_DELAY;
 
 		if (this.chatQueueTimeout) {
 			if (!this.chatQueue) this.chatQueue = []; // this should never happen
@@ -1477,8 +1476,8 @@ export class User extends Chat.MessageContext {
 	}
 	startChatQueue(delay: number | null = null) {
 		if (delay === null) {
-			delay = (this.isPublicBot ? THROTTLE_DELAY_PUBLIC_BOT : this.trusted || this.registered ?
-				THROTTLE_DELAY_TRUSTED : THROTTLE_DELAY) - (Date.now() - this.lastChatMessage);
+			delay = (this.isPublicBot ? THROTTLE_DELAY_PUBLIC_BOT : this.trusted ? THROTTLE_DELAY_TRUSTED :
+				THROTTLE_DELAY) - (Date.now() - this.lastChatMessage);
 		}
 
 		this.chatQueueTimeout = setTimeout(
@@ -1520,8 +1519,8 @@ export class User extends Chat.MessageContext {
 			// room no longer exists; do nothing
 		}
 
-		const throttleDelay = this.isPublicBot ? THROTTLE_DELAY_PUBLIC_BOT : this.trusted || this.registered ?
-			THROTTLE_DELAY_TRUSTED : THROTTLE_DELAY;
+		const throttleDelay = this.isPublicBot ? THROTTLE_DELAY_PUBLIC_BOT : this.trusted ? THROTTLE_DELAY_TRUSTED :
+			THROTTLE_DELAY;
 
 		if (this.chatQueue?.length) {
 			this.chatQueueTimeout = setTimeout(() => this.processChatQueue(), throttleDelay);
@@ -1723,10 +1722,6 @@ function socketReceive(worker: ProcessManager.StreamWorker, workerid: number, so
 	// but that is no longer supported
 	const roomId = message.slice(0, pipeIndex) || '';
 	message = message.slice(pipeIndex + 1);
-	if (message.length > 100 * 1024 && !(user.registered && message.startsWith('/crq dexedit '))) {
-		connection.popup(`Your message must be below 100KB`);
-		return;
-	}
 
 	const room = Rooms.get(roomId) || null;
 	const multilineMessage = Chat.multiLinePattern.test(message);

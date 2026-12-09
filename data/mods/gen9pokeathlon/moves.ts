@@ -1,91 +1,9 @@
 const removeAllUniversal = [
 	'spikes', 'toxicspikes', 'stealthrock', 'stickyweb', 'gmaxsteelsurge', 'hotcoals', 'permafrost', 'livewire',
 ];
-const removeTargetUniversal = ['reflect', 'lightscreen', 'auroraveil', 'safeguard', 'mist', ...removeAllUniversal];
 const removeVolatileUniversal = ['Leech Seed', 'Zealous Flock'];
 
 export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
-	courtchange: {
-		inherit: true,
-		onHitField(target, source) {
-			const sideConditions = [
-				'tailwind', 'waterpledge', 'firepledge', 'grasspledge', 'luckychant', 'gmaxcannonade', 'gmaxvinelash', 'gmaxwildfire', 'gmaxvolcalith',
-			].concat(removeTargetUniversal);
-			let success = false;
-			if (this.gameType === "freeforall") {
-				const sides = [this.sides[0], this.sides[3]!, this.sides[1], this.sides[2]!];
-				const temp: { [k: number]: typeof source.side.sideConditions } = { 0: {}, 1: {}, 2: {}, 3: {} };
-				for (const side of sides) {
-					for (const id in side.sideConditions) {
-						if (!sideConditions.includes(id)) continue;
-						temp[side.n][id] = side.sideConditions[id];
-						delete side.sideConditions[id];
-						success = true;
-					}
-				}
-				for (let i = 0; i < 4; i++) {
-					const sourceSideConditions = temp[sides[i].n];
-					const targetSide = sides[(i + 1) % 4];
-					for (const id in sourceSideConditions) {
-						targetSide.sideConditions[id] = sourceSideConditions[id];
-						targetSide.sideConditions[id].target = targetSide;
-					}
-				}
-			} else {
-				const sourceSideConditions = source.side.sideConditions;
-				const targetSideConditions = source.side.foe.sideConditions;
-				const sourceTemp: typeof sourceSideConditions = {};
-				const targetTemp: typeof targetSideConditions = {};
-				for (const id in sourceSideConditions) {
-					if (!sideConditions.includes(id)) continue;
-					sourceTemp[id] = sourceSideConditions[id];
-					delete sourceSideConditions[id];
-					success = true;
-				}
-				for (const id in targetSideConditions) {
-					if (!sideConditions.includes(id)) continue;
-					targetTemp[id] = targetSideConditions[id];
-					delete targetSideConditions[id];
-					success = true;
-				}
-				for (const id in sourceTemp) {
-					targetSideConditions[id] = sourceTemp[id];
-					targetSideConditions[id].target = source.side.foe;
-				}
-				for (const id in targetTemp) {
-					sourceSideConditions[id] = targetTemp[id];
-					sourceSideConditions[id].target = source.side;
-				}
-			}
-			if (!success) return false;
-			this.add('-swapsideconditions');
-			this.add('-activate', source, 'move: Court Change');
-		},
-	},
-	defog: {
-		inherit: true,
-		onHit(target, source, move) {
-			let success = false;
-			if (!target.volatiles['substitute'] || move.infiltrates) success = !!this.boost({ evasion: -1 });
-			const removeAll = removeAllUniversal;
-			const removeTarget = removeTargetUniversal;
-			for (const targetCondition of removeTarget) {
-				if (target.side.removeSideCondition(targetCondition)) {
-					if (!removeAll.includes(targetCondition)) continue;
-					this.add('-sideend', target.side, this.dex.conditions.get(targetCondition).name, '[from] move: Defog', `[of] ${source}`);
-					success = true;
-				}
-			}
-			for (const sideCondition of removeAll) {
-				if (source.side.removeSideCondition(sideCondition)) {
-					this.add('-sideend', source.side, this.dex.conditions.get(sideCondition).name, '[from] move: Defog', `[of] ${source}`);
-					success = true;
-				}
-			}
-			this.field.clearTerrain();
-			return success;
-		},
-	},
 	mortalspin: {
 		inherit: true,
 		onAfterHit(target, pokemon, move) {
@@ -162,27 +80,6 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 					pokemon.removeVolatile('partiallytrapped');
 				}
 			}
-		},
-	},
-	tidyup: {
-		inherit: true,
-		onHit(pokemon) {
-			let success = false;
-			for (const active of this.getAllActive()) {
-				if (active.removeVolatile('substitute')) success = true;
-			}
-			const removeAll = removeAllUniversal;
-			const sides = [pokemon.side, ...pokemon.side.foeSidesWithConditions()];
-			for (const side of sides) {
-				for (const sideCondition of removeAll) {
-					if (side.removeSideCondition(sideCondition)) {
-						this.add('-sideend', side, this.dex.conditions.get(sideCondition).name);
-						success = true;
-					}
-				}
-			}
-			if (success) this.add('-activate', pokemon, 'move: Tidy Up');
-			return !!this.boost({ atk: 1, spe: 1 }, pokemon, pokemon, null, false, true) || success;
 		},
 	},
 	payday: {
@@ -291,14 +188,7 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 	mistyterrain: {
 		inherit: true,
 		condition: {
-			effectType: 'Terrain',
-			duration: 5,
-			durationCallback(source, effect) {
-				if (source?.hasItem('terrainextender')) {
-					return 8;
-				}
-				return 5;
-			},
+			inherit: true,
 			onSetStatus(status, target, source, effect) {
 				if (source.item === 'fieldcleats') return;
 				if (!target.isGrounded() || target.isSemiInvulnerable()) return;
@@ -315,7 +205,6 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 					return null;
 				}
 			},
-			onBasePowerPriority: 6,
 			onBasePower(basePower, attacker, defender, move) {
 				if (attacker.item === 'fieldcleats') return;
 				if (move.type === 'Dragon' && defender.isGrounded() && !defender.isSemiInvulnerable() && move.name !== 'Mist Barrage') {
@@ -323,32 +212,12 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 					return this.chainModify(0.5);
 				}
 			},
-			onFieldStart(field, source, effect) {
-				if (effect?.effectType === 'Ability') {
-					this.add('-fieldstart', 'move: Misty Terrain', '[from] ability: ' + effect.name, `[of] ${source}`);
-				} else {
-					this.add('-fieldstart', 'move: Misty Terrain');
-				}
-			},
-			onFieldResidualOrder: 27,
-			onFieldResidualSubOrder: 7,
-			onFieldEnd() {
-				this.add('-fieldend', 'Misty Terrain');
-			},
 		},
 	},
 	grassyterrain: {
 		inherit: true,
 		condition: {
-			effectType: 'Terrain',
-			duration: 5,
-			durationCallback(source, effect) {
-				if (source?.hasItem('terrainextender')) {
-					return 8;
-				}
-				return 5;
-			},
-			onBasePowerPriority: 6,
+			inherit: true,
 			onBasePower(basePower, attacker, defender, move) {
 				if (attacker.item === 'fieldcleats') return;
 				const weakenedMoves = ['earthquake', 'bulldoze', 'magnitude'];
@@ -361,41 +230,12 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 					return this.chainModify([5325, 4096]);
 				}
 			},
-			onFieldStart(field, source, effect) {
-				if (effect?.effectType === 'Ability') {
-					this.add('-fieldstart', 'move: Grassy Terrain', '[from] ability: ' + effect.name, `[of] ${source}`);
-				} else {
-					this.add('-fieldstart', 'move: Grassy Terrain');
-				}
-			},
-			onResidualOrder: 5,
-			onResidualSubOrder: 2,
-			onResidual(pokemon) {
-				if (pokemon.isGrounded() && !pokemon.isSemiInvulnerable()) {
-					this.heal(pokemon.baseMaxhp / 16, pokemon, pokemon);
-				} else {
-					this.debug(`Pokemon semi-invuln or not grounded; Grassy Terrain skipped`);
-				}
-			},
-			onFieldResidualOrder: 27,
-			onFieldResidualSubOrder: 7,
-			onFieldEnd() {
-				this.add('-fieldend', 'move: Grassy Terrain');
-			},
 		},
 	},
 	psychicterrain: {
 		inherit: true,
 		condition: {
-			effectType: 'Terrain',
-			duration: 5,
-			durationCallback(source, effect) {
-				if (source?.hasItem('terrainextender')) {
-					return 8;
-				}
-				return 5;
-			},
-			onTryHitPriority: 4,
+			inherit: true,
 			onTryHit(target, source, effect) {
 				if (source.item === 'fieldcleats') return;
 				if (effect && (effect.priority <= 0.1 || effect.target === 'self')) {
@@ -412,7 +252,6 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 				this.add('-activate', target, 'move: Psychic Terrain');
 				return null;
 			},
-			onBasePowerPriority: 6,
 			onBasePower(basePower, attacker, defender, move) {
 				if (attacker.item === 'fieldcleats') return;
 				if (move.type === 'Psychic' && attacker.isGrounded() && !attacker.isSemiInvulnerable()) {
@@ -420,31 +259,12 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 					return this.chainModify([5325, 4096]);
 				}
 			},
-			onFieldStart(field, source, effect) {
-				if (effect?.effectType === 'Ability') {
-					this.add('-fieldstart', 'move: Psychic Terrain', '[from] ability: ' + effect.name, `[of] ${source}`);
-				} else {
-					this.add('-fieldstart', 'move: Psychic Terrain');
-				}
-			},
-			onFieldResidualOrder: 27,
-			onFieldResidualSubOrder: 7,
-			onFieldEnd() {
-				this.add('-fieldend', 'move: Psychic Terrain');
-			},
 		},
 	},
 	electricterrain: {
 		inherit: true,
 		condition: {
-			effectType: 'Terrain',
-			duration: 5,
-			durationCallback(source, effect) {
-				if (source?.hasItem('terrainextender')) {
-					return 8;
-				}
-				return 5;
-			},
+			inherit: true,
 			onSetStatus(status, target, source, effect) {
 				if (source.item === 'fieldcleats') return;
 				if (status.id === 'slp' && target.isGrounded() && !target.isSemiInvulnerable()) {
@@ -462,25 +282,12 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 					return null;
 				}
 			},
-			onBasePowerPriority: 6,
 			onBasePower(basePower, attacker, defender, move) {
 				if (attacker.item === 'fieldcleats') return;
 				if (move.type === 'Electric' && attacker.isGrounded() && !attacker.isSemiInvulnerable()) {
 					this.debug('electric terrain boost');
 					return this.chainModify([5325, 4096]);
 				}
-			},
-			onFieldStart(field, source, effect) {
-				if (effect?.effectType === 'Ability') {
-					this.add('-fieldstart', 'move: Electric Terrain', '[from] ability: ' + effect.name, `[of] ${source}`);
-				} else {
-					this.add('-fieldstart', 'move: Electric Terrain');
-				}
-			},
-			onFieldResidualOrder: 27,
-			onFieldResidualSubOrder: 7,
-			onFieldEnd() {
-				this.add('-fieldend', 'move: Electric Terrain');
 			},
 		},
 	},
@@ -688,23 +495,6 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 			onOverrideAction(pokemon, target, move) {
 				if (move.id !== this.effectState.move && move.id !== 'ringtrue') return this.effectState.move;
 			},
-		},
-	},
-	ragingbull: {
-		inherit: true,
-		onModifyType(move, pokemon) {
-			switch (pokemon.species.name) {
-			case 'Tauros-Paldea-Combat':
-			case "Chargin' Chuck":
-				move.type = 'Fighting';
-				break;
-			case 'Tauros-Paldea-Blaze':
-				move.type = 'Fire';
-				break;
-			case 'Tauros-Paldea-Aqua':
-				move.type = 'Water';
-				break;
-			}
 		},
 	},
 	charge: {

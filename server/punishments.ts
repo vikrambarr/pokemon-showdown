@@ -1761,12 +1761,7 @@ export const Punishments = new class {
 		return IPTools.lookup(ip).then(({ dnsbl, host, hostType }) => {
 			user = connection.user || user;
 
-			const discordLinked = Config.discordonly && (user.registered || !!user.s1);
-			if (hostType === 'proxy' && discordLinked && user.locked === '#hostfilter') {
-				user.locked = null;
-				user.updateIdentity();
-			}
-			if (hostType === 'proxy' && !user.trusted && !discordLinked && !user.locked) {
+			if (hostType === 'proxy' && !user.trusted && !user.locked) {
 				user.locked = '#hostfilter';
 			} else if (dnsbl && !user.autoconfirmed) {
 				user.semilocked = '#dnsbl';

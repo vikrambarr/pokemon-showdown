@@ -12,13 +12,18 @@ export const Scripts: ModdedBattleScriptsData = {
 	init() {
 		Object.assign(this.data.Rulesets, Rulesets);
 		Object.assign(this.data.Abilities, {
-			etherealshroud: Abilities.etherealshroud, icecleats: Abilities.icecleats, phototroph: Abilities.phototroph,
-			vampiric: Abilities.vampiric, vaporization: Abilities.vaporization,
+			etherealshroud: Abilities.etherealshroud, icecleats: Abilities.icecleats, lernean: Abilities.lernean,
+			phototroph: Abilities.phototroph, vampiric: Abilities.vampiric, vaporization: Abilities.vaporization,
 		});
 		Object.assign(this.data.Moves, {
 			achillesheel: Moves.achillesheel, corrode: { ...Soulstones.corrode, pp: 10 }, dragonify: Moves.dragonify,
 			jetstream: Moves.jetstream, lunarcannon: Moves.lunarcannon, medusaray: Moves.medusaray,
 			permafrost: Moves.permafrost, wildfire: Moves.wildfire,
+		});
+		const insurgence = this.mod('gen9insurgence').data.Moves;
+		Object.assign(this.data.Moves, {
+			courtchange: insurgence.courtchange, defog: insurgence.defog, tidyup: insurgence.tidyup,
+			ragingbull: this.mod('gen9mariomon').data.Moves.ragingbull,
 		});
 	},
 };

@@ -13,11 +13,11 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		onTryBoost(boost, target, source, effect) {
 			if (effect.name === 'Intimidate' && boost.atk) {
 				delete boost.atk;
-				this.add('-fail', target, 'unboost', 'Attack', '[from] ability: Oblivious', `[of] ${target}`);
+				this.add('-fail', target, 'unboost', 'atk', '[from] ability: Oblivious', `[of] ${target}`);
 			}
 			if (effect.name === 'Dishearten' && boost.spa) {
 				delete boost.spa;
-				this.add('-fail', target, 'unboost', 'Sp. Atk', '[from] ability: Oblivious', `[of] ${target}`);
+				this.add('-fail', target, 'unboost', 'spa', '[from] ability: Oblivious', `[of] ${target}`);
 			}
 		},
 	},
@@ -26,11 +26,11 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		onTryBoost(boost, target, source, effect) {
 			if (effect.name === 'Intimidate' && boost.atk) {
 				delete boost.atk;
-				this.add('-fail', target, 'unboost', 'Attack', '[from] ability: Own Tempo', `[of] ${target}`);
+				this.add('-fail', target, 'unboost', 'atk', '[from] ability: Own Tempo', `[of] ${target}`);
 			}
 			if (effect.name === 'Dishearten' && boost.spa) {
 				delete boost.spa;
-				this.add('-fail', target, 'unboost', 'Sp. Atk', '[from] ability: Oblivious', `[of] ${target}`);
+				this.add('-fail', target, 'unboost', 'spa', '[from] ability: Own Tempo', `[of] ${target}`);
 			}
 		},
 	},
@@ -47,11 +47,11 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		onTryBoost(boost, target, source, effect) {
 			if (effect.name === 'Intimidate' && boost.atk) {
 				delete boost.atk;
-				this.add('-fail', target, 'unboost', 'Attack', '[from] ability: Scrappy', `[of] ${target}`);
+				this.add('-fail', target, 'unboost', 'atk', '[from] ability: Scrappy', `[of] ${target}`);
 			}
 			if (effect.name === 'Dishearten' && boost.spa) {
 				delete boost.spa;
-				this.add('-fail', target, 'unboost', 'Sp. Atk', '[from] ability: Oblivious', `[of] ${target}`);
+				this.add('-fail', target, 'unboost', 'spa', '[from] ability: Scrappy', `[of] ${target}`);
 			}
 		},
 	},
@@ -60,14 +60,19 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		onTryBoost(boost, target, source, effect) {
 			if (effect.name === 'Intimidate' && boost.atk) {
 				delete boost.atk;
-				this.add('-fail', target, 'unboost', 'Attack', '[from] ability: Inner Focus', `[of] ${target}`);
+				this.add('-fail', target, 'unboost', 'atk', '[from] ability: Inner Focus', `[of] ${target}`);
 			}
 			if (effect.name === 'Dishearten' && boost.spa) {
 				delete boost.spa;
-				this.add('-fail', target, 'unboost', 'Sp. Atk', '[from] ability: Oblivious', `[of] ${target}`);
+				this.add('-fail', target, 'unboost', 'spa', '[from] ability: Inner Focus', `[of] ${target}`);
 			}
 		},
 	},
+	ripen: {
+		inherit: true,
+		onEatItem() {},
+	},
+
 	windrider: {
 		inherit: true,
 		onStart(pokemon) {

@@ -171,8 +171,7 @@ export class BattleActions {
 				if (this.battle.gen === 1) {
 					pokemon.side.lastSelectedMoveSlot = 0;
 					for (const poke of pokemon.foes()) {
-						if (poke.volatiles['partialtrappinglock'] &&
-							countsAs(this.battle.dex, 'Moves', poke.moveSlots[poke.side.lastSelectedMoveSlot].id, 'metronome')) {
+						if (poke.volatiles['partialtrappinglock'] && poke.moveSlots[poke.side.lastSelectedMoveSlot].id === 'metronome') {
 							// this is not done for Mirror Move, potentially resulting in a desync
 							poke.side.lastSelectedMove = 'metronome' as ID;
 							poke.side.lastEnemySelectedMove = 'metronome' as ID;
@@ -283,7 +282,7 @@ export class BattleActions {
 		let baseMove = this.dex.getActiveMove(moveOrMoveName);
 		const priority = baseMove.priority;
 		const pranksterBoosted = baseMove.pranksterBoosted;
-		if (!countsAs(this.battle.dex, 'Moves', baseMove.id, 'struggle') && !zMove && !maxMove && !externalMove) {
+		if (baseMove.id !== 'struggle' && !zMove && !maxMove && !externalMove) {
 			const changedMove = this.battle.runEvent('OverrideAction', pokemon, target, baseMove);
 			if (changedMove && changedMove !== true) {
 				baseMove = this.dex.getActiveMove(changedMove);
@@ -338,7 +337,7 @@ export class BattleActions {
 		if (!externalMove) {
 			const lockedMove = pokemon.getLockedMove();
 			if (!lockedMove) {
-				if (!pokemon.deductPP(baseMove, null, target) && (!countsAs(this.battle.dex, 'Moves', move.id, 'struggle'))) {
+				if (!pokemon.deductPP(baseMove, null, target) && (move.id !== 'struggle')) {
 					this.battle.add('cant', pokemon, 'nopp', move);
 					this.battle.clearActiveMove(true);
 					pokemon.moveThisTurnResult = false;
@@ -514,7 +513,7 @@ export class BattleActions {
 		let attrs = '';
 
 		let movename = move.name;
-		if (countsAs(this.battle.dex, 'Moves', move.id, 'hiddenpower')) movename = 'Hidden Power';
+		if (move.id === 'hiddenpower') movename = 'Hidden Power';
 		if (sourceEffect) {
 			// `[from] move:` tells the client that there was an earlier `|move|` message
 			// which isn't true for Pursuit, and would bug PP tracking
@@ -837,7 +836,7 @@ export class BattleActions {
 					}
 				}
 				if (broke) {
-					if (countsAs(this.battle.dex, 'Moves', move.id, 'feint')) {
+					if (move.id === 'feint') {
 						this.battle.add('-activate', target, 'move: Feint');
 					} else {
 						this.battle.add('-activate', target, `move: ${move.name}`, '[broken]');
@@ -1954,7 +1953,7 @@ export class BattleActions {
 
 	canUltraBurst(pokemon: Pokemon) {
 		if (['Necrozma-Dawn-Wings', 'Necrozma-Dusk-Mane'].includes(pokemon.baseSpecies.name) &&
-			countsAs(this.battle.dex, 'Items', pokemon.getItem().id, 'ultranecroziumz')) {
+			pokemon.getItem().id === 'ultranecroziumz') {
 			return "Necrozma-Ultra";
 		}
 		return null;

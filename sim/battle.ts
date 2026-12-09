@@ -15,7 +15,6 @@
  */
 
 import { Dex, toID } from './dex';
-import { countsAs } from './counts-as';
 import type { DexData } from './dex-custom';
 import { Teams } from './teams';
 import { Field } from './field';
@@ -1858,7 +1857,7 @@ export class Battle {
 				return side.pokemon.every(pokemon => (
 					pokemon.fainted ||
 					// frozen pokemon can't thaw in gen 1 without outside help
-					countsAs(this.dex, 'Conditions', pokemon.status, 'frz') ||
+					pokemon.status === 'frz' ||
 					// a pokemon can't lose PP if it Transforms into a pokemon with only Transform
 					(pokemon.moves.every(moveid => moveid === 'transform') && foeAllTransform) ||
 					// Struggle can't damage yourself if every foe is a Ghost
@@ -2150,7 +2149,7 @@ export class Battle {
 			}
 			if (targetDamage !== 0) targetDamage = this.clampIntRange(targetDamage, 1);
 
-			if (!countsAs(this.dex, 'Conditions', effect.id, 'strugglerecoil')) { // Struggle recoil is not affected by effects
+			if (effect.id !== 'strugglerecoil') { // Struggle recoil is not affected by effects
 				if (effect.effectType === 'Weather' && !target.runStatusImmunity(effect.id)) {
 					this.debug('weather immunity');
 					retVals[i] = 0;

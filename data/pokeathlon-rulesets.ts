@@ -27,6 +27,7 @@ type DamageHook = (this: Battle, damage: number, pokemon: Pokemon, target: Pokem
 declare module '../sim/dex-abilities' {
 	interface Ability {
 		suppressesAbilities?: (this: Battle, pokemon: Pokemon) => boolean;
+		countsAs?: string;
 	}
 }
 
@@ -44,7 +45,6 @@ declare module '../sim/dex-conditions' {
 		onModifySetStatus?: StatusHook;
 		onSourceModifySetStatus?: StatusHook;
 		onGrounded?: PokemonHook;
-		onLevitate?: PokemonHook;
 		onSpreadHit?: (this: Battle, relayVar: boolean, pokemon: Pokemon, target: Pokemon, move: ActiveMove) => boolean | void;
 		onModifyStatusDamage?: DamageHook;
 		onAccuracyMiss?: (this: Battle, pokemon: Pokemon, target: Pokemon, move: ActiveMove) => void;
@@ -92,15 +92,7 @@ export const Rulesets: import('../sim/dex-formats').ModdedFormatDataTable = {
 				}
 			}
 
-			if (set.moves) {
-				const hasMove: { [k: string]: true } = {};
-				for (const moveId of set.moves) {
-					const move = this.dex.moves.get(moveId);
-					const moveid = move.id;
-					if (hasMove[moveid]) return [`${species.baseSpecies} has multiple copies of ${move.name}.`];
-					hasMove[moveid] = true;
-				}
-			}
+			return this.dex.formats.get('obtainablemisc').onChangeSet!.call(this, set, this.format);
 		},
 	},
 	fusionsmod: {
@@ -582,28 +574,6 @@ export const Rulesets: import('../sim/dex-formats').ModdedFormatDataTable = {
 		},
 	},
 
-	restrictability: {
-		effectType: 'ValidatorRule',
-		name: 'Restrict Ability',
-		desc: `Restricts ability to 1 per team. Usage: Restrict Ability = [abilityID], e.g. "Restrict Ability = wonderguard"`,
-		hasValue: true,
-		onValidateRule(value) {
-			const ability = this.dex.abilities.get(value);
-			if (!ability.exists) throw new Error(`Misspelled ability "${ability}"`);
-			return ability.name;
-		},
-		onValidateTeam(team) {
-			const ability = this.dex.abilities.get(this.ruleTable.valueRules.get('restrictability'));
-			const restrictedAbility = [];
-			for (const set of team) {
-				const species = this.dex.species.get(set.species);
-				if (set.ability === ability.name) restrictedAbility.push(species.name);
-			}
-			if (restrictedAbility.length > 1) {
-				return [`You can only use one restricted ability (you have: ${restrictedAbility.join(', ')})`];
-			}
-		},
-	},
 	mixandmegamod: {
 		effectType: "Rule",
 		name: "Mix and Mega Mod",
@@ -753,65 +723,6 @@ export const Rulesets: import('../sim/dex-formats').ModdedFormatDataTable = {
 				return [`You can only use one rune (you have: ${runes.join(', ')})`];
 			}
 		},
-	},
-	batonpassstatclause: {
-		effectType: 'ValidatorRule',
-		name: 'Baton Pass Stat Clause',
-		desc: "Stops teams from having a Pokemon with Baton Pass that has any way to boost its stats",
-		onBegin() {
-			this.add('rule', 'Baton Pass Stat Clause: No Baton Passer may have a way to boost its stats');
-		},
-		onValidateTeam(team) {
-			const boostingEffects = [
-				'absorbbulb', 'acidarmor', 'acupressure', 'agility', 'amnesia', 'ancientpower', 'angerpoint', 'angershell', 'apicotberry', 'aquastep', 'aromaticmist', 'aurawheel', 'autotomize',
-				'barrier', 'battlebond', 'beastboost', 'berserk', 'bellydrum', 'bulkup', 'calmmind', 'cellbattery', 'charge', 'chargebeam', 'chillingneigh',
-				'clangoroussoul', 'coil', 'contrary', 'cosmicpower', 'cottonguard', 'curse', 'competitive', 'defensecurl', 'defendorder', 'defiant',
-				'diamondstorm', 'download', 'dragondance', 'embodyaspect', 'electroshot', 'esperwing', 'fellstinger', 'fierydance', 'filletaway', 'flamecharge',
-				'flowershield', 'focusenergy', 'ganlonberry', 'geomancy', 'grimneigh', 'growth', 'guarddog', 'harden', 'honeclaws', 'howl', 'intrepidsword',
-				'irondefense', 'justified', 'lansatberry', 'liechiberry', 'lightningrod', 'meditate', 'metalclaw', 'meteorbeam', 'meteormash', 'moody',
-				'motordrive', 'moxie', 'mysticalpower', 'nastyplot', 'noretreat', 'ominouswind', 'opportunist', 'orderup', 'poweruppunch', 'petayaberry',
-				'psyshieldbash', 'quiverdance', 'rage', 'rattled', 'rockpolish', 'salacberry', 'sapsipper', 'scaleshot', 'sharpen', 'shellsmash', 'shelter', 'shiftgear',
-				'silverwind', 'skullbash', 'steelwing', 'stockpile', 'stuffcheeks', 'soulheart', 'spectralthief', 'speedboost', 'stamina', 'starfberry', 'steadfast',
-				'steamengine', 'steelwing', 'stockpile', 'stormdrain', 'swordsdance', 'tailglow', 'takeheart', 'thermalexchange', 'tidyup', 'torchsong', 'trace', 'trailblaze',
-				'victorydance', 'watercompaction', 'weakarmor', 'weaknesspolicy', 'wellbakedbody', 'windrider', 'withdraw', 'workup',
-			];
-			for (const set of team) {
-				const moves = set.moves.map(this.toID);
-				if (!moves.includes('batonpass' as ID)) continue;
-				let passableBoosts = false;
-				let passableBoostsSource = "";
-				const item = this.toID(set.item);
-				const ability = this.toID(set.ability);
-				const boostingMove = set.moves.find(m => boostingEffects.includes(this.toID(m)) ||
-					Object.values(this.dex.moves.get(m).boosts || {}).some(boost => boost > 0));
-				if (boostingMove) {
-					passableBoosts = true;
-					passableBoostsSource = boostingMove;
-				} else if (boostingEffects.includes(item)) {
-					passableBoosts = true;
-					passableBoostsSource = set.item;
-				} else if (boostingEffects.includes(ability)) {
-					passableBoosts = true;
-					passableBoostsSource = set.ability;
-				}
-				if (passableBoosts) {
-					return [
-						`${set.name || set.species} has Baton Pass and a way to boost its stats (${passableBoostsSource}), which is banned by Baton Pass Stat Clause.`,
-					];
-				}
-			}
-		},
-	},
-	drypassclause: {
-		effectType: 'ValidatorRule',
-		name: 'DryPass Clause',
-		desc: "Stops teams from bringing Pokemon with Baton Pass + any form of trapping, residual recovery, boosting, or Substitute",
-		ruleset: ['Baton Pass Stat Clause', 'Baton Pass Stat Trap Clause'],
-		banlist: [
-			'Baton Pass + Substitute', 'Baton Pass + Ingrain', 'Baton Pass + Aqua Ring', 'Baton Pass + Block', 'Baton Pass + Mean Look',
-			'Baton Pass + Spider Web', 'Baton Pass + Jaw Lock', 'Baton Pass + Anchor Shot', 'Baton Pass + Spirit Shackle',
-			'Baton Pass + Thousand Waves',
-		],
 	},
 	directsleepmovesclause: {
 		effectType: 'ValidatorRule',

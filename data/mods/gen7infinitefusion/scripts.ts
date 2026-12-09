@@ -1,5 +1,6 @@
-import { countedAs, countsAs } from '../../../sim/counts-as';
+import { countsAs } from '../../../sim/counts-as';
 import { toID } from '../../../sim/dex';
+import { copyEngine, EFFECT_TABLES } from '../../../sim/dex-custom';
 import { Field } from '../../../sim/field';
 import { Pokemon } from '../../../sim/pokemon';
 import { Scripts as Parent } from '../gen9infinitefusion/scripts';
@@ -58,16 +59,12 @@ const InnateAbilities: import('../../../sim/dex-abilities').ModdedAbilityDataTab
 		inherit: true,
 		onDamagingHit(damage, target, source, move) {
 			const sourceAbility = source.getAbility();
-			const shouldSkipAbility = sourceAbility.flags['cantsuppress'] || sourceAbility.id === 'mummy';
-			if (!shouldSkipAbility) {
-				if (this.checkMoveMakesContact(move, source, target, !source.isAlly(target))) {
-					const oldAbility = source.setAbility('mummy', target);
-					if (oldAbility) {
-						this.add('-activate', target, 'ability: Mummy', this.dex.abilities.get(oldAbility).name, `[of] ${source}`);
-					}
-				}
+			if (sourceAbility.flags['cantsuppress'] || sourceAbility.id === 'mummy') {
+				return;
 			}
-			if (this.format.ruleset?.includes('Double Ability Mod')) removeInnates(source, this);
+			if (this.checkMoveMakesContact(move, source, target, !source.isAlly(target))) {
+				if (source.setAbility('mummy', target) && this.ruleTable.has('doubleabilitymod')) removeInnates(source, this);
+			}
 		},
 	},
 	neutralizinggas: {
@@ -75,7 +72,15 @@ const InnateAbilities: import('../../../sim/dex-abilities').ModdedAbilityDataTab
 		onSwitchIn(pokemon) {
 			this.add('-ability', pokemon, 'Neutralizing Gas');
 			pokemon.abilityState.ending = false;
+			const strongWeathers = ['desolateland', 'primordialsea', 'deltastream'];
 			for (const target of this.getAllActive()) {
+				if (target.hasItem('Ability Shield')) {
+					this.add('-block', target, 'item: Ability Shield');
+					continue;
+				}
+				if (target.volatiles['commanding']) {
+					continue;
+				}
 				if (target.illusion) {
 					this.singleEvent('End', this.dex.abilities.get('Illusion'), target.abilityState, target, pokemon, 'neutralizinggas');
 				}
@@ -83,11 +88,19 @@ const InnateAbilities: import('../../../sim/dex-abilities').ModdedAbilityDataTab
 					delete target.volatiles['slowstart'];
 					this.add('-end', target, 'Slow Start', '[silent]');
 				}
-				if (this.format.ruleset?.includes('Double Ability Mod')) removeInnates(target, this);
+				if (strongWeathers.includes(target.getAbility().id)) {
+					this.singleEvent('End', this.dex.abilities.get(target.getAbility().id), target.abilityState, target, pokemon, 'neutralizinggas');
+				}
+				if (this.ruleTable.has('doubleabilitymod')) removeInnates(target, this);
 			}
-			if (this.format.ruleset?.includes('Double Ability Mod')) removeInnates(pokemon, this);
 		},
 		onEnd(source) {
+			if (source.transformed) return;
+			for (const pokemon of this.getAllActive()) {
+				if (pokemon !== source && pokemon.hasAbility('Neutralizing Gas')) {
+					return;
+				}
+			}
 			this.add('-end', source, 'ability: Neutralizing Gas');
 
 			if (source.abilityState.ending) return;
@@ -96,8 +109,14 @@ const InnateAbilities: import('../../../sim/dex-abilities').ModdedAbilityDataTab
 			this.speedSort(sortedActive);
 			for (const pokemon of sortedActive) {
 				if (pokemon !== source) {
+					if (pokemon.getAbility().flags['cantsuppress']) continue;
+					if (pokemon.hasItem('abilityshield')) continue;
+
 					this.singleEvent('Start', pokemon.getAbility(), pokemon.abilityState, pokemon);
-					if (this.format.ruleset?.includes('Double Ability Mod')) addActiveInnates(pokemon, pokemon.m.innates, this, 'silent');
+					if (pokemon.ability === "gluttony") {
+						pokemon.abilityState.gluttony = false;
+					}
+					if (this.ruleTable.has('doubleabilitymod')) addActiveInnates(pokemon, pokemon.m.innates, this, 'silent');
 				}
 			}
 		},
@@ -107,20 +126,16 @@ const InnateAbilities: import('../../../sim/dex-abilities').ModdedAbilityDataTab
 		onAllyFaint(ally) {
 			const pokemon = this.effectState.target;
 			if (!pokemon.hp) return;
-			const isAbility = pokemon.ability === 'powerofalchemy';
-			let possibleAbilities = [ally.ability];
-			if (ally.m.innates) possibleAbilities.push(...ally.m.innates);
-			const additionalBannedAbilities = [pokemon.ability, ...(pokemon.m.activeInnates || [])];
-			possibleAbilities = possibleAbilities
-				.filter(val => !this.dex.abilities.get(val).flags['noreceiver'] && !additionalBannedAbilities.includes(val));
+			const banned = [pokemon.ability, ...(pokemon.m.activeInnates || [])];
+			const possibleAbilities = [ally.ability, ...(ally.m.innates || [])]
+				.filter(val => !this.dex.abilities.get(val).flags['noreceiver'] && val !== 'noability' && !banned.includes(val));
 			if (!possibleAbilities.length) return;
 			const ability = this.dex.abilities.get(possibleAbilities[this.random(possibleAbilities.length)]);
-			this.add('-ability', pokemon, ability, '[from] ability: Power of Alchemy', `[of] ${ally}`);
-			if (isAbility) {
-				pokemon.setAbility(ability);
+			if (pokemon.ability === 'powerofalchemy') {
+				pokemon.setAbility(ability, ally);
 			} else {
 				removeInnate(pokemon, 'Power of Alchemy', this);
-				addActiveInnates(pokemon, [ability.name], this, 'ability: Power of Alchemy');
+				addActiveInnates(pokemon, [ability.name], this, 'ability: Power of Alchemy', ally.fullname);
 			}
 		},
 	},
@@ -129,20 +144,16 @@ const InnateAbilities: import('../../../sim/dex-abilities').ModdedAbilityDataTab
 		onAllyFaint(ally) {
 			const pokemon = this.effectState.target;
 			if (!pokemon.hp) return;
-			const isAbility = pokemon.ability === 'receiver';
-			let possibleAbilities = [ally.ability];
-			if (ally.m.innates) possibleAbilities.push(...ally.m.innates);
-			const additionalBannedAbilities = [pokemon.ability, ...(pokemon.m.activeInnates || [])];
-			possibleAbilities = possibleAbilities
-				.filter(val => !this.dex.abilities.get(val).flags['noreceiver'] && !additionalBannedAbilities.includes(val));
+			const banned = [pokemon.ability, ...(pokemon.m.activeInnates || [])];
+			const possibleAbilities = [ally.ability, ...(ally.m.innates || [])]
+				.filter(val => !this.dex.abilities.get(val).flags['noreceiver'] && val !== 'noability' && !banned.includes(val));
 			if (!possibleAbilities.length) return;
 			const ability = this.dex.abilities.get(possibleAbilities[this.random(possibleAbilities.length)]);
-			this.add('-ability', pokemon, ability, '[from] ability: Receiver', `[of] ${ally}`);
-			if (isAbility) {
-				pokemon.setAbility(ability);
+			if (pokemon.ability === 'receiver') {
+				pokemon.setAbility(ability, ally);
 			} else {
 				removeInnate(pokemon, 'Receiver', this);
-				addActiveInnates(pokemon, [ability.name], this, 'ability: Receiver');
+				addActiveInnates(pokemon, [ability.name], this, 'ability: Receiver', ally.fullname);
 			}
 		},
 	},
@@ -150,11 +161,10 @@ const InnateAbilities: import('../../../sim/dex-abilities').ModdedAbilityDataTab
 		inherit: true,
 		onUpdate(pokemon) {
 			if (!this.effectState.seek) return;
-			const isDoubleAbilBattle = this.format.ruleset?.includes('Double Ability Mod');
+			const doubleAbility = this.ruleTable.has('doubleabilitymod');
 			const possibleTargets = pokemon.adjacentFoes().filter(
-				target =>
-					(!target.getAbility().flags['notrace'] && target.ability !== 'noability') ||
-					(isDoubleAbilBattle && (target.m.activeInnates || []).some(
+				target => (!target.getAbility().flags['notrace'] && target.ability !== 'noability') ||
+					(doubleAbility && (target.m.activeInnates || []).some(
 						(innate: string) => !this.dex.abilities.get(innate).flags['notrace']
 					))
 			);
@@ -162,14 +172,14 @@ const InnateAbilities: import('../../../sim/dex-abilities').ModdedAbilityDataTab
 
 			const target = this.sample(possibleTargets);
 			if (!target.getAbility().flags['notrace'] && target.ability !== 'noability') {
-				const isMainAbility = pokemon.ability === 'trace';
-				if (isMainAbility) pokemon.setAbility(target.getAbility(), target);
-				else {
+				if (pokemon.ability === 'trace') {
+					pokemon.setAbility(target.getAbility(), target);
+				} else {
 					removeInnate(pokemon, 'Trace', this);
 					addActiveInnates(pokemon, [target.getAbility().name], this, 'ability: Trace', target.fullname);
 				}
 			}
-			if (isDoubleAbilBattle) {
+			if (doubleAbility) {
 				removeInnate(pokemon, 'Trace', this);
 				addActiveInnates(pokemon, target.m.activeInnates, this, 'ability: Trace', target.fullname);
 			}
@@ -178,21 +188,8 @@ const InnateAbilities: import('../../../sim/dex-abilities').ModdedAbilityDataTab
 	wanderingspirit: {
 		inherit: true,
 		onDamagingHit(damage, target, source, move) {
-			if (!this.checkMoveMakesContact(move, source, target) || target.volatiles['dynamax']) return;
-			const shouldSkipAbility = source.getAbility().flags['failskillswap'];
-			if (!shouldSkipAbility) {
-				const targetCanBeSet = this.runEvent('SetAbility', target, source, this.effect, source.ability);
-				if (!targetCanBeSet) return targetCanBeSet;
-				const sourceAbility = source.setAbility(target.getAbility(), target);
-				if (!sourceAbility) return;
-				if (target.isAlly(source)) {
-					this.add('-activate', target, 'Skill Swap', '', '', `[of] ${source}`);
-				} else {
-					this.add('-activate', target, 'ability: Wandering Spirit', this.dex.abilities.get(sourceAbility).name, 'Wandering Spirit', `[of] ${source}`);
-				}
-				target.setAbility(sourceAbility);
-			};
-			if (this.format.ruleset?.includes('Double Ability Mod')) swapInnates(source, target, this, 'ability: Wandering Spirit');
+			if (!this.checkMoveMakesContact(move, source, target) || this.skillSwap(source, target) !== undefined) return;
+			if (this.ruleTable.has('doubleabilitymod')) swapInnates(source, target, this, 'ability: Wandering Spirit');
 		},
 	},
 };
@@ -201,10 +198,12 @@ const InnateMoves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 	gastroacid: {
 		inherit: true,
 		condition: {
+			inherit: true,
 			onStart(pokemon) {
+				if (pokemon.hasItem('Ability Shield')) return false;
 				this.add('-endability', pokemon);
 				this.singleEvent('End', pokemon.getAbility(), pokemon.abilityState, pokemon, pokemon, 'gastroacid');
-				if (this.format.ruleset?.includes('Double Ability Mod')) removeInnates(pokemon, this);
+				if (this.ruleTable.has('doubleabilitymod')) removeInnates(pokemon, this);
 			},
 		},
 	},
@@ -214,7 +213,7 @@ const InnateMoves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 			const oldAbility = target.setAbility('insomnia');
 			if (!oldAbility) return oldAbility as false | null;
 			if (target.status === 'slp') target.cureStatus();
-			if (this.format.ruleset?.includes('Double Ability Mod')) removeInnates(target, this);
+			if (this.ruleTable.has('doubleabilitymod')) removeInnates(target, this);
 		},
 	},
 	simplebeam: {
@@ -222,7 +221,7 @@ const InnateMoves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		onHit(target, source) {
 			const oldAbility = target.setAbility('simple');
 			if (!oldAbility) return oldAbility as false | null;
-			if (this.format.ruleset?.includes('Double Ability Mod')) removeInnates(target, this);
+			if (this.ruleTable.has('doubleabilitymod')) removeInnates(target, this);
 		},
 	},
 	entrainment: {
@@ -231,7 +230,7 @@ const InnateMoves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 			const oldAbility = target.setAbility(source.ability, source);
 			if (!oldAbility) return oldAbility as false | null;
 			if (!target.isAlly(source)) target.volatileStaleness = 'external';
-			if (this.format.ruleset?.includes('Double Ability Mod')) {
+			if (this.ruleTable.has('doubleabilitymod')) {
 				removeInnates(target, this);
 				addActiveInnates(target, source.m.activeInnates, this, 'move: Entrainment');
 			}
@@ -242,7 +241,7 @@ const InnateMoves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		onHit(target, source) {
 			const oldAbility = source.setAbility(target.ability, target);
 			if (!oldAbility) return oldAbility as false | null;
-			if (this.format.ruleset?.includes('Double Ability Mod')) {
+			if (this.ruleTable.has('doubleabilitymod')) {
 				removeInnates(source, this);
 				addActiveInnates(source, target.m.activeInnates, this, 'move: Role Play');
 			}
@@ -251,24 +250,9 @@ const InnateMoves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 	skillswap: {
 		inherit: true,
 		onHit(target, source, move) {
-			const targetAbility = target.getAbility();
-			const sourceAbility = source.getAbility();
-			if (target.isAlly(source)) {
-				this.add('-activate', source, 'move: Skill Swap', '', '', `[of] ${target}`);
-			} else {
-				this.add('-activate', source, 'move: Skill Swap', targetAbility, sourceAbility, `[of] ${target}`);
-			}
-			this.singleEvent('End', sourceAbility, source.abilityState, source);
-			this.singleEvent('End', targetAbility, target.abilityState, target);
-			source.ability = targetAbility.id;
-			target.ability = sourceAbility.id;
-			source.abilityState = this.initEffectState({ id: this.toID(source.ability), target: source });
-			target.abilityState = this.initEffectState({ id: this.toID(target.ability), target });
-			source.volatileStaleness = undefined;
-			if (!target.isAlly(source)) target.volatileStaleness = 'external';
-			this.singleEvent('Start', targetAbility, source.abilityState, source);
-			this.singleEvent('Start', sourceAbility, target.abilityState, target);
-			if (this.format.ruleset?.includes('Double Ability Mod')) swapInnates(source, target, this, 'move: Skill Swap');
+			const result = this.skillSwap(source, target);
+			if (result !== undefined || !this.ruleTable.has('doubleabilitymod')) return result;
+			swapInnates(source, target, this, 'move: Skill Swap');
 		},
 	},
 };
@@ -280,25 +264,7 @@ export const Scripts: ModdedBattleScriptsData = {
 	mysteryGiftMoves: Parent.mysteryGiftMoves,
 	init() {
 		Parent.init!.call(this);
-		const own: AnyObject = this.mod('gen9infinitefusion').data;
-		const base: AnyObject = this.mod('gen9').data;
-		for (const table of ['Moves', 'Abilities', 'Items', 'Conditions'] as const) {
-			const data: AnyObject = this.data[table];
-			const parent: AnyObject = this.mod(this.parentMod).data[table];
-			for (const id in own[table]) {
-				const entry = own[table][id];
-				const original = base[table][id];
-				if (entry === original || data[id] !== parent[id]) continue;
-				if (!original || Object.keys(original).some(key => !(key in entry))) {
-					data[id] = entry;
-					continue;
-				}
-				data[id] = { ...data[id] };
-				for (const key in entry) {
-					if (entry[key] !== original[key]) data[id][key] = entry[key];
-				}
-			}
-		}
+		copyEngine(this, 'gen9infinitefusion', EFFECT_TABLES);
 		const innates: { [table: string]: AnyObject } = { Abilities: InnateAbilities, Moves: InnateMoves };
 		for (const table in innates) {
 			const data: AnyObject = this.data[table as 'Moves'];
@@ -320,8 +286,7 @@ export const Scripts: ModdedBattleScriptsData = {
 			if (this.ignoringAbility()) return false;
 			if (Array.isArray(ability)) return ability.some(abil => this.hasAbility(abil));
 			ability = this.battle.toID(ability);
-			return countsAs(this.battle.dex, 'Abilities', this.ability, ability) ||
-				[ability, ...countedAs(this.battle.dex, 'Abilities', ability)].some(id => !!this.volatiles['ability:' + id]);
+			return countsAs(this.battle.dex, 'Abilities', this.ability, ability) || !!this.volatiles['ability:' + ability];
 		},
 		transformInto(pokemon, effect) {
 			if (!Pokemon.prototype.transformInto.call(this, pokemon, effect || undefined)) return false;
@@ -334,12 +299,6 @@ export const Scripts: ModdedBattleScriptsData = {
 				}
 			}
 			return true;
-		},
-		formeChange(
-			speciesId: string | Species, source: Effect | null = null,
-			isPermanent?: boolean, abilitySlot?: string, message?: string
-		) {
-			return Pokemon.prototype.formeChange.call(this, speciesId, source, isPermanent, abilitySlot, message);
 		},
 	},
 };

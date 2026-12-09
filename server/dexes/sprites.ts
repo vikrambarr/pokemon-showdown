@@ -1,11 +1,12 @@
 import * as crypto from 'crypto';
 import { FS } from '../../lib';
-import { SQL, type PGDatabase } from '../../lib/database';
+import { SQL } from '../../lib/database';
+import { database } from './index';
 
 const BATTLE_SPRITE = { width: 96, height: 96, max: 192 };
 const ICON_SPRITE = { width: 40, height: 30, max: 40 };
 
-export const SPRITE_KINDS: { [kind: string]: { width: number, height: number, max: number, exact?: boolean } } = {
+const SPRITE_KINDS: { [kind: string]: { width: number, height: number, max: number, exact?: boolean } } = {
 	'front': BATTLE_SPRITE,
 	'back': BATTLE_SPRITE,
 	'front-shiny': BATTLE_SPRITE,
@@ -24,10 +25,10 @@ export const SPRITE_KINDS: { [kind: string]: { width: number, height: number, ma
 	'type': { width: 32, height: 14, max: 64, exact: true },
 };
 
-export const USER_KINDS = ['front', 'back', 'front-shiny', 'back-shiny', 'icon', 'item', 'type'];
+const USER_KINDS = ['front', 'back', 'front-shiny', 'back-shiny', 'icon', 'item', 'type'];
 const USER_SETTINGS = ['artist'];
 
-export const SPRITE_SETTINGS: { [key: string]: [(value: any) => boolean, string] } = {
+const SPRITE_SETTINGS: { [key: string]: [(value: any) => boolean, string] } = {
 	artist: [
 		value => typeof value === 'string' && !!value.trim() && value.trim().length <= 100, 'text up to 100 characters',
 	],
@@ -52,14 +53,9 @@ export interface Upload {
 	bytes: number;
 }
 
-export const MAX_SPRITE_BYTES = 512 * 1024;
-const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+const MAX_SPRITE_BYTES = 512 * 1024;
 
 const spritePath = (sha: string, format: string) => `${Config.dexspritepath || 'dex-sprites'}/${sha}.${format}`;
-
-export function spriteURL(image: { sha: string, format: string }) {
-	return `https://${Config.routes?.client || 'play.pokemonshowdown.com'}/sprites/custom/${image.sha}.${image.format}`;
-}
 
 export function toKind(input: string) {
 	const kind = input.trim().toLowerCase().replace(/[\s_]+/g, '-');
@@ -95,28 +91,13 @@ export function toSettings(input: AnyObject, official = false) {
 }
 
 export function decode(kind: string, input: string, official = false) {
-	const base64 = input.trim().replace(/^data:image\/(png|gif);base64,/, '').replace(/\s+/g, '');
-	if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
-		throw new Chat.ErrorMessage(`Sprites must be base64-encoded PNG or GIF files.`);
-	}
-	const data = Buffer.from(base64, 'base64');
+	const data = Buffer.from(input.replace(/^data:image\/(png|gif);base64,/, ''), 'base64');
 	if (!official && data.length > MAX_SPRITE_BYTES) {
 		throw new Chat.ErrorMessage(`That image is ${Math.ceil(data.length / 1024)}KB; the limit is ${MAX_SPRITE_BYTES / 1024}KB.`);
 	}
-	let format;
-	let width;
-	let height;
-	if (data.length >= 24 && data.subarray(0, 8).equals(PNG_MAGIC) && data.toString('latin1', 12, 16) === 'IHDR') {
-		format = 'png';
-		width = data.readUInt32BE(16);
-		height = data.readUInt32BE(20);
-	} else if (data.length >= 10 && /^GIF8[79]a$/.test(data.toString('latin1', 0, 6))) {
-		format = 'gif';
-		width = data.readUInt16LE(6);
-		height = data.readUInt16LE(8);
-	} else {
-		throw new Chat.ErrorMessage(`Sprites must be PNG or GIF files.`);
-	}
+	const image: { width: number, height: number, type: string } | null = require('probe-image-size').sync(data);
+	if (!image || !['png', 'gif'].includes(image.type)) throw new Chat.ErrorMessage(`Sprites must be PNG or GIF files.`);
+	const { width, height, type: format } = image;
 	const size = SPRITE_KINDS[kind];
 	if (size.exact && (width !== size.width || height !== size.height)) {
 		throw new Chat.ErrorMessage(`A ${kind} sprite must be ${size.width}x${size.height}; that image is ${width}x${height}.`);
@@ -136,58 +117,59 @@ async function writeFile(sha: string, format: string, data: Buffer) {
 	return true;
 }
 
-export async function save(db: PGDatabase, image: ReturnType<typeof decode>) {
-	await db.query(SQL`INSERT INTO dex_sprites (sha, width, height, format, bytes, created) VALUES (
-		${image.sha}, ${image.width}, ${image.height}, ${image.format}, ${image.data.length}, ${Date.now()}
-	) ON CONFLICT (sha) DO NOTHING`);
+export async function save(image: ReturnType<typeof decode>) {
+	await database().query(SQL`INSERT INTO dex_sprites (${{
+		sha: image.sha, width: image.width, height: image.height, format: image.format,
+		bytes: image.data.length, created: Date.now(),
+	}}) ON CONFLICT (sha) DO NOTHING`);
 	await writeFile(image.sha, image.format, image.data);
 }
 
 export async function upload(
-	db: PGDatabase, image: ReturnType<typeof decode>, kind: string, accountid: string, name: string,
+	image: ReturnType<typeof decode>, kind: string, accountid: string, name: string,
 	dex: { dexid: ID, name: string }, settings: ReturnType<typeof toSettings>
 ) {
-	await save(db, image);
+	await save(image);
 	const uploadid = crypto.randomBytes(12).toString('hex');
-	await db.query(SQL`INSERT INTO dex_sprite_uploads
-		(uploadid, sha, kind, accountid, uploadername, dexid, dexname, artist, display, created) VALUES (
-		${uploadid}, ${image.sha}, ${kind}, ${accountid}, ${name}, ${dex.dexid}, ${dex.name},
-		${kind === 'type' ? null : settings.artist}, ${JSON.stringify(settings.display)}, ${Date.now()}
-	)`);
+	await database().query(SQL`INSERT INTO dex_sprite_uploads (${{
+		uploadid, sha: image.sha, kind, accountid, uploadername: name, dexid: dex.dexid, dexname: dex.name,
+		artist: kind === 'type' ? null : settings.artist, display: JSON.stringify(settings.display), created: Date.now(),
+	}})`);
 	if (!settings.artist && kind !== 'type') {
-		await db.query(SQL`INSERT INTO dex_credits (uploadid, position, accountid, name, addedby, added) VALUES (
-			${uploadid}, 0, ${accountid}, ${name}, ${accountid}, ${Date.now()}
-		)`);
-		await db.query(SQL`UPDATE dex_sprite_uploads SET credited = true WHERE uploadid = ${uploadid}`);
+		await database().query(SQL`INSERT INTO dex_credits (${{
+			uploadid, position: 0, accountid, name, addedby: accountid, added: Date.now(),
+		}})`);
+		await database().query(SQL`UPDATE dex_sprite_uploads SET credited = true WHERE uploadid = ${uploadid}`);
 	}
 	return uploadid;
 }
 
-export async function getUploads(db: PGDatabase, ids: string[]) {
+export async function getUploads(ids: string[]) {
 	if (!ids.length) return new Map<string, Upload>();
-	const rows = await db.query<Upload>(SQL`SELECT uploads.*, images.format, images.width, images.height, images.bytes
+	const rows = await database().query<Upload>(SQL`
+		SELECT uploads.*, images.format, images.width, images.height, images.bytes
 		FROM dex_sprite_uploads AS uploads JOIN dex_sprites AS images ON images.sha = uploads.sha
 		WHERE uploads.uploadid IN (${ids})`);
 	return new Map(rows.map(row => [row.uploadid, { ...row, created: Number(row.created) }]));
 }
 
-export async function remove(db: PGDatabase, image: Upload, afterCommit?: (remove: () => Promise<void>) => void) {
-	await db.query(SQL`DELETE FROM dex_sprite_uploads WHERE uploadid = ${image.uploadid}`);
-	const others = await db.queryOne<{ count: string }>(SQL`SELECT (
+export async function remove(image: Upload, afterCommit?: (remove: () => Promise<void>) => void) {
+	await database().query(SQL`DELETE FROM dex_sprite_uploads WHERE uploadid = ${image.uploadid}`);
+	const others = await database().queryOne<{ count: string }>(SQL`SELECT (
 		SELECT count(*) FROM dex_sprite_uploads WHERE sha = ${image.sha}
 	) + (
 		SELECT count(*) FROM dex_snapshot_sprites WHERE sha = ${image.sha}
 	) AS count`);
 	if (Number(others?.count)) return;
-	await db.query(SQL`DELETE FROM dex_sprites WHERE sha = ${image.sha}`);
+	await database().query(SQL`DELETE FROM dex_sprites WHERE sha = ${image.sha}`);
 	const unlink = () => FS(spritePath(image.sha, image.format)).unlinkIfExists();
 	if (afterCommit) afterCommit(unlink);
 	else await unlink();
 }
 
-export async function sweep(db: PGDatabase, ids: string[], afterCommit?: (remove: () => Promise<void>) => void) {
+export async function sweep(ids: string[], afterCommit?: (remove: () => Promise<void>) => void) {
 	if (!ids.length) return;
-	const unused = await db.query<Upload>(SQL`WITH used AS (
+	const unused = await database().query<Upload>(SQL`WITH used AS (
 		SELECT sprite.value FROM dex_species, jsonb_each_text(
 			sprites || CASE WHEN jsonb_typeof(pinned->'sprites') = 'object' THEN pinned->'sprites' ELSE '{}' END
 		) AS sprite UNION SELECT sprite.value FROM dex_effects, jsonb_each_text(
@@ -195,11 +177,11 @@ export async function sweep(db: PGDatabase, ids: string[], afterCommit?: (remove
 		) AS sprite
 	) SELECT uploads.*, images.format FROM dex_sprite_uploads AS uploads JOIN dex_sprites AS images ON images.sha = uploads.sha
 		WHERE uploads.uploadid IN (${ids}) AND uploads.uploadid NOT IN (SELECT value FROM used)`);
-	for (const image of unused) await remove(db, image, afterCommit);
+	for (const image of unused) await remove(image, afterCommit);
 }
 
-export async function prune(db: PGDatabase, before: number) {
-	const unused = await db.query<{ sha: string, format: string }>(SQL`DELETE FROM dex_sprites AS images
+export async function prune(before: number) {
+	const unused = await database().query<{ sha: string, format: string }>(SQL`DELETE FROM dex_sprites AS images
 		WHERE created <= ${before} AND NOT EXISTS (SELECT 1 FROM dex_sprite_uploads WHERE sha = images.sha)
 		AND NOT EXISTS (SELECT 1 FROM dex_snapshot_sprites WHERE sha = images.sha) RETURNING sha, format`);
 	for (const image of unused) await FS(spritePath(image.sha, image.format)).unlinkIfExists();

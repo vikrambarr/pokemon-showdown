@@ -23,19 +23,5 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		onTryHit(pokemon) {
 			return !pokemon.volatiles['choicelock'] && !pokemon.volatiles['encore'];
 		},
-		onHit(pokemon) {
-			const moves = [];
-			for (const moveSlot of pokemon.moveSlots) {
-				const moveid = moveSlot.id;
-				const move = this.dex.moves.get(moveid);
-				if (moveid && !move.flags['nosleeptalk'] && !move.flags['charge']) {
-					moves.push(moveid);
-				}
-			}
-			let randomMove = '';
-			if (moves.length) randomMove = this.sample(moves);
-			if (!randomMove) return false;
-			this.actions.useMove(randomMove, pokemon);
-		},
 	},
 };

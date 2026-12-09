@@ -1,5 +1,6 @@
 export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTable = {
 	disguise: {
+		inherit: true,
 		onFormeChangeAbility(relayVar, pokemon, source, effect) {
 			if (effect?.id === this.effect.id) return false;
 		},
@@ -15,12 +16,15 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 				this.effectState.fusionBusted = undefined;
 			}
 		},
-		onDamagePriority: 1,
 		onDamage(damage, target, source, effect) {
 			if (effect?.effectType === 'Move') {
 				if (
 					['mimikyu', 'mimikyutotem'].includes(target.species.id) && !target.transformed
 				) {
+					if (["rollout", "iceball"].includes(effect.id)) {
+						source.volatiles[effect.id].contactHitCount--;
+					}
+
 					this.add('-activate', target, 'ability: Disguise');
 					this.effectState.busted = true;
 					return 0;
@@ -41,7 +45,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 			const hitSub = target.volatiles['substitute'] && !move.flags['bypasssub'] && !(move.infiltrates && this.gen >= 6);
 			if (hitSub) return;
 
-			if (!target.runImmunity(move.type)) return;
+			if (!target.runImmunity(move)) return;
 			return false;
 		},
 		onEffectiveness(typeMod, target, type, move) {
@@ -53,30 +57,9 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 			const hitSub = target.volatiles['substitute'] && !move.flags['bypasssub'] && !(move.infiltrates && this.gen >= 6);
 			if (hitSub) return;
 
-			if (!target.runImmunity(move.type)) return;
+			if (!target.runImmunity(move)) return;
 			return 0;
 		},
-		onUpdate(pokemon) {
-			if (['mimikyu', 'mimikyutotem'].includes(pokemon.species.id) && this.effectState.busted) {
-				const speciesid = pokemon.species.id === 'mimikyutotem' ? 'Mimikyu-Busted-Totem' : 'Mimikyu-Busted';
-				pokemon.formeChange(speciesid, this.effect, true);
-				if (this.dex.gen > 7) {
-					this.damage(pokemon.baseMaxhp / 8, pokemon, pokemon, this.dex.species.get(speciesid));
-				}
-			}
-			if (this.effectState.fusionBusted !== undefined && this.effectState.fusionBusted) {
-				if (this.dex.gen > 7) {
-					this.damage(pokemon.baseMaxhp / 8, pokemon, pokemon, pokemon.species);
-				}
-			}
-		},
-		flags: {
-			failroleplay: 1, noreceiver: 1, noentrain: 1, notrace: 1, failskillswap: 1, cantsuppress: 1,
-			breakable: 1, notransform: 1,
-		},
-		name: "Disguise",
-		rating: 3.5,
-		num: 209,
 	},
 	iceface: {
 		inherit: true,

@@ -67,11 +67,6 @@ export function countedAs(dex: ModdedDex, table: CountsTable, wanted: string) {
 	return countsIndex(dex, table)?.down.get(wanted) || [];
 }
 
-export function countedKey(dex: ModdedDex, holder: AnyObject, wanted: string) {
-	if (Object.hasOwn(holder, wanted)) return wanted;
-	return countedAs(dex, 'Conditions', wanted).find(id => Object.hasOwn(holder, id));
-}
-
 export function countingHolder<T extends AnyObject>(dex: ModdedDex, holder: T): T {
 	if (!countsIndex(dex, 'Conditions')) return holder;
 	return new Proxy(holder, {
@@ -87,10 +82,4 @@ export function countingHolder<T extends AnyObject>(dex: ModdedDex, holder: T): 
 			return typeof key === 'string' && countedAs(dex, 'Conditions', key).some(id => Object.hasOwn(target, id));
 		},
 	});
-}
-
-export function countedCondition(dex: ModdedDex, holder: AnyObject, status: string | Effect) {
-	const found = dex.conditions.get(status);
-	const key = countedKey(dex, holder, found.id);
-	return key && key !== found.id ? dex.conditions.getByID(key as ID) : found;
 }

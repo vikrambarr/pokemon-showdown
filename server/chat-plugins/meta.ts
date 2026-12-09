@@ -1,5 +1,6 @@
 import * as crypto from 'crypto';
 import { Utils } from '../../lib';
+import { commands as infoCommands } from '../chat-commands/info';
 
 let challengeOnlyWords: string[] | null = null;
 
@@ -53,6 +54,21 @@ export const commands: Chat.ChatCommands = {
 	challengeonlyhelp: [
 		`/challengeonly [seed] - Gives you a challenge-only name generated from [seed].`,
 	],
+
+	whois(target, room, user, connection, cmd, message) {
+		const result = (infoCommands.whois as Chat.ChatHandler).call(this, target, room, user, connection, cmd, message);
+		const targetUser = this.getUserOrSelf(target, { exactName: user.tempGroup === ' ' });
+		if (targetUser && ['ip', 'whoare', 'alt', 'alts', 'altsnorecurse', 'battles'].includes(cmd) &&
+			(user === targetUser ? user.can('altsself') : user.can('alts', targetUser))) {
+			void discordWhois(this, targetUser.s1 || targetUser.id);
+		}
+		return result;
+	},
+	offlinewhois(target, room, user, connection, cmd, message) {
+		const result = (infoCommands.offlinewhois as Chat.ChatHandler).call(this, target, room, user, connection, cmd, message);
+		if (user.can('alts')) void discordWhois(this, Users.get(target)?.s1 || toID(target));
+		return result;
+	},
 };
 
 export const chatfilter: Chat.ChatFilter = (message, user, room) => {
@@ -65,6 +81,13 @@ export const loginfilter: Chat.LoginFilter = user => {
 	user.challengeOnly = false;
 };
 
+export function hostfilter(host: string, user: User, connection: Connection, hostType: string) {
+	if (hostType === 'proxy' && Config.discordonly && (user.registered || user.s1) && user.locked === '#hostfilter') {
+		user.locked = null;
+		user.updateIdentity();
+	}
+}
+
 export const handlers: Chat.Handlers = {
 	onBattleRanked(battle, winnerid) {
 		const winner = Users.get(winnerid);
@@ -76,6 +99,12 @@ export const handlers: Chat.Handlers = {
 		}).then(([res]) => {
 			if (res?.actionsuccess) winner.popup(`The name "${winner.name}" is now linked to your Discord account.`);
 		});
+	},
+	onLadderSearch(user, connection) {
+		if (user.challengeOnly) {
+			connection.popup(`Challenge-only accounts can't search for ladder battles.`);
+			throw new Chat.Interruption();
+		}
 	},
 	onRename(user, oldID, newID) {
 		if (!user.s1 || newID.startsWith('guest')) return;
@@ -101,3 +130,9 @@ export const punishmentfilter: Chat.PunishmentFilter = (user, punishment) => {
 		}
 	});
 };
+
+declare module '../users' {
+	interface User {
+		challengeOnly?: boolean;
+	}
+}
