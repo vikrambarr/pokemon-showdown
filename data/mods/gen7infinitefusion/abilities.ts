@@ -1,4 +1,21 @@
 export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTable = {
+	anticipation: {
+		inherit: true,
+		onStart(pokemon) {
+			for (const target of pokemon.foes()) {
+				for (const moveSlot of target.moveSlots) {
+					const move = this.dex.moves.get(moveSlot.move);
+					if (move.category !== 'Status' && (
+						this.dex.getImmunity(move.type, pokemon) && this.dex.getEffectiveness(move.type, pokemon) > 0 ||
+						move.ohko
+					)) {
+						this.add('-ability', pokemon, 'Anticipation');
+						return;
+					}
+				}
+			}
+		},
+	},
 	disguise: {
 		inherit: true,
 		onFormeChangeAbility(relayVar, pokemon, source, effect) {
@@ -65,6 +82,59 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		inherit: true,
 		onFormeChangeAbility(relayVar, pokemon, source, effect) {
 			if (effect?.id === this.effect.id) return false;
+		},
+	},
+	frisk: {
+		inherit: true,
+		onStart(pokemon) {
+			const target = pokemon.side.randomFoe();
+			if (target?.item) {
+				this.add('-item', '', target.getItem().name, '[from] ability: Frisk', `[of] ${pokemon}`);
+			}
+		},
+	},
+	keeneye: {
+		inherit: true,
+		onModifyMove: undefined,
+	},
+	normalize: {
+		inherit: true,
+		onModifyMovePriority: 1,
+		onModifyMove(move) {
+			if (move.id !== 'struggle' && this.dex.moves.get(move.id).type !== 'Normal') {
+				move.type = 'Normal';
+			}
+		},
+		onBasePower: undefined,
+	},
+	oblivious: {
+		inherit: true,
+		onUpdate(pokemon) {
+			if (pokemon.volatiles['attract']) {
+				pokemon.removeVolatile('attract');
+				this.add('-end', pokemon, 'move: Attract', '[from] ability: Oblivious');
+			}
+		},
+		onTryHit(pokemon, target, move) {
+			if (move.id === 'captivate') {
+				this.add('-immune', pokemon, '[from] Oblivious');
+				return null;
+			}
+		},
+	},
+	overcoat: {
+		inherit: true,
+		onImmunity(type, pokemon) {
+			if (type === 'sandstorm' || type === 'hail') return false;
+		},
+		onTryHit: undefined,
+	},
+	weakarmor: {
+		inherit: true,
+		onDamagingHit(damage, target, source, move) {
+			if (move.category === 'Physical') {
+				this.boost({ def: -1, spe: 1 }, target, target);
+			}
 		},
 	},
 };

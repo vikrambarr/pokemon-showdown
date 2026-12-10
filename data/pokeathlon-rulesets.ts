@@ -175,10 +175,10 @@ export const Rulesets: import('../sim/dex-formats').ModdedFormatDataTable = {
 			newSpecies.bst = 0;
 			for (const stat in newSpecies.baseStats) {
 				if (stat === 'hp' || stat === 'spa' || stat === 'spd') {
-					newSpecies.baseStats[stat] = Math.floor((species.baseStats[stat] * 2 / 3) + (fusionSpecies.baseStats[stat] * 1 / 3));
+					newSpecies.baseStats[stat] = Math.floor(species.baseStats[stat] * 2 / 3) + Math.floor(fusionSpecies.baseStats[stat] / 3);
 				}
 				if (stat === 'atk' || stat === 'def' || stat === 'spe') {
-					newSpecies.baseStats[stat] = Math.floor((species.baseStats[stat] * 1 / 3) + (fusionSpecies.baseStats[stat] * 2 / 3));
+					newSpecies.baseStats[stat] = Math.floor(species.baseStats[stat] / 3) + Math.floor(fusionSpecies.baseStats[stat] * 2 / 3);
 				}
 				newSpecies.bst += newSpecies.baseStats[stat];
 			}
@@ -190,18 +190,18 @@ export const Rulesets: import('../sim/dex-formats').ModdedFormatDataTable = {
 			newSpecies.weighthg = newSpecies.weightkg * 10;
 
 			let speciesTypes = newSpecies.types;
-			let fusionTypes = fusionSpecies.types;
+			const fusionTypes = fusionSpecies.types;
 
 			if (speciesTypes.length === 2 && speciesTypes.includes('Flying') && speciesTypes.includes('Normal'))
 				speciesTypes = ['Flying'];
-			if (fusionTypes.length === 2 && fusionTypes.includes('Flying') && fusionTypes.includes('Normal'))
-				fusionTypes = ['Flying'];
 
 			const typesSet = new Set([speciesTypes[0]]);
 			const bonusType = this.dex.types.get(fusionTypes[fusionTypes.length - 1]);
 			if (bonusType.exists) typesSet.add(bonusType.name);
 			if (fusionTypes.length === 2 && typesSet.size === 1) typesSet.add(fusionTypes[0]);
 
+			const plate = target.ability === 'multitype' && target.getItem().onPlate;
+			if (plate) return { ...newSpecies, types: [...new Set([...typesSet].map(type => (type === 'Normal' ? plate : type)))] };
 			return { ...newSpecies, types: [...typesSet] };
 		},
 	},
