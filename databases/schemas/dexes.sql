@@ -3,7 +3,7 @@ CREATE TABLE dex_info (
 	value TEXT NOT NULL
 );
 
-INSERT INTO dex_info VALUES ('version', '4');
+INSERT INTO dex_info VALUES ('version', '6');
 
 CREATE SEQUENCE dex_ids;
 
@@ -152,4 +152,11 @@ CREATE TABLE dex_layers (
 	dexid TEXT NOT NULL,
 	data JSONB NOT NULL,
 	created BIGINT NOT NULL
+);
+
+CREATE TABLE dex_battles (
+	formatid TEXT NOT NULL,
+	day INTEGER NOT NULL,
+	battles INTEGER NOT NULL,
+	PRIMARY KEY (formatid, day)
 );

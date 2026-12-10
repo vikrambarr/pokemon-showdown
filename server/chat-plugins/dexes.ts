@@ -211,6 +211,10 @@ function conditionEditor(loaded: Dexes.LoadedDex, id: ID) {
 }
 
 const countsCache = new WeakMap<Dexes.LoadedDex, AnyObject[]>();
+const iconsCache = new WeakMap<Dexes.LoadedDex, string[][]>();
+const gameIdsCache = new Map<string, string[]>();
+const MAX_ICONS = 60;
+const MAX_POPULAR_DEXES = 12;
 const entriesCache = new WeakMap<Dexes.LoadedDex, AnyObject>();
 
 const UNCOMPARED = new Set([
@@ -233,16 +237,57 @@ function sortedIds(loaded: Dexes.LoadedDex, table: Dexes.Table, layers: Dexes.Lo
 	return { ids, custom, modified };
 }
 
+function gameIds(game: ModdedDex, table: Dexes.Table) {
+	const key = `${game.currentMod}:${table}`;
+	let ids = gameIdsCache.get(key);
+	if (ids) return ids;
+	ids = Object.keys(game.data[table]).filter(id => {
+		const entry = (table === 'Pokedex' ? game.species.get(id) : game[GETTERS[table]].get(id)) as AnyObject;
+		if (table === 'Pokedex') return entry.exists && entry.gen <= game.gen;
+		return Dexes.LIST_TABLES.includes(table as Dexes.ListTable) ? entry.gen <= game.gen : !entry.isNonstandard;
+	});
+	gameIdsCache.set(key, ids);
+	return ids;
+}
+
 function countsOf(loaded: Dexes.LoadedDex) {
 	let counts = countsCache.get(loaded);
 	if (counts) return counts;
 	const layers = Dexes.ancestorsOf(loaded);
+	const game = fusedEngine(Dex, Dexes.gameOf(loaded.row.mod).currentMod);
 	counts = COUNTED.map(([table, name]) => {
 		const { ids, custom, modified } = sortedIds(loaded, table, layers);
-		return { name, table, total: ids.length, custom: custom.length, modified: modified.length };
+		const kept = new Set<string>(ids);
+		const removed = gameIds(game, table).filter(id => !kept.has(id));
+		return { name, table, total: ids.length, custom: custom.length, modified: modified.length, removed: removed.length };
 	});
 	countsCache.set(loaded, counts);
 	return counts;
+}
+
+function iconsOf(loaded: Dexes.LoadedDex) {
+	let icons = iconsCache.get(loaded);
+	if (icons) return icons;
+	const layers = Dexes.ancestorsOf(loaded);
+	const game = fusedEngine(Dex, Dexes.gameOf(loaded.row.mod).currentMod).data;
+	const ids = loaded.data.species as ID[];
+	let left = MAX_ICONS;
+	icons = [
+		(id: ID) => !game.Pokedex[id], (id: ID) => !!game.Pokedex[id] && loaded.entries.has(id), (id: ID) => !!game.Pokedex[id] && !loaded.entries.has(id),
+	].map(group => {
+		const found = [];
+		for (const id of ids) {
+			if (!left) break;
+			if (!group(id)) continue;
+			const file = Dexes.iconOf(layers, id);
+			if (!file && !Dex.species.get(id).exists) continue;
+			found.push(file || id);
+			left--;
+		}
+		return found;
+	});
+	iconsCache.set(loaded, icons);
+	return icons;
 }
 
 function dexEntries(loaded: Dexes.LoadedDex) {
@@ -356,6 +401,7 @@ function summary(loaded: Dexes.LoadedDex) {
 		species: loaded.data.species.length,
 		entries: loaded.entries.size,
 		counts: countsOf(loaded),
+		icons: iconsOf(loaded),
 		formats: [...loaded.formats].map(([formatid, data]) => ({
 			id: formatid, name: Dex.formats.get(formatid).name, ...(data.mod ? { mod: data.mod } : {}),
 			...(Dexes.laddered(loaded, data) ? { ladder: true } : {}),
@@ -484,6 +530,20 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 	},
 	async dexsearch(target, user) {
 		return { dexes: Dexes.search(target, await Dexes.accountOf(user).catch(() => null)).map(summary) };
+	},
+	async dexhome(target, user) {
+		const account = await Dexes.accountOf(user).catch(() => null);
+		const formats = await Dexes.popularFormats(account);
+		const battles = new Map<ID, number>();
+		for (const format of formats) {
+			if (format.dexid) battles.set(format.dexid, (battles.get(format.dexid) || 0) + format.battles);
+		}
+		const popular = [...battles.keys()].map(dexid => Dexes.dexes.get(dexid)!).filter(loaded => !loaded.row.official);
+		return {
+			formats,
+			gens: [9, 8, 7, 6, 5, 4, 3, 2, 1].map(gen => summary(Dexes.viewDex(`gen${gen}`)!)),
+			dexes: Utils.sortBy(popular, loaded => -battles.get(loaded.row.dexid)!).slice(0, MAX_POPULAR_DEXES).map(summary),
+		};
 	},
 	async dexformatsearch(target, user) {
 		return { formats: Dexes.searchFormats(target, await Dexes.accountOf(user).catch(() => null)) };
@@ -618,5 +678,6 @@ for (const [name, handler] of Object.entries(crqHandlers)) {
 export const handlers: Chat.Handlers = {
 	onBattleCreate(battle) {
 		void Dexes.saveSnapshot(battle.format).catch(err => Monitor.crashlog(err, 'A dex snapshot'));
+		void Dexes.countBattle(battle.format).catch(err => Monitor.crashlog(err, 'A battle count'));
 	},
 };

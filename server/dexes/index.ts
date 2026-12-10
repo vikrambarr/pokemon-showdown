@@ -72,6 +72,9 @@ export const MAX_EDITORS = 8;
 export const MAX_DESCRIPTION = 512;
 export const VISIBILITIES = ['public', 'private'];
 const MAX_SEARCH_RESULTS = 50;
+const MAX_POPULAR_FORMATS = 200;
+const POPULAR_DAYS = 14;
+const POPULAR_CACHE_TIME = 60 * 1000;
 
 const GAME_TYPES = ['singles', 'doubles', 'triples', 'multi', 'freeforall'];
 const FORMAT_LISTS = ['ruleset', 'banlist', 'unbanlist', 'restricted'];
@@ -1099,8 +1102,53 @@ export function search(text: string, account: string | null) {
 	const query = toID(text);
 	if (!query) return [];
 	return [...currentDexes().values()].filter(loaded => listed(loaded, account) && (
-		[loaded.row.name, loaded.row.ownername, ...loaded.editors.values()].some(name => toID(name).includes(query))
+		[loaded.row.name, loaded.row.ownername, ...loaded.editors.values()].some(name => toID(name).includes(query)) ||
+		[...loaded.formats.values()].some(data => toID(data.name).includes(query))
 	)).slice(0, MAX_SEARCH_RESULTS);
+}
+
+export function iconOf(layers: LoadedDex[], speciesid: ID) {
+	for (const layer of layers) {
+		const entry = layer.entries.get(speciesid);
+		const upload = entry && layer.uploads.get(spritesOf('Pokedex', entry).icon);
+		if (upload) return `${upload.sha}.${upload.format}`;
+	}
+	return undefined;
+}
+
+function battleDay() {
+	return Math.floor(Date.now() / (24 * 60 * 60 * 1000));
+}
+
+let battleCounts: { day: number, time: number, rows: { formatid: ID, battles: number }[] } | null = null;
+
+export async function countBattle(formatid: string) {
+	if (!Config.usepostgres || formatid.includes('@@@') || hiddenFormat(formatid)) return;
+	await database().query(SQL`INSERT INTO dex_battles (formatid, day, battles) VALUES (${toID(formatid)}, ${battleDay()}, 1)
+		ON CONFLICT (formatid, day) DO UPDATE SET battles = dex_battles.battles + 1`);
+}
+
+export async function popularFormats(account: string | null) {
+	const day = battleDay();
+	if (!battleCounts || battleCounts.day !== day || Date.now() - battleCounts.time > POPULAR_CACHE_TIME) {
+		if (battleCounts?.day !== day) await database().query(SQL`DELETE FROM dex_battles WHERE day <= ${day - POPULAR_DAYS}`);
+		const rows = await database().query<{ formatid: ID, battles: string }>(SQL`SELECT formatid, SUM(battles) AS battles FROM dex_battles
+			WHERE day > ${day - POPULAR_DAYS} GROUP BY formatid ORDER BY SUM(battles) DESC, formatid LIMIT ${MAX_POPULAR_FORMATS}`);
+		battleCounts = { day, time: Date.now(), rows: rows.map(row => ({ formatid: row.formatid, battles: Number(row.battles) })) };
+	}
+	const found = [];
+	for (const { formatid, battles } of battleCounts.rows) {
+		const loaded = currentDexes().get(formatDexes.get(formatid)!);
+		const data = loaded?.formats.get(formatid);
+		const format = Dex.formats.get(formatid);
+		if (loaded ? !data || !listed(loaded, account) : !format.exists || format.effectType !== 'Format') continue;
+		found.push({
+			id: formatid, name: format.name, battles,
+			...(loaded ? { dexid: loaded.row.dexid, dex: loaded.row.name } : {}),
+			...(loaded && laddered(loaded, data!) ? { ladder: true } : {}),
+		});
+	}
+	return found;
 }
 
 export function searchFormats(text: string, account: string | null) {

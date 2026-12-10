@@ -501,6 +501,24 @@ describe('Dexes', () => {
 		assert.equal(Dex.formats.get(ou).searchShow, true);
 	});
 
+	it('should count battles by format, listing the popular ones a viewer can see', async () => {
+		await fixture({ editorAccess: true });
+		let loaded = byName('mochadex');
+		const ou = formatOf('Mocha Dex', 'OU');
+		await Dexes.countBattle(ou);
+		await Dexes.countBattle(ou);
+		await Dexes.countBattle('gen9ou');
+		await Dexes.countBattle('gen9ou@@@!teampreview');
+		const popular = await Dexes.popularFormats(null);
+		assert.deepEqual(popular.find(format => format.id === ou), { id: ou, name: '[Mocha Dex] OU', battles: 2, dexid: id('Mocha Dex'), dex: 'Mocha Dex', ladder: true });
+		assert.deepEqual(popular.find(format => format.id === 'gen9ou'), { id: 'gen9ou', name: '[Gen 9] OU', battles: 1 });
+		assert(popular.findIndex(format => format.id === ou) < popular.findIndex(format => format.id === 'gen9ou'));
+		loaded = await Dexes.setVisibility(loaded, 'private');
+		await Dexes.countBattle(ou);
+		assert(!(await Dexes.popularFormats(null)).some(format => format.id === ou));
+		await Dexes.setVisibility(loaded, 'public');
+	});
+
 	it('should fork entries with what they need, following their originals with their own edits on top', async () => {
 		await fixture({ sprites: true, effects: true });
 		let source = byName('mochadex');
