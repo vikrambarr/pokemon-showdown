@@ -235,12 +235,12 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 	stick: {
 		inherit: true,
 		onModifyCritRatio(critRatio, user) {
-			if (['barand', 'barandnuclear'].includes(this.toID(user.baseSpecies.baseSpecies))) {
+			if (['farfetchd', 'barand', 'barandnuclear'].includes(this.toID(user.baseSpecies.baseSpecies))) {
 				return critRatio + 2;
 			}
 		},
-		itemUser: ["Barand", "Barand-Nuclear"],
-		shortDesc: "If held by a Barand, its critical hit ratio is raised by 2 stages.",
+		itemUser: ["Farfetch\u2019d", "Barand", "Barand-Nuclear"],
+		shortDesc: "If held by a Farfetch\u2019d or Barand, its critical hit ratio is raised by 2 stages.",
 	},
 	prettyribbon: {
 		name: "Pretty Ribbon",

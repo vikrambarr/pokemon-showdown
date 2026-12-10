@@ -2,7 +2,7 @@ const SKIPPED: { [table: string]: string[] } = {
 	Moves: [
 		'dive', 'geomancy', 'aurawheel', 'laserfocus', 'meteorassault', 'wish', 'relicsong', 'darkvoid', 'magnitude', 'return',
 		'frustration', 'gearup', 'fishiousrend', 'rollingkick', 'flameburst', 'snaptrap', 'eggbomb', 'grassyterrain',
-		'electricterrain', 'psychicterrain', 'thousandarrows', 'fireball', 'infernalblade',
+		'electricterrain', 'psychicterrain', 'thousandarrows', 'fireball', 'infernalblade', 'dig', 'skydrop',
 	],
 	Abilities: ['disguise', 'illuminate', 'hivemind', 'retribution', 'ripen'],
 	Items: ['yacheberry'],
@@ -25,18 +25,20 @@ const RENAMED: { [table: string]: string[] } = {
 		'crosspoison', 'poisonsting', 'poisonfang', 'poisontail', 'sludge', 'smokescreen', 'confusion', 'harden',
 		'rockthrow', 'rollout', 'guillotine', 'metalclaw', 'steelwing', 'swordsdance', 'visegrip', 'flipturn', 'hydropump',
 		'liquidation', 'muddywater', 'teatime', 'toxicthread', 'poltergeist', 'steelroller', 'scaleshot', 'burningbulwark',
-		'risingvoltage',
+		'risingvoltage', 'feintattack', 'shockwave', 'acupressure', 'captivate', 'weatherball',
 	],
 	Abilities: [
 		'windrider', 'sandveil', 'snowcloak', 'icebody', 'moxie', 'cloudnine', 'waterveil', 'raindish', 'protean',
 		'serenegrace', 'moody', 'emergencyexit', 'wimpout', 'rivalry', 'stakeout', 'merciless', 'justified',
 		'thermalexchange', 'steadfast', 'flamebody', 'sandforce', 'cutecharm', 'ironbarbs', 'roughskin', 'healer',
-		'transistor', 'hadronengine', 'bigpecks',
+		'transistor', 'hadronengine', 'bigpecks', 'magmaarmor', 'sandstream', 'sandspit', 'snowwarning', 'slushrush',
+		'toxicdebris', 'icescales',
 	],
 	Items: [
 		'babiriberry', 'chartiberry', 'chilanberry', 'chopleberry', 'cobaberry', 'colburberry', 'habanberry', 'kasibberry',
 		'kebiaberry', 'occaberry', 'passhoberry', 'payapaberry', 'rindoberry', 'roseliberry', 'shucaberry', 'tangaberry',
-		'wacanberry', 'adrenalineorb', 'rockyhelmet',
+		'wacanberry', 'adrenalineorb', 'rockyhelmet', 'jabocaberry', 'rowapberry', 'kingsrock', 'aspearberry',
+		'bigroot', 'blankplate',
 	],
 };
 

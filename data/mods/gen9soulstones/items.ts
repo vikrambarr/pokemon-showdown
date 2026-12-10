@@ -45,7 +45,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 		inherit: true,
 		onSourceModifyDamage(damage, source, target, move) {
 			if (
-				move.type === 'Normal' &&
+				move.type === 'Normal' && target.getMoveHitData(move).typeMod > 0 &&
 				(!target.volatiles['substitute'] || move.flags['bypasssub'] || (move.infiltrates && this.gen >= 6))
 			) {
 				if (target.eatItem()) {
@@ -59,8 +59,8 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				}
 			}
 		},
-		desc: "1/4 damage taken from a Normal-type attack. Single use. If user has the Ripen ability, damage reduced by 95%.",
-		shortDesc: "1/4 damage taken from a Normal-type attack. Single use.",
+		desc: "1/4 damage taken from a supereffective Normal-type attack. Single use. If user has the Ripen ability, damage reduced by 95%.",
+		shortDesc: "1/4 damage taken from a supereffective Normal-type attack. Single use.",
 	},
 	chopleberry: {
 		inherit: true,
@@ -392,11 +392,90 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 	rockyhelmet: {
 		inherit: true,
 		onDamagingHit(damage, target, source, move) {
-			if (move.category === 'Physical') {
+			if (move.category === 'Physical' && !source.hasItem('protectivepads') && !source.hasAbility('longreach')) {
 				this.damage(source.baseMaxhp / 8, source, target);
 			}
 		},
 		shortDesc: "If holder is hit by a Physical move, the attacker loses 1/8 of its max HP.",
+	},
+	jabocaberry: {
+		inherit: true,
+		onDamagingHit(damage, target, source, move) {
+			if (move.category === 'Physical' && source.hp && source.isActive && !source.hasAbility('magicguard') &&
+				!source.hasItem('protectivepads') && !source.hasAbility('longreach')) {
+				if (target.eatItem()) {
+					this.damage(source.baseMaxhp / (target.hasAbility('ripen') ? 4 : 8), source, target);
+				}
+			}
+		},
+	},
+	rowapberry: {
+		inherit: true,
+		onDamagingHit(damage, target, source, move) {
+			if (move.category === 'Special' && source.hp && source.isActive && !source.hasAbility('magicguard') &&
+				!source.hasItem('protectivepads') && !source.hasAbility('longreach')) {
+				if (target.eatItem()) {
+					this.damage(source.baseMaxhp / (target.hasAbility('ripen') ? 4 : 8), source, target);
+				}
+			}
+		},
+	},
+	kingsrock: {
+		inherit: true,
+		onModifyMove(move) {
+			if (move.category !== "Status") {
+				if (!move.secondaries) move.secondaries = [];
+				for (const secondary of move.secondaries) {
+					if (secondary.volatileStatus === 'flinch') return;
+				}
+				move.secondaries.push({
+					chance: 10,
+					volatileStatus: 'flinch',
+					kingsrock: true,
+				});
+			}
+		},
+		onSourceModifySecondaries(secondaries, target, source, move) {
+			if (move.hit > 1 && !source.hasAbility('stench')) {
+				return secondaries.filter(secondary => !secondary.kingsrock);
+			}
+		},
+		shortDesc: "Holder's attacks without a chance to flinch gain a 10% chance to flinch on their first hit.",
+	},
+	aspearberry: {
+		inherit: true,
+		onUpdate(pokemon) {
+			if (['frz', 'frb'].includes(pokemon.status)) {
+				pokemon.eatItem();
+			}
+		},
+		onEat(pokemon) {
+			if (['frz', 'frb'].includes(pokemon.status)) {
+				pokemon.cureStatus();
+			}
+		},
+		shortDesc: "Holder is cured if it is frozen or frostbitten. Single use.",
+	},
+	bigroot: {
+		inherit: true,
+		onTryHeal(damage, target, source, effect) {
+			const heals = ['drain', 'leechseed', 'ingrain', 'aquaring', 'strengthsap', 'geomancy', 'vanguard'];
+			if (heals.includes(effect.id)) {
+				return this.chainModify([5324, 4096]);
+			}
+		},
+		shortDesc: "Holder gains 1.3x HP from draining/Aqua Ring/Ingrain/Leech Seed/Strength Sap/Geomancy/Vanguard.",
+	},
+	blankplate: {
+		inherit: true,
+		onPlate: 'Normal',
+		onBasePowerPriority: 15,
+		onBasePower(basePower, user, target, move) {
+			if (move.type === 'Normal') {
+				return this.chainModify([4915, 4096]);
+			}
+		},
+		shortDesc: "Holder's Normal-type attacks have 1.2x power.",
 	},
 	assaultarmor: {
 		name: "Assault Armor",
@@ -586,13 +665,10 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			this.clearEffectState(target.itemState);
 			this.runEvent('AfterUseItem', target, null, null, this.dex.items.get('headphones'));
 		},
-		onAfterSubDamage(damage, target, source, effect) {
-			this.debug('effect: ' + effect.id);
-			if (effect.effectType === 'Move') {
-				this.add('-enditem', target, 'Headphones');
-				target.item = '';
-				this.clearEffectState(target.itemState);
-				this.runEvent('AfterUseItem', target, null, null, this.dex.items.get('headphones'));
+		onTryHit(target, source, move) {
+			if (target !== source && move.category !== 'Status' && move.type === 'Sound') {
+				this.add('-immune', target, '[from] item: Headphones');
+				return null;
 			}
 		},
 		gen: 9,
@@ -714,26 +790,27 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 		},
 		onModifyDefPriority: 1,
 		onModifyDef(def, pokemon) {
-			if (pokemon.baseSpecies.baseSpecies === 'Delcatty-Temporal') {
+			if (['Skitty-Temporal', 'Delcatty-Temporal'].includes(pokemon.baseSpecies.baseSpecies)) {
 				return this.chainModify(1.25);
 			}
 		},
 		onModifySpDPriority: 1,
 		onModifySpD(def, pokemon) {
-			if (pokemon.baseSpecies.baseSpecies === 'Delcatty-Temporal') {
+			if (['Skitty-Temporal', 'Delcatty-Temporal'].includes(pokemon.baseSpecies.baseSpecies)) {
 				return this.chainModify(1.25);
 			}
 		},
 		onTryHealPriority: 1,
 		onTryHeal(damage, target, source, effect) {
 			const heals = ['drain', 'leechseed', 'ingrain', 'aquaring', 'strengthsap'];
-			if (heals.includes(effect.id)) {
+			if (heals.includes(effect.id) &&
+				['Skitty-Temporal', 'Delcatty-Temporal'].includes(target.baseSpecies.baseSpecies)) {
 				return this.chainModify(1.15);
 			}
 		},
-		itemUser: ["Delcatty-Temporal"],
+		itemUser: ["Skitty-Temporal", "Delcatty-Temporal"],
 		gen: 9,
-		shortDesc: "If held by a Delcatty-Temporal, 1.25x Def. and Sp.Def, 15% increased healing from draining.",
+		shortDesc: "If held by a Skitty-Temporal or Delcatty-Temporal, 1.25x Def. and Sp.Def, 15% increased healing from draining.",
 	},
 	wisevest: {
 		name: "Wise Vest",
@@ -2590,8 +2667,6 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 		spritenum: -6,
 		onSourceModifyDamage(damage, source, target, move) {
 			if (move.type === 'Light' && target.getMoveHitData(move).typeMod > 0) {
-				const hitSub = target.volatiles['substitute'] && !move.flags['bypasssub'] && !(move.infiltrates && this.gen >= 6);
-				if (hitSub) return;
 				this.debug('-50% reduction');
 				return this.chainModify(0.5);
 			}
@@ -2604,8 +2679,6 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 		spritenum: -6,
 		onSourceModifyDamage(damage, source, target, move) {
 			if (move.type === 'Sound' && target.getMoveHitData(move).typeMod > 0) {
-				const hitSub = target.volatiles['substitute'] && !move.flags['bypasssub'] && !(move.infiltrates && this.gen >= 6);
-				if (hitSub) return;
 				this.debug('-50% reduction');
 				return this.chainModify(0.5);
 			}
@@ -2637,7 +2710,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 		},
 		onDamagingHitOrder: 2,
 		onDamagingHit(damage, target, source, move) {
-			if (move.category === 'Special') {
+			if (move.category === 'Special' && !source.hasItem('protectivepads') && !source.hasAbility('longreach')) {
 				this.damage(source.baseMaxhp / 8, source, target);
 			}
 		},
@@ -2651,6 +2724,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Normal' && type === 'Dragon') return 1;
 		},
 		gen: 9,
@@ -2663,6 +2737,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Fire' && type === 'Dark') return 1;
 		},
 		gen: 9,
@@ -2675,6 +2750,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Water' && type === 'Cosmic') return 1;
 		},
 		gen: 9,
@@ -2687,6 +2763,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Grass' && type === 'Fairy') return 1;
 		},
 		gen: 9,
@@ -2699,6 +2776,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Electric' && type === 'Psychic') return 1;
 		},
 		gen: 9,
@@ -2711,6 +2789,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Ice' && type === 'Bug') return 1;
 		},
 		gen: 9,
@@ -2723,6 +2802,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Poison' && type === 'Fighting') return 1;
 		},
 		gen: 9,
@@ -2735,6 +2815,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Fighting' && type === 'Fire') return 1;
 		},
 		gen: 9,
@@ -2747,6 +2828,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Ground' && type === 'Sound') return 1;
 		},
 		gen: 9,
@@ -2759,6 +2841,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Flying' && type === 'Ghost') return 1;
 		},
 		gen: 9,
@@ -2771,6 +2854,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Psychic' && type === 'Normal') return 1;
 		},
 		gen: 9,
@@ -2783,6 +2867,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Bug' && type === 'Electric') return 1;
 		},
 		gen: 9,
@@ -2795,6 +2880,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Rock' && type === 'Light') return 1;
 		},
 		gen: 9,
@@ -2807,6 +2893,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Ghost' && type === 'Steel') return 1;
 		},
 		gen: 9,
@@ -2819,6 +2906,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Dragon' && type === 'Flying') return 1;
 		},
 		gen: 9,
@@ -2831,6 +2919,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Steel' && type === 'Poison') return 1;
 		},
 		gen: 9,
@@ -2843,6 +2932,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Dark' && type === 'Grass') return 1;
 		},
 		gen: 9,
@@ -2855,6 +2945,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Fairy' && type === 'Water') return 1;
 		},
 		gen: 9,
@@ -2867,6 +2958,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Cosmic' && type === 'Ground') return 1;
 		},
 		gen: 9,
@@ -2879,6 +2971,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Light' && type === 'Ice') return 1;
 		},
 		gen: 9,
@@ -2891,6 +2984,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 130,
 		},
 		onFoeEffectiveness(typeMod, target, type, move) {
+			if (this.activePokemon !== this.effectState.target) return;
 			if (move.type === 'Sound' && type === 'Rock') return 1;
 		},
 		gen: 9,
@@ -2908,11 +3002,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('liquidooze', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Liquid Ooze.",
 	},
@@ -2928,11 +3018,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('aftermath', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Aftermath.",
 	},
@@ -2948,11 +3034,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('sandveil', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Sand Veil.",
 	},
@@ -2968,11 +3050,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('snowcloak', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Snow Cloak.",
 	},
@@ -2988,11 +3066,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('vitalspirit', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Vital Spirit.",
 	},
@@ -3008,11 +3082,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('synchronize', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Synchronize.",
 	},
@@ -3028,11 +3098,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('unnerve', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Unnerve.",
 	},
@@ -3048,11 +3114,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('poisonpoint', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Poison Point.",
 	},
@@ -3068,11 +3130,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('naturalcure', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Natural Cure.",
 	},
@@ -3088,11 +3146,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('icebody', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Ice Body.",
 	},
@@ -3108,11 +3162,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('clayform', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Clay Form.",
 	},
@@ -3128,11 +3178,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('synthesize', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Synthesize.",
 	},
@@ -3148,11 +3194,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('raindish', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Rain Dish.",
 	},
@@ -3168,11 +3210,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('battlearmor', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Battle Armor.",
 	},
@@ -3188,11 +3226,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('healer', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Healer.",
 	},
@@ -3208,11 +3242,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('flamebody', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Flame Body.",
 	},
@@ -3228,11 +3258,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('moldbreaker', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Mold Breaker.",
 	},
@@ -3248,11 +3274,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('shielddust', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Shield Dust.",
 	},
@@ -3268,11 +3290,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('infiltrator', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Infiltrator.",
 	},
@@ -3288,11 +3306,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('analytic', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Analytic.",
 	},
@@ -3308,11 +3322,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('static', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Static.",
 	},
@@ -3328,11 +3338,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('compoundeyes', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Compound Eyes.",
 	},
@@ -3348,11 +3354,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('toughclaws', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Tough Claws.",
 	},
@@ -3368,11 +3370,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('rivalry', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Rivalry.",
 	},
@@ -3388,11 +3386,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('sniper', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Sniper.",
 	},
@@ -3408,11 +3402,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('impenetrable', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Impenetrable.",
 	},
@@ -3428,11 +3418,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('telepathy', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Telepathy.",
 	},
@@ -3448,11 +3434,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('gooey', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Gooey.",
 	},
@@ -3468,11 +3450,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('innerfocus', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Inner Focus.",
 	},
@@ -3488,11 +3466,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('prismarmor', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Prism Armor.",
 	},
@@ -3508,11 +3482,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('arenatrap', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Arena Trap.",
 	},
@@ -3528,11 +3498,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('clearbody', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Clear Body.",
 	},
@@ -3548,11 +3514,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				pokemon.setAbility('pastelveil', pokemon);
 			}
 		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
-		},
+		onTakeItem: false,
 		gen: 9,
 		shortDesc: "Changes user's ability to Pastel Veil.",
 	},
@@ -3567,15 +3529,10 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				const moveid = moveSlot.id;
 				const move = this.dex.moves.get(moveid);
 				if (move.terrain) {
-					this.actions.useMove(move, this.effectState.target);
+					this.field.setTerrain(move.terrain);
 					break;
 				}
 			}
-		},
-		onTakeItem(item, source) {
-			if (!this.activeMove) return false;
-			if (['knockoff', 'thief', 'covet', 'turbulence', 'spoil', 'powerwash', 'quakeslam', 'disturb', 'mindmeld']
-				.includes(this.activeMove.id)) return false;
 		},
 		gen: 9,
 		itemUser: ["Castform-Orion"],
@@ -3595,42 +3552,23 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				if (hitSub) return;
 
 				if (target.eatItem()) {
-					this.debug('-50% reduction');
 					this.add('-enditem', target, this.effect, '[weaken]');
-					return this.chainModify(0.5);
+					if (target.ability === 'ripen') {
+						this.debug('95% reduction');
+						return this.chainModify(0.05);
+					}
+					this.debug('-75% reduction');
+					return this.chainModify(0.25);
 				}
 			}
 		},
 		onEat() { },
 		gen: 9,
-		shortDesc: "Halves damage taken from a supereffective Cosmic-type attack. Single use.",
+		desc: "1/4 damage taken from supereffective Cosmic-type attack. Single use. If user has the Ripen ability, damage reduced by 95%.",
+		shortDesc: "1/4 damage taken from supereffective Cosmic-type attack. Single use.",
 	},
 	patotoberry: {
 		name: "Patoto Berry",
-		spritenum: -6,
-		isBerry: true,
-		naturalGift: {
-			basePower: 80,
-			type: "Sound",
-		},
-		onSourceModifyDamage(damage, source, target, move) {
-			if (move.type === 'Sound' && target.getMoveHitData(move).typeMod > 0) {
-				const hitSub = target.volatiles['substitute'] && !move.flags['bypasssub'] && !(move.infiltrates && this.gen >= 6);
-				if (hitSub) return;
-
-				if (target.eatItem()) {
-					this.debug('-50% reduction');
-					this.add('-enditem', target, this.effect, '[weaken]');
-					return this.chainModify(0.5);
-				}
-			}
-		},
-		onEat() { },
-		gen: 9,
-		shortDesc: "Halves damage taken from a supereffective Sound-type attack. Single use.",
-	},
-	avocaberry: {
-		name: "Avoca Berry",
 		spritenum: -6,
 		isBerry: true,
 		naturalGift: {
@@ -3643,14 +3581,99 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				if (hitSub) return;
 
 				if (target.eatItem()) {
-					this.debug('-50% reduction');
 					this.add('-enditem', target, this.effect, '[weaken]');
-					return this.chainModify(0.5);
+					if (target.ability === 'ripen') {
+						this.debug('95% reduction');
+						return this.chainModify(0.05);
+					}
+					this.debug('-75% reduction');
+					return this.chainModify(0.25);
 				}
 			}
 		},
 		onEat() { },
 		gen: 9,
-		shortDesc: "Halves damage taken from a supereffective Light-type attack. Single use.",
+		desc: "1/4 damage taken from supereffective Light-type attack. Single use. If user has the Ripen ability, damage reduced by 95%.",
+		shortDesc: "1/4 damage taken from supereffective Light-type attack. Single use.",
+	},
+	avocaberry: {
+		name: "Avoca Berry",
+		spritenum: -6,
+		isBerry: true,
+		naturalGift: {
+			basePower: 80,
+			type: "Sound",
+		},
+		onSourceModifyDamage(damage, source, target, move) {
+			if (move.type === 'Sound' && target.getMoveHitData(move).typeMod > 0) {
+				const hitSub = target.volatiles['substitute'] && !move.flags['bypasssub'] && !(move.infiltrates && this.gen >= 6);
+				if (hitSub) return;
+
+				if (target.eatItem()) {
+					this.add('-enditem', target, this.effect, '[weaken]');
+					if (target.ability === 'ripen') {
+						this.debug('95% reduction');
+						return this.chainModify(0.05);
+					}
+					this.debug('-75% reduction');
+					return this.chainModify(0.25);
+				}
+			}
+		},
+		onEat() { },
+		gen: 9,
+		desc: "1/4 damage taken from supereffective Sound-type attack. Single use. If user has the Ripen ability, damage reduced by 95%.",
+		shortDesc: "1/4 damage taken from supereffective Sound-type attack. Single use.",
+	},
+	sandincense: {
+		name: "Sand Incense",
+		spritenum: -6,
+		fling: {
+			basePower: 10,
+		},
+		onBasePowerPriority: 15,
+		onBasePower(basePower, user, target, move) {
+			if (move.type === 'Ground') {
+				return this.chainModify([4915, 4096]);
+			}
+		},
+		gen: 9,
+		shortDesc: "Holder's Ground-type attacks have 1.2x power.",
+	},
+	fairydust: {
+		name: "Fairy Dust",
+		spritenum: -6,
+		fling: {
+			basePower: 10,
+		},
+		onBasePowerPriority: 15,
+		onBasePower(basePower, user, target, move) {
+			if (move.type === 'Fairy') {
+				return this.chainModify([4915, 4096]);
+			}
+		},
+		gen: 9,
+		shortDesc: "Holder's Fairy-type attacks have 1.2x power.",
+	},
+	everolite: {
+		name: "Everolite",
+		spritenum: -6,
+		fling: {
+			basePower: 40,
+		},
+		onModifyDefPriority: 2,
+		onModifyDef(def, pokemon) {
+			if (pokemon.baseSpecies.nfe) {
+				return this.chainModify(1.5);
+			}
+		},
+		onModifySpDPriority: 2,
+		onModifySpD(spd, pokemon) {
+			if (pokemon.baseSpecies.nfe) {
+				return this.chainModify(1.5);
+			}
+		},
+		gen: 9,
+		shortDesc: "If holder's species can evolve, its Defense and Sp. Def are 1.5x.",
 	},
 };

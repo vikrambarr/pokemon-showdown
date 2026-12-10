@@ -4,8 +4,8 @@ import { Scripts as Pokeathlon } from '../gen9pokeathlon/scripts';
 
 const MODS = ['gen9pokeathlon', 'gen9insurgence', 'gen9uranium', 'gen9infinity', 'gen9mariomon', 'gen9infinitefusion'];
 const EXCLUDED: { [mod: string]: { [table: string]: string[] } } = {
-	gen9insurgence: { Abilities: ['illusion'] },
-	gen9uranium: { Abilities: ['illusion'] },
+	gen9insurgence: { Moves: ['dig'], Abilities: ['illusion', 'trace', 'magicguard'] },
+	gen9uranium: { Abilities: ['illusion', 'defiant', 'competitive'] },
 	gen9infinity: { Moves: ['strength', 'cut', 'wildcharge', 'rocksmash', 'skydrop'] },
 	gen9mariomon: { Conditions: ['frz'] },
 };

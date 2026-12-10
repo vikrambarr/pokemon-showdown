@@ -70,8 +70,6 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	},
 	illuminate: {
 		inherit: true,
-		onTryBoost(boost, target, source, effect) {},
-		onModifyMove(move) {},
 		flags: { breakable: 1 },
 		onModifyAccuracyPriority: -1,
 		onModifyAccuracy(accuracy) {

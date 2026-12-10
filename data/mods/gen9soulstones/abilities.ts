@@ -228,30 +228,6 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		},
 		shortDesc: "While this Pokemon is active, the effects of weather and terrains are disabled.",
 	},
-	waterveil: {
-		inherit: true,
-		onAllySetStatus(status, target, source, effect) {
-			if (status.id !== 'brn') return;
-			if ((effect as Move)?.status) {
-				this.add('-immune', target, '[from] ability: Water Veil');
-			}
-			return false;
-		},
-		shortDesc: "This Pokemon nor its alliess can be burned. Gaining this Ability while burned cures it.",
-	},
-	protean: {
-		inherit: true,
-		onPrepareHit(source, target, move) {
-			if (move.hasBounced || move.flags['futuremove'] || move.sourceEffect === 'snatch' || move.callsMove) return;
-			const type = move.type;
-			if (type && type !== '???' && source.getTypes().join() !== type) {
-				if (!source.setType(type)) return;
-				this.add('-start', source, 'typechange', type, '[from] ability: Protean');
-			}
-		},
-		desc: "This Pokemon's type changes to match the type of the move it is about to use. This effect comes after all effects that change a move's type.",
-		shortDesc: "This Pokemon's type changes to match the type of the move it is about to use.",
-	},
 	honeygather: {
 		inherit: true,
 		onResidual(target, source, effect) {
@@ -263,12 +239,9 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		inherit: true,
 		onBasePowerPriority: 23,
 		onBasePower(basePower, pokemon, target, move) {
-			if (move.secondaries) {
-				for (const secondary of move.secondaries) {
-					if (secondary.chance) this.chainModify(1 - secondary.chance / 200);
-				}
-			}
-			if (move.self?.chance) this.chainModify(1 - move.self.chance / 200);
+			const data = this.dex.moves.get(move.id);
+			const chance = data.secondaries?.find(secondary => secondary.chance)?.chance || data.self?.chance;
+			if (chance && chance < 100) return this.chainModify(1 - chance / 100);
 		},
 		desc: "This Pokemon's moves have their secondary effect chance doubled. This effect stacks with the Rainbow effect, except for secondary effects that cause the target to flinch. The Power of moves is reduced by the original effect chance %.",
 		shortDesc: "Doubled effect chance, but BP reduced by original effect chance.",
@@ -276,20 +249,10 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	moody: {
 		inherit: true,
 		onResidual(pokemon) {
-			const stats: BoostID[] = [];
-			const boost: SparseBoostsTable = {};
-			let statPlus: BoostID;
-			for (statPlus in pokemon.boosts) {
-				if (statPlus === 'accuracy' || statPlus === 'evasion') continue;
-				if (pokemon.boosts[statPlus] < 6) {
-					stats.push(statPlus);
-				}
-			}
-			const randomStat: BoostID | undefined = stats.length ? this.sample(stats) : undefined;
-			if (pokemon.abilityState.statPlus) boost[pokemon.abilityState.statPlus as BoostID] = -2;
-			if (randomStat) { boost[randomStat] = 2; pokemon.abilityState.statPlus = randomStat; }
-
-			this.boost(boost, pokemon, pokemon);
+			if (pokemon.abilityState.statPlus) this.boost({ [pokemon.abilityState.statPlus]: -2 }, pokemon, pokemon);
+			const stats = (['atk', 'def', 'spa', 'spd', 'spe'] as const).filter(stat => pokemon.boosts[stat] < 6);
+			pokemon.abilityState.statPlus = stats.length ? this.sample(stats) : undefined;
+			if (pokemon.abilityState.statPlus) this.boost({ [pokemon.abilityState.statPlus]: 2 }, pokemon, pokemon);
 		},
 		desc: "This Pokemon has a random stat, other than accuracy or evasiveness, raised by 2 stages at the end of each turn. The stat raised the previous turn will be lowered by 2 stages the next turn.",
 		shortDesc: "Boosts a random stat (except accuracy/evasion) +2 every turn. Drops boosted stat next turn.",
@@ -312,29 +275,6 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 			if (pokemon.abilityState.exit) {
 				pokemon.switchFlag = true;
 				this.add('-activate', pokemon, 'ability: Emergency Exit');
-			}
-		},
-		desc: "When this Pokemon has more than 1/2 its maximum HP and takes damage bringing it to 1/2 or less of its maximum HP, it switches out to a chosen ally at the end of the turn. This effect applies after all hits from a multi-hit move. This effect is prevented if the move had a secondary effect removed by the Sheer Force Ability. This effect applies to both direct and indirect damage, except Curse and Substitute on use, Belly Drum, Pain Split, and confusion damage.",
-		shortDesc: "This Pokemon switches out at the end of the turn when it reaches 1/2 or less of its maximum HP.",
-	},
-	wimpout: {
-		inherit: true,
-		onEmergencyExit(originalHp, target) {
-			if (!target.hp || target.hp > target.maxhp / 2 || originalHp <= target.maxhp / 2) return;
-			if (!this.canSwitch(target.side) || target.forceSwitchFlag || target.switchFlag) return;
-			for (const side of this.sides) {
-				for (const active of side.active) {
-					active.switchFlag = false;
-				}
-			}
-			target.abilityState.exit = true;
-		},
-		onResidualOrder: 1,
-		onResidualSubOrder: 1,
-		onResidual(pokemon) {
-			if (pokemon.abilityState.exit) {
-				pokemon.switchFlag = true;
-				this.add('-activate', pokemon, 'ability: Wimp Out');
 			}
 		},
 		desc: "When this Pokemon has more than 1/2 its maximum HP and takes damage bringing it to 1/2 or less of its maximum HP, it switches out to a chosen ally at the end of the turn. This effect applies after all hits from a multi-hit move. This effect is prevented if the move had a secondary effect removed by the Sheer Force Ability. This effect applies to both direct and indirect damage, except Curse and Substitute on use, Belly Drum, Pain Split, and confusion damage.",
@@ -369,17 +309,13 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	overcoat: {
 		inherit: true,
 		onModifySpD(spd, pokemon) {
-			if (this.field.isWeather(['sandstorm', 'hail', 'snow'])) {
-				return this.chainModify(1.1);
-			}
+			return this.chainModify(1.1);
 		},
 		onModifyDef(def, pokemon) {
-			if (this.field.isWeather(['sandstorm', 'hail', 'snow'])) {
-				return this.chainModify(1.1);
-			}
+			return this.chainModify(1.1);
 		},
-		desc: "This Pokemon is immune to powder moves, damage from Sandstorm, and the effects of Rage Powder and the Effect Spore Ability. 1.1x Defense and Special Defense during Sandstorm, Hail, or Snow.",
-		shortDesc: "This Pokemon is immune to powder moves, Sandstorm, and Effect Spore. 1.1x Def and SpDef in sand or hail",
+		desc: "This Pokemon is immune to powder moves, damage from Sandstorm and Hail, and the effects of Rage Powder and the Effect Spore Ability. Its Defense and Special Defense are multiplied by 1.1.",
+		shortDesc: "This Pokemon is immune to powder moves, Sandstorm, Hail, and Effect Spore. 1.1x Def and SpDef.",
 	},
 	battlearmor: {
 		inherit: true,
@@ -444,18 +380,10 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		onFlinch(pokemon) {
 		},
 		onBasePowerPriority: 21,
-		onBasePower(basePower, pokemon) {
-			let boosted = true;
-			for (const target of this.getAllActive()) {
-				if (target === pokemon) continue;
-				if (target.newlySwitched || this.queue.willMove(target)) {
-					boosted = true;
-					break;
-				}
-			}
-			if (boosted) {
+		onBasePower(basePower, source, target) {
+			if (this.queue.willMove(target)) {
 				this.debug('Steadfast boost');
-				return this.chainModify(1.3);
+				return this.chainModify([5325, 4096]);
 			}
 		},
 		shortDesc: "1.3x power if user moves before target.",
@@ -473,7 +401,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	flamebody: {
 		inherit: true,
 		onDamagingHit(damage, target, source, move) {
-			if (move.category === 'Physical') {
+			if (move.category === 'Physical' && !source.hasItem('protectivepads') && !source.hasAbility('longreach')) {
 				if (this.randomChance(3, 10)) {
 					source.trySetStatus('brn', target);
 				}
@@ -497,17 +425,17 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		onSourceModifyDamage(damage, source, target, move) {
 			if (target.hasType(source.getTypes())) {
 				this.debug('Cute Charm neutralize');
-				return this.chainModify(0.75);
+				return this.chainModify(0.8);
 			}
 		},
 		onDamagingHit(damage, target, source, move) {},
-		desc: "Takes 0.75x from targets that share a type with user.",
-		shortDesc: "Takes 0.75x from targets that share a type with user.",
+		desc: "Takes 0.8x from targets that share a type with user.",
+		shortDesc: "Takes 0.8x from targets that share a type with user.",
 	},
 	ironbarbs: {
 		inherit: true,
 		onDamagingHit(damage, target, source, move) {
-			if (move.category === 'Physical') {
+			if (move.category === 'Physical' && !source.hasItem('protectivepads') && !source.hasAbility('longreach')) {
 				this.damage(source.baseMaxhp / 8, source, target);
 			}
 		},
@@ -517,28 +445,12 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	roughskin: {
 		inherit: true,
 		onDamagingHit(damage, target, source, move) {
-			if (move.category === 'Physical') {
+			if (move.category === 'Physical' && !source.hasItem('protectivepads') && !source.hasAbility('longreach')) {
 				this.damage(source.baseMaxhp / 8, source, target);
 			}
 		},
 		desc: "Pokemon using Physical moves against this Pokemon lose 1/8 of their maximum HP, rounded down.",
 		shortDesc: "Pokemon using Physical moves against this Pokemon lose 1/8 of their max HP.",
-	},
-	transistor: {
-		inherit: true,
-		onModifyAtk(atk, attacker, defender, move) {
-			if (move.type === 'Electric') {
-				this.debug('Transistor boost');
-				return this.chainModify(1.5);
-			}
-		},
-		onModifySpA(atk, attacker, defender, move) {
-			if (move.type === 'Electric') {
-				this.debug('Transistor boost');
-				return this.chainModify(1.5);
-			}
-		},
-		shortDesc: "This Pokemon's offensive stat is multiplied by 1.5 while using an Electric-type attack.",
 	},
 	hadronengine: {
 		inherit: true,
@@ -560,11 +472,88 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		onTryBoost(boost, target, source, effect) {},
 		onBasePowerPriority: 19,
 		onBasePower(basePower, attacker, defender, move) {
-			if (defender.hp <= defender.maxhp / 2) {
+			if (defender.hp < Math.floor(defender.maxhp / 2)) {
 				return this.chainModify(1.3);
 			}
 		},
 		shortDesc: "30% more damage to foes below half HP.",
+	},
+	magmaarmor: {
+		inherit: true,
+		onUpdate(pokemon) {
+			if (['frz', 'frb'].includes(pokemon.status)) {
+				this.add('-activate', pokemon, 'ability: Magma Armor');
+				pokemon.cureStatus();
+			}
+		},
+		onImmunity(type, pokemon) {
+			if (type === 'frz' || type === 'frb') return false;
+		},
+		shortDesc: "This Pokemon cannot be frozen or frostbitten. Gaining this Ability while affected cures it.",
+	},
+	sandstream: {
+		inherit: true,
+		onImmunity(type) {
+			if (type === 'sandstorm') return false;
+		},
+		shortDesc: "On switch-in, this Pokemon summons Sandstorm. Immune to Sandstorm.",
+	},
+	sandspit: {
+		inherit: true,
+		onImmunity(type) {
+			if (type === 'sandstorm') return false;
+		},
+		shortDesc: "When this Pokemon is hit by an attack, the effect of Sandstorm begins. Immune to Sandstorm.",
+	},
+	snowwarning: {
+		inherit: true,
+		onImmunity(type) {
+			if (type === 'hail') return false;
+		},
+	},
+	slushrush: {
+		inherit: true,
+		onImmunity(type) {
+			if (type === 'hail') return false;
+		},
+		shortDesc: "If Hail or Snow is active, this Pokemon's Speed is doubled. Immune to Hail.",
+	},
+	toxicdebris: {
+		inherit: true,
+		onDamagingHit(damage, target, source, move) {
+			const side = source.isAlly(target) ? source.side.foe : source.side;
+			const toxicSpikes = side.sideConditions['toxicspikes'];
+			if (move.category === 'Physical' && !source.hasItem('protectivepads') && !source.hasAbility('longreach') &&
+				(!toxicSpikes || toxicSpikes.layers < 2)) {
+				this.add('-activate', target, 'ability: Toxic Debris');
+				side.addSideCondition('toxicspikes', target);
+			}
+		},
+	},
+	stakeout: {
+		inherit: true,
+		onModifyAtk(atk, attacker, defender) {
+			if (defender.activeTurns < 2) {
+				this.debug('Stakeout boost');
+				return this.chainModify([5325, 4096]);
+			}
+		},
+		onModifySpA(atk, attacker, defender) {
+			if (defender.activeTurns < 2) {
+				this.debug('Stakeout boost');
+				return this.chainModify([5325, 4096]);
+			}
+		},
+		shortDesc: "This Pokemon's attacking stat is 1.3x against a target that switched in this turn or last turn.",
+	},
+	icescales: {
+		inherit: true,
+		onSourceModifyDamage(damage, source, target, move) {
+			if (move.category === 'Special' || move.overrideDefensiveStat === 'spd') {
+				return this.chainModify(0.5);
+			}
+		},
+		shortDesc: "This Pokemon receives 1/2 damage from special attacks and attacks that target Sp. Def.",
 	},
 	affection: {
 		onModifyAtkPriority: 5,
@@ -587,13 +576,9 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		shortDesc: "This Pokemon's offensive stat is multiplied by 1.5 while using a Fairy-type attack.",
 	},
 	antigravity: {
-		onModifyMovePriority: -5,
-		onModifyMove(move) {
-			if (!move.ignoreImmunity) move.ignoreImmunity = {};
-			if (move.ignoreImmunity !== true) {
-				move.ignoreImmunity['Sound'] = true;
-				move.ignoreImmunity['Ground'] = true;
-			}
+		onAnyNegateImmunity(pokemon, type) {
+			if (this.activePokemon !== this.effectState.target || !pokemon.hasType('Cosmic')) return;
+			if (type === 'Sound' || (type === 'Ground' && pokemon.isGrounded())) return false;
 		},
 		flags: {},
 		name: "Anti-Gravity",
@@ -767,6 +752,9 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		shortDesc: "+1 Sp. Atk on KO. Once per switch-in.",
 	},
 	clayform: {
+		onImmunity(type) {
+			if (type === 'sandstorm') return false;
+		},
 		onWeather(target, source, effect) {
 			if (target.effectiveWeather() !== effect.id) return;
 			if (effect.id === 'sandstorm') {
@@ -776,7 +764,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		flags: {},
 		name: "Clay Form",
 		rating: 1.5,
-		shortDesc: "If Sandstorm is active, this Pokemon heals 1/8 of its max HP each turn.",
+		shortDesc: "If Sandstorm is active, this Pokemon heals 1/8 of its max HP each turn. Immune to Sandstorm.",
 	},
 	cometstorm: {
 		onTryHit(target, source, move) {
@@ -943,7 +931,9 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	},
 	ethereal: {
 		onTryHit(target, source, move) {
-			if (!move.flags.contact) return;
+			if (target === source || !this.checkMoveMakesContact(move, source, target) || !target.runImmunity(move)) {
+				return;
+			}
 			if (target.abilityState.etherealLost) return;
 			if (move.smartTarget) {
 				move.smartTarget = false;
@@ -1023,7 +1013,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		onDamagingHitOrder: 1,
 		onDamagingHit(damage, target, source, move) {
 			if (this.checkMoveMakesContact(move, source, target, true)) {
-				if (this.randomChance(3, 10)) {
+				if (this.randomChance(1, 2)) {
 					source.addVolatile('partiallytrapped', source, this.dex.getActiveMove('Infestation'));
 				}
 			}
@@ -1031,7 +1021,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		flags: {},
 		name: "Hive Body",
 		rating: 2.5,
-		shortDesc: "30% to inflict Infestation when hit by a contact move.",
+		shortDesc: "50% to inflict Infestation when hit by a contact move.",
 	},
 	icyveins: {
 		onBasePowerPriority: 21,
@@ -1137,12 +1127,12 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	leechingfangs: {
 		onAfterMoveSecondarySelf(pokemon, target, move) {
 			if (this.checkMoveMakesContact(move, pokemon, target, false) && move.flags.bite) {
-				this.heal(pokemon.maxhp / 8, pokemon, pokemon);
+				this.heal(Math.floor(target.maxhp / 8), pokemon, target, 'drain');
 			}
 		},
 		flags: {},
 		name: "Leeching Fangs",
-		shortDesc: "After making contact with a biting move, holder gains 1/8 of the max HP.",
+		shortDesc: "After making contact with a biting move, holder heals 1/8 of the target's max HP.",
 		rating: 3.5,
 	},
 	lightaura: {
@@ -1214,7 +1204,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		onDamagingHitOrder: 1,
 		onDamagingHit(damage, target, source, move) {
 			if (this.checkMoveMakesContact(move, source, target, true)) {
-				if (this.randomChance(3, 10)) {
+				if (this.randomChance(1, 2)) {
 					source.addVolatile('partiallytrapped', source, this.dex.getActiveMove('Whirlpool'));
 				}
 			}
@@ -1222,7 +1212,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		flags: {},
 		name: "Maelstrom",
 		rating: 5,
-		shortDesc: "Prevents grounded foes from switching out. 30% to Whirlpool when hit by a contact move.",
+		shortDesc: "Prevents grounded foes from switching out. 50% to Whirlpool when hit by a contact move.",
 	},
 	maestro: {
 		onModifyAtkPriority: 5,
@@ -1413,6 +1403,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	},
 	regrowth: {
 		onResidual(target, source, effect) {
+			if (!target.activeTurns) return;
 			let negBoosts = false;
 			let i: BoostID;
 			for (i in target.boosts) {
@@ -1449,27 +1440,31 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		shortDesc: "This Pokemon's offensive stat is multiplied by 1.5 while using a Dark-type attack.",
 	},
 	scorchscale: {
-		onHit(target, source, move) {
-			if (move.priority > 0.1 && move.category !== 'Status') {
-				source.trySetStatus('brn', target);
-			}
+		onTryHit(target, source, move) {
+			if (target === source || move.category === 'Status' || move.priority <= 0.1) return;
+			if (!this.checkMoveMakesContact(move, source, target)) return;
+			source.trySetStatus('brn', target);
 		},
 		flags: { breakable: 1 },
 		name: "Scorch Scale",
 		rating: 2.5,
-		shortDesc: "Burns any foe that uses priority attacks on it.",
+		shortDesc: "Burns any foe that makes contact with a priority attack, before it hits.",
 	},
 	sharpshooter: {
 		onSourceAccuracy(accuracy, target, source, move) {
-			if (!move.flags.contact) {
+			if (move.category !== 'Status' && !move.flags['contact']) {
 				return true;
 			}
 			return accuracy;
 		},
+		onModifyMovePriority: 1,
+		onModifyMove(move) {
+			if (move.category !== 'Status' && !move.flags['contact']) move.tracksTarget = move.target !== 'scripted';
+		},
 		flags: {},
 		name: "Sharp Shooter",
 		rating: 4,
-		shortDesc: "Non-contact moves used by this Pokemon will always hit.",
+		shortDesc: "Non-contact attacks used by this Pokemon always hit and can't be redirected.",
 	},
 	spellcaster: {
 		onModifyAtkPriority: 5,
@@ -1811,6 +1806,9 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		shortDesc: "This Pokemon receives 1/2 damage from wind moves. Its own have 1.3x power.",
 	},
 	wintergift: {
+		onImmunity(type) {
+			if (type === 'hail') return false;
+		},
 		onSwitchInPriority: -2,
 		onStart(pokemon) {
 			this.singleEvent('WeatherChange', this.effect, this.effectState, pokemon);
@@ -1845,7 +1843,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		flags: { failroleplay: 1, noreceiver: 1, noentrain: 1, notrace: 1, breakable: 1 },
 		name: "Winter Gift",
 		rating: 1,
-		shortDesc: "If user is Cherrim-Orion and Hail or Snow is active, it and allies' Sp. Atk and Sp. Def are 1.5x.",
+		shortDesc: "If user is Cherrim-Orion and Hail or Snow is active, it and allies' Sp. Atk and Sp. Def are 1.5x. Immune to Hail.",
 	},
 	cartographer: {
 		onSwitchInPriority: -2,
@@ -1883,7 +1881,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	},
 	deepchill: {
 		onDamagingHit(damage, target, source, move) {
-			if (move.category === 'Special') {
+			if (move.category === 'Special' && !source.hasItem('protectivepads') && !source.hasAbility('longreach')) {
 				if (this.randomChance(3, 10)) {
 					source.trySetStatus('frz', target);
 				}
@@ -2017,7 +2015,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		onBasePower(basePower, attacker, defender, move) {
 			return this.chainModify(1.4);
 		},
-		onAfterMove(source, target, move) {
+		onAfterMoveSecondarySelf(source, target, move) {
 			if (move.category === 'Physical') this.boost({ atk: -1 }, source, source);
 			if (move.category === 'Special') this.boost({ spa: -1 }, source, source);
 		},
@@ -2041,7 +2039,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	feedback: {
 		onDamagingHitOrder: 1,
 		onDamagingHit(damage, target, source, move) {
-			if (move.category === 'Special') {
+			if (move.category === 'Special' && !source.hasItem('protectivepads') && !source.hasAbility('longreach')) {
 				this.damage(source.baseMaxhp / 8, source, target);
 			}
 		},
@@ -2053,7 +2051,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	retribution: {
 		onDamagingHitOrder: 1,
 		onDamagingHit(damage, target, source, move) {
-			if (move.category === 'Special') {
+			if (move.category === 'Special' && !source.hasItem('protectivepads') && !source.hasAbility('longreach')) {
 				this.damage(source.baseMaxhp / 8, source, target);
 			}
 		},
@@ -2065,7 +2063,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	forcefield: {
 		onDamagingHitOrder: 1,
 		onDamagingHit(damage, target, source, move) {
-			if (move.category === 'Special') {
+			if (move.category === 'Special' && !source.hasItem('protectivepads') && !source.hasAbility('longreach')) {
 				this.damage(source.baseMaxhp / 8, source, target);
 			}
 		},
