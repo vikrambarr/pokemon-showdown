@@ -331,7 +331,7 @@ export const Fusions: { [gen: number]: FusionTables } = {
 				onModifyMove(move, attacker, defender) {
 					if (attacker.m.fusion) {
 						if (attacker.transformed) return;
-						if (move.category === 'Status' && (!move.stallingMove || ['endure', 'allyswitch'].includes(move.id))) return;
+						if (move.category === 'Status' && move.id !== 'kingsshield') return;
 						const targetForme = move.category !== 'Status' ? 'blade' : 'shield';
 						if ((this.effectState.forme || 'shield') === targetForme) return;
 						this.add('-activate', attacker, 'ability: Stance Change');
@@ -727,7 +727,7 @@ export const Fusions: { [gen: number]: FusionTables } = {
 				onBeforeMove(attacker, defender, move) {
 					if (attacker.m.fusion) {
 						if (attacker.transformed) return;
-						if (move.category === 'Status' && (!move.stallingMove || ['endure', 'allyswitch'].includes(move.id))) return;
+						if (move.category === 'Status' && move.id !== 'kingsshield') return;
 						const targetForme = move.category !== 'Status' ? 'blade' : 'shield';
 						if ((this.effectState.forme || 'shield') === targetForme) return;
 						this.add('-activate', attacker, 'ability: Stance Change');

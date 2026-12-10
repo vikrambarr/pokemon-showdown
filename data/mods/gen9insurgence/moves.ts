@@ -50,7 +50,7 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 			Object.assign(target.side.slotConditions[target.position]['futuremove'], futureMoveData);
 			if (source.hasAbility('periodicorbit')) {
 				if (!target.side.addSlotCondition(target, 'orbitalfuturemove')) return false;
-				Object.assign(target.side.slotConditions[target.position]['orbitalfuturemove'], { ...futureMoveData, duration: 5 });
+				Object.assign(target.side.slotConditions[target.position]['orbitalfuturemove'], { ...futureMoveData, duration: 6 });
 			}
 			this.add('-start', source, 'move: Future Sight');
 			return this.NOT_FAIL;
@@ -78,7 +78,7 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 			Object.assign(target.side.slotConditions[target.position]['futuremove'], futureMoveData);
 			if (source.hasAbility('periodicorbit')) {
 				if (!target.side.addSlotCondition(target, 'orbitalfuturemove')) return false;
-				Object.assign(target.side.slotConditions[target.position]['orbitalfuturemove'], { ...futureMoveData, duration: 5 });
+				Object.assign(target.side.slotConditions[target.position]['orbitalfuturemove'], { ...futureMoveData, duration: 6 });
 			}
 			this.add('-start', source, 'Doom Desire');
 			return this.NOT_FAIL;
@@ -364,8 +364,20 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 					success = true;
 				}
 			}
-			this.field.clearTerrain();
+			if (this.gen > 7) this.field.clearTerrain();
 			return success;
+		},
+	},
+	dig: {
+		inherit: true,
+		condition: {
+			inherit: true,
+			onInvulnerability(target, source, move) {
+				if (['earthquake', 'magnitude', 'fissure'].includes(move.id)) {
+					return;
+				}
+				return false;
+			},
 		},
 	},
 	mortalspin: {
@@ -538,7 +550,8 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		priority: 0,
 		flags: { contact: 1, protect: 1, mirror: 1, nonsky: 1, metronome: 1 },
 		onEffectiveness(typeMod, target, type) {
-			return 1;
+			if (!target) return 1;
+			return type === target.getTypes()[0] ? 1 : 0;
 		},
 		target: "normal",
 		type: "Normal",
@@ -678,11 +691,17 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		basePower: 105,
 		category: "Special",
 		name: "Lunar Cannon",
-		desc: "This attack charges on the first turn and executes on the second. If the user is holding a Power Herb or the weather is New Moon, the move completes in one turn.",
-		shortDesc: "Charges turn 1. Hits turn 2. No charge in new moon.",
+		desc: "This attack charges on the first turn and executes on the second. Power is halved if the weather is Sunny Day or Desolate Land and the user is not holding Utility Umbrella. If the user is holding a Power Herb or the weather is New Moon, the move completes in one turn.",
+		shortDesc: "Charges turn 1. Hits turn 2. No charge in new moon. Weak in sun.",
 		pp: 10,
 		priority: 0,
 		flags: { charge: 1, protect: 1, mirror: 1, metronome: 1, nosleeptalk: 1, failinstruct: 1 },
+		onBasePower(basePower, pokemon, target) {
+			if (['sunnyday', 'desolateland'].includes(pokemon.effectiveWeather())) {
+				this.debug('weakened by weather');
+				return this.chainModify(0.5);
+			}
+		},
 		onTryMove(attacker, defender, move) {
 			if (attacker.removeVolatile(move.id)) {
 				return;
@@ -755,7 +774,12 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 
 			if (Object.keys(this.dex.data.Pokedex).includes(deltaID)) {
 				const deltaSpecies = this.dex.species.get(deltaID);
+				const stats = { ...pokemon.storedStats };
+				const baseStats = pokemon.baseStoredStats;
 				if (pokemon.formeChange(deltaSpecies, this.effect)) {
+					pokemon.storedStats = stats;
+					pokemon.baseStoredStats = baseStats;
+					pokemon.speed = stats.spe;
 					let abilitySlot = 0;
 					if (deltaSpecies.abilities[1]) abilitySlot++;
 					if (deltaSpecies.abilities['H']) abilitySlot++;
@@ -895,7 +919,7 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		pp: 5,
 		priority: 0,
 		flags: {
-			contact: 1, charge: 1, protect: 1, mirror: 1, distance: 1,
+			contact: 1, charge: 1, protect: 1, mirror: 1, gravity: 1, distance: 1,
 			metronome: 1, nosleeptalk: 1, noassist: 1, failinstruct: 1,
 		},
 		onModifyMove(move, source) {

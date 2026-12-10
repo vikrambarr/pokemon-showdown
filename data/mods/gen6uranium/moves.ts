@@ -18,10 +18,4 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 			this.heal(target.maxhp);
 		},
 	},
-	sleeptalk: {
-		inherit: true,
-		onTryHit(pokemon) {
-			return !pokemon.volatiles['choicelock'] && !pokemon.volatiles['encore'];
-		},
-	},
 };

@@ -15,6 +15,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (megaForme) {
 				pokemon.illusion.setSpecies(megaForme, effect);
 				this.add('detailschange', pokemon, pokemon.illusion.getUpdatedDetails());
+				pokemon.illusion.setSpecies(pokemon.illusion.baseSpecies);
 				this.add('-mega', pokemon, megaForme.name, megaForme.requiredItem);
 			}
 			return false;
@@ -41,7 +42,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 	},
 	orbitalfuturemove: {
 		name: 'orbitalfuturemove',
-		duration: 5,
+		duration: 6,
 		onResidualOrder: 3,
 		onEnd(target) {
 			const data = this.effectState;

@@ -56,6 +56,7 @@ declare module '../sim/dex-conditions' {
 		onIllusionFormeChange?: (this: Battle, pokemon: Pokemon) => void;
 		onSwitchOutPriority?: number;
 		onConvertStatus?: StatusHook;
+		onFoeCureStatus?: StatusHook;
 		onGroundedImmunity?: PokemonHook;
 		onTryTerrain?: (this: Battle, target: Pokemon | Side | Battle) => boolean | void;
 	}

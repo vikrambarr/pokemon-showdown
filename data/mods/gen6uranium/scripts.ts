@@ -8,5 +8,4 @@ export const Scripts: ModdedBattleScriptsData = {
 		Parent.init!.call(this);
 		copyEngine(this, 'gen9uranium', EFFECT_TABLES);
 	},
-	queue: Parent.queue,
 };

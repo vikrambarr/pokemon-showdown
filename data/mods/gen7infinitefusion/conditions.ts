@@ -15,6 +15,12 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			return spe;
 		},
 	},
+	slp: {
+		inherit: true,
+		onSwitchIn(target) {
+			this.effectState.time = this.effectState.startTime;
+		},
+	},
 	confusion: {
 		inherit: true,
 		onBeforeMove(pokemon) {

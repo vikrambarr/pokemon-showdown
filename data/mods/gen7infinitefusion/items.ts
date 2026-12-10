@@ -43,6 +43,18 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			}
 		},
 	},
+	chilanberry: {
+		inherit: true,
+		onSourceModifyDamage(damage, source, target, move) {
+			if (move.type === 'Normal' && (!target.volatiles['substitute'] || move.flags['bypasssub'])) {
+				if (target.eatItem()) {
+					this.debug('-50% reduction');
+					this.add('-enditem', target, this.effect, '[weaken]');
+					return this.chainModify(0.5);
+				}
+			}
+		},
+	},
 	chopleberry: {
 		inherit: true,
 		onSourceModifyDamage(damage, source, target, move) {
@@ -85,22 +97,6 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 					this.add('-enditem', target, this.effect, '[weaken]');
 					return this.chainModify(0.5);
 				}
-			}
-		},
-	},
-	deepseascale: {
-		inherit: true,
-		onModifySpD(spd, pokemon) {
-			if (pokemon.baseSpecies.name === 'Clamperl' && !pokemon.m.fusion) {
-				return this.chainModify(2);
-			}
-		},
-	},
-	deepseatooth: {
-		inherit: true,
-		onModifySpA(spa, pokemon) {
-			if (pokemon.baseSpecies.name === 'Clamperl' && !pokemon.m.fusion) {
-				return this.chainModify(2);
 			}
 		},
 	},
@@ -191,20 +187,6 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			}
 		},
 	},
-	metalpowder: {
-		inherit: true,
-		onModifyDef(def, pokemon) {
-			if (pokemon.species.name === 'Ditto' && !pokemon.transformed) {
-				return this.chainModify(1.5);
-			}
-		},
-		onModifySpDPriority: 2,
-		onModifySpD(spd, pokemon) {
-			if (pokemon.species.name === 'Ditto' && !pokemon.transformed) {
-				return this.chainModify(1.5);
-			}
-		},
-	},
 	occaberry: {
 		inherit: true,
 		onSourceModifyDamage(damage, source, target, move) {
@@ -279,13 +261,6 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 				}
 			}
 		},
-	},
-	safetygoggles: {
-		inherit: true,
-		onImmunity(type, pokemon) {
-			if (type === 'sandstorm' || type === 'hail') return false;
-		},
-		onTryHit: undefined,
 	},
 	shucaberry: {
 		inherit: true,

@@ -24,12 +24,7 @@ const eeveeabilities: { [k: string]: string } = {
 
 export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTable = {
 	venomous: {
-		onSourceModifySetStatus(status, target, source, effect) {
-			if (effect?.id === 'toxicspikes') return;
-			if (this.dex.countsAs('Conditions', status.id, 'psn')) return this.dex.conditions.get('tox');
-		},
-		onModifySetStatus(status, target, source, effect) {
-			if (effect?.id !== 'toxicspikes') return;
+		onSourceModifySetStatus(status) {
 			if (this.dex.countsAs('Conditions', status.id, 'psn')) return this.dex.conditions.get('tox');
 		},
 		flags: {},
@@ -43,16 +38,16 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 			if (type === 'hail') return false;
 		},
 	},
-	noguard: {
+	magicguard: {
 		inherit: true,
-		onAnyInvulnerability(target, source, move) {
-			if (move && !move.ohko && (source === this.effectState.target || target === this.effectState.target)) return 0;
+		onSetStatus(status, target, source, effect) {
+			if (effect?.id === 'toxicspikes') return false;
 		},
-		onAnyAccuracy(accuracy, target, source, move) {
-			if (move && !move.ohko && (source === this.effectState.target || target === this.effectState.target)) {
-				return true;
-			}
-			return accuracy;
+	},
+	sandstream: {
+		inherit: true,
+		onImmunity(type, pokemon) {
+			if (type === 'sandstorm') return false;
 		},
 	},
 	baddreams: {
@@ -77,6 +72,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		inherit: true,
 		onTryBoost(boost, target, source, effect) {},
 		onModifyMove(move) {},
+		flags: { breakable: 1 },
 		onModifyAccuracyPriority: -1,
 		onModifyAccuracy(accuracy) {
 			if (typeof accuracy !== 'number') return;
@@ -170,15 +166,14 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		rating: 3.5,
 	},
 	ancientpresence: {
-		onModifyMove(move, pokemon, target) {
+		onModifyMove(move) {
 			move.forceSTAB = true;
-			if (!target?.hp) return;
-			const curType = target.getTypes();
-			target.setType('???');
-			if (target.runImmunity(move.type)) {
-				move.type = '???';
-			}
-			target.setType(curType);
+		},
+		onAnyNegateImmunity(pokemon, type) {
+			if (this.activeMove && this.activePokemon === this.effectState.target && pokemon !== this.effectState.target) return false;
+		},
+		onAnyEffectiveness(typeMod, target, type, move) {
+			if (move === this.activeMove && this.activePokemon === this.effectState.target && target !== this.effectState.target) return 0;
 		},
 		flags: {},
 		name: "Ancient Presence",
@@ -196,26 +191,27 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		rating: 5,
 	},
 	blazeboost: {
-		onModifyTypePriority: -5,
-		onModifyType(move, pokemon, target) {
+		onAfterMoveSecondarySelf(pokemon, target, move) {
 			if (move.category === 'Status' || move.type !== 'Fire') return;
-			this.boost({ spa: 1, atk: 1, spe: 1 }, pokemon);
+			pokemon.addVolatile('blazeboost');
 			if (pokemon.species.id === 'emolgadelta') {
 				pokemon.formeChange('emolgadeltafired');
 			}
+			this.boost({ spa: 1, atk: 1, spe: 1 }, pokemon);
 		},
 		onDamagingHit(damage, target, source, move) {
-			if (target.species.id !== 'emolgadeltafired') return;
+			if (!target.volatiles['blazeboost']) return;
 			if (this.checkMoveMakesContact(move, source, target)) {
 				if (this.randomChance(1, 10)) {
 					source.trySetStatus('brn', target);
 				}
 			}
 		},
+		condition: {},
 		flags: {},
 		name: "Blaze Boost",
 		shortDesc: "Fire moves boost user's stats. May burn on contact.",
-		desc: "If a Fire-type move is selected, the user will receive a +1 attack, sp. attack, and speed boost. If user is Emolga-Delta, using a Fire-type move transforms it into Emolga-Delta-Fired and adds a 10% chance to burn opponents on contact.",
+		desc: "After this Pokemon hits with a Fire-type attack, its Attack, Special Attack, and Speed are raised by 1 stage. Once that has happened, contact moves against it have a 10% chance to burn the attacker. If this Pokemon is Emolga-Delta, it becomes Emolga-Delta-Fired.",
 		rating: 4,
 	},
 	chlorofury: {
@@ -223,16 +219,13 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 			pokemon.addVolatile('chlorofury');
 		},
 		condition: {
-			duration: 3,
 			onStart(pokemon) {
-				if (pokemon.side.totalFainted) {
-					this.boost({ spe: 1, spa: pokemon.side.totalFainted }, pokemon);
-				}
+				this.effectState.fainted = pokemon.side.totalFainted;
+				this.effectState.duration = this.effectState.fainted ? 2 : 1;
+				this.boost({ spe: 1, spa: this.effectState.fainted }, pokemon);
 			},
 			onEnd(pokemon) {
-				if (pokemon.side.totalFainted) {
-					this.boost({ spe: -1, spa: -pokemon.side.totalFainted }, pokemon);
-				}
+				this.boost({ spe: -1, spa: -this.effectState.fainted }, pokemon);
 			},
 		},
 		flags: {},
@@ -242,7 +235,13 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	},
 	etherealshroud: {
 		onTryHit(target, source, move) {
-			if (target !== source && ['Normal', 'Fighting'].includes(move.type) && move.category !== 'Status') {
+			if (target === source) return;
+			if (['forestscurse', 'trickortreat'].includes(move.id)) {
+				this.add('-immune', target, '[from] ability: Ethereal Shroud');
+				return null;
+			}
+			if (typeof move.ignoreImmunity === 'object' && move.ignoreImmunity[move.type]) return;
+			if (['Normal', 'Fighting'].includes(move.type) && move.category !== 'Status') {
 				this.add('-activate', target, 'ability: Ethereal Shroud');
 				return null;
 			}
@@ -260,6 +259,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	},
 	eventhorizon: {
 		onDamagingHit(damage, target, source, move) {
+			if (source.volatiles['substitute']) return;
 			if (this.checkMoveMakesContact(move, source, target)) {
 				source.addVolatile('trapped', target, move, 'trapper');
 			}
@@ -290,7 +290,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		},
 		onBasePowerPriority: 23,
 		onBasePower(basePower, pokemon, target, move) {
-			if (move.typeChangerBoosted === this.effect) return this.chainModify([4915, 4096]);
+			if (move.typeChangerBoosted === this.effect) return this.chainModify(this.gen > 6 ? [4915, 4096] : [5325, 4096]);
 		},
 		flags: {},
 		name: "Foundry",
@@ -353,7 +353,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		},
 		onBasePowerPriority: 23,
 		onBasePower(basePower, pokemon, target, move) {
-			if (move.typeChangerBoosted === this.effect) return this.chainModify([4915, 4096]);
+			if (move.typeChangerBoosted === this.effect) return this.chainModify(this.gen > 6 ? [4915, 4096] : [5325, 4096]);
 		},
 		flags: {},
 		name: "Intoxicate",
@@ -362,17 +362,8 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		rating: 4,
 	},
 	irrelephant: {
-		onModifyMove(move, pokemon, target) {
-			if (!target?.hp) return;
-			const curType = target.getTypes();
-			target.setType('???');
-			move.ignoreImmunity = {};
-			for (const type of this.dex.types.all()) {
-				if (target.runImmunity(type.name)) {
-					move.ignoreImmunity[type.name] = true;
-				}
-			}
-			target.setType(curType);
+		onAnyNegateImmunity(pokemon, type) {
+			if (this.activeMove && this.activePokemon === this.effectState.target && pokemon !== this.effectState.target) return false;
 		},
 		flags: {},
 		name: "Irrelephant",
@@ -380,20 +371,17 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		rating: 4,
 	},
 	lernean: {
-		onUpdate(pokemon) {
+		onResidualOrder: 1,
+		onResidual(pokemon) {
 			if (!pokemon.hp || pokemon.transformed) return;
-			const formeOrder = ['-Nine', '-Eight', '-Seven', '-Six', ''];
-			const targetForme = Math.ceil((pokemon.hp / pokemon.maxhp) * 5) - 1;
-			let formeIndex = formeOrder.indexOf('-' + pokemon.species.name.split('-').pop()!);
-			if (formeIndex === -1) formeIndex = 4;
-			if (formeIndex > targetForme) {
-				for (const name of ['Hydreigon-Mega', 'Hydroupa']) {
-					if (pokemon.species.name.startsWith(name)) {
-						pokemon.formeChange(name + formeOrder[targetForme], this.effect, true);
-					}
-					if (pokemon.m.fusion?.startsWith(name)) {
-						pokemon.fusionChange(name + formeOrder[targetForme], this.effect);
-					}
+			const heads = [80, 60, 40, 20].filter(percent => Math.floor(100 * pokemon.hp / pokemon.maxhp) <= percent).length;
+			for (const name of ['Hydreigon-Mega', 'Hydroupa']) {
+				const formes = [name + '', name + '-Six', name + '-Seven', name + '-Eight', name + '-Nine'];
+				if (formes.includes(pokemon.species.name) && formes.indexOf(pokemon.species.name) < heads) {
+					pokemon.formeChange(formes[heads], this.effect, true);
+				}
+				if (formes.includes(pokemon.m.fusion) && formes.indexOf(pokemon.m.fusion) < heads) {
+					pokemon.fusionChange(formes[heads], this.effect);
 				}
 			}
 		},
@@ -423,20 +411,11 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 				}
 			}
 		},
-		onBasePower(basePower, pokemon, target, move) {
-			if (
-				!['Hydreigon-Mega', 'Hydroupa'].some(item => pokemon.species.name.includes(item) || pokemon.m.fusion?.includes(item))
-			) return;
-			for (const name of ['Hydreigon-Mega', 'Hydroupa']) {
-				const formes = [name + '', name + '-Six', name + '-Seven', name + '-Eight', name + '-Nine'];
-
-				const index = formes.indexOf(pokemon.species.name);
-				if (index >= 0) {
-					const nhits = 5 + index;
-					if (move.multihit !== nhits) return;
-					return this.chainModify((1.15 + (0.075 * (nhits - 5))) / nhits);
-				}
-			}
+		onModifyDamage(damage, pokemon, target, move) {
+			if (!this.effectState.move || typeof move.multihit !== 'number') return;
+			const nhits = move.multihit;
+			const bonus = 0.15 + 0.075 * (nhits - 5);
+			return this.chainModify([Math.round((1 / nhits + 2 * bonus * (nhits - move.hit) / (nhits * (nhits - 1))) * 4096), 4096]);
 		},
 		onSourceDamagingHit(damage, target, pokemon, move) {
 			if (
@@ -472,26 +451,21 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		onStart(target) {
 			this.add('-activate', target, 'ability: Omnitype');
 		},
-		onTryHit(source, target, move) {
-			source.setType([
+		onType(types, pokemon) {
+			return [...types, ...[
 				'Bug', 'Dark', 'Dragon', 'Electric',
 				'Fairy', 'Fighting', 'Fire', 'Flying',
 				'Ghost', 'Grass', 'Ground', 'Ice', 'Normal',
 				'Poison', 'Psychic', 'Rock', 'Steel', 'Water',
-			]);
+			].filter(type => !types.includes(type))];
 		},
-		onFoeAfterMove(source, target, move) {
-			const pokemon = this.effectState.target;
-			pokemon.setType(pokemon.baseTypes);
+		onModifySTAB(stab, source, target, move) {
+			if (!move.forceSTAB && !source.terastallized && !source.types.includes(move.type)) return 1;
 		},
-		onImmunity(type, pokemon) {
-			if (type === 'hail') return false;
-		},
-		flags: { breakable: 1, failroleplay: 1, noreceiver: 1, noentrain: 1, notrace: 1, failskillswap: 1 },
+		flags: { breakable: 1, failroleplay: 1, noreceiver: 1, noentrain: 1, failskillswap: 1 },
 		name: "Omnitype",
-		shortDesc: "When defending, the user has every type.",
+		shortDesc: "The user has every type.",
 		rating: 4,
-		countsAs: 'levitate',
 	},
 	pendulum: {
 		onStart(pokemon) {
@@ -667,23 +641,12 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		rating: 3,
 	},
 	shadowsynergy: {
-		onModifyAtkPriority: 5,
-		onModifyAtk(atk, attacker, defender, move) {
-			if (move.type === 'Dark') {
-				this.debug('Shadow Synergy boost');
-				return this.chainModify(1.5);
-			}
-		},
-		onModifySpAPriority: 5,
-		onModifySpA(atk, attacker, defender, move) {
-			if (move.type === 'Dark') {
-				this.debug('Shadow Synergy boost');
-				return this.chainModify(1.5);
-			}
+		onModifyMove(move) {
+			if (move.type === 'Dark') move.forceSTAB = true;
 		},
 		flags: {},
 		name: "Shadow Synergy",
-		shortDesc: "This Pokemon's offensive stat is multiplied by 1.5 while using a Dark-type attack.",
+		shortDesc: "This Pokemon's Dark-type attacks have STAB.",
 		rating: 2,
 	},
 	sleet: {
@@ -700,12 +663,6 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		num: 0,
 	},
 	spectraljaws: {
-		onBasePowerPriority: 19,
-		onBasePower(basePower, attacker, defender, move) {
-			if (move.flags.bite) {
-				return this.chainModify(1.3);
-			}
-		},
 		onModifyMove(move, pokemon) {
 			if (move.flags.bite) {
 				move.category = 'Special';
@@ -713,7 +670,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		},
 		flags: {},
 		name: "Spectral Jaws",
-		shortDesc: "Biting moves have 1.3x power and become Special.",
+		shortDesc: "Biting moves become Special.",
 		rating: 3,
 	},
 	speedswap: {
@@ -781,17 +738,15 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 			pokemon.addVolatile('unleafed');
 		},
 		condition: {
-			duration: 0,
-			durationCallback(pokemon) {
-				return pokemon.side.totalFainted + 2;
-			},
 			onStart(pokemon) {
-				if (pokemon.side.totalFainted) {
+				this.effectState.fainted = pokemon.side.totalFainted;
+				this.effectState.duration = this.effectState.fainted + 1;
+				if (this.effectState.fainted) {
 					this.boost({ atk: 1, def: 1, spa: 1, spd: 1, spe: 1 });
 				}
 			},
 			onEnd(pokemon) {
-				if (pokemon.side.totalFainted) {
+				if (this.effectState.fainted) {
 					this.boost({ atk: -1, def: -1, spa: -1, spd: -1, spe: -1 });
 				}
 			},
@@ -802,8 +757,8 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	},
 	vampiric: {
 		onAfterMoveSecondarySelf(pokemon, target, move) {
-			if (this.checkMoveMakesContact(move, pokemon, target, false)) {
-				this.heal(pokemon.lastDamage / 4, pokemon, pokemon);
+			if (move.totalDamage && this.checkMoveMakesContact(move, pokemon, target, false)) {
+				this.heal(move.totalDamage / 4, pokemon, pokemon);
 			}
 		},
 		flags: {},
@@ -812,23 +767,24 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		rating: 3.5,
 	},
 	vaporization: {
-		onTryHit(target, source, move) {
-			if (target !== source && move.type === 'Water') {
-				this.add('-immune', target, '[from] ability: Vaporization');
-				return null;
-			}
+		onAnyTryMove(source, target, move) {
+			if (move.type !== 'Water') return;
+			if (move.category === 'Status' && !['normal', 'any', 'adjacentAlly', 'adjacentFoe'].includes(move.target)) return;
+			this.add('-fail', source, move, '[from] ability: Vaporization', `[of] ${this.effectState.target}`);
+			this.attrLastMove('[still]');
+			return null;
 		},
 		onResidual(pokemon) {
-			if (!pokemon.hp) return;
+			if (!pokemon.hp || this.getAllActive().find(active => active.hasAbility('vaporization')) !== pokemon) return;
 			for (const target of this.getAllActive()) {
 				if (!target?.hp) continue;
-				if (target.hasType('Water') && !(target.teraType === 'Stellar' && target.terastallized)) {
+				if ((target.hasType('Water') || target.hasAbility('dryskin')) && !(target.teraType === 'Stellar' && target.terastallized)) {
 					this.damage(target.maxhp / 8, target, pokemon);
 				}
 			}
 		},
 		name: "Vaporization",
-		shortDesc: "Vaporizes Water-type attacks and damages water types.",
+		shortDesc: "Targeted Water moves fail. Water types and Dry Skin lose 1/8 HP each turn.",
 		flags: { breakable: 1 },
 		rating: 3.5,
 	},

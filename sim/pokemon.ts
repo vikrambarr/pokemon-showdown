@@ -1704,11 +1704,13 @@ export class Pokemon {
 	/** Unlike clearStatus, gives cure message */
 	cureStatus(silent = false) {
 		if (!this.hp || !this.status) return false;
+		const status = this.getStatus();
 		this.battle.add('-curestatus', this, this.status, silent ? '[silent]' : '[msg]');
 		if (countsAs(this.battle.dex, 'Conditions', this.status, 'slp') && this.removeVolatile('nightmare')) {
 			this.battle.add('-end', this, 'Nightmare', '[silent]');
 		}
 		this.setStatus('');
+		this.battle.runEvent('CureStatus', this, null, null, status);
 		return true;
 	}
 

@@ -26,7 +26,7 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		priority: 0,
 		flags: { protect: 1, mirror: 1, metronome: 1 },
 		onModifyMove(move, pokemon, target) {
-			if (target?.effectiveWeather() === 'Fallout') move.accuracy = 100;
+			if (target?.effectiveWeather() === 'fallout') move.accuracy = true;
 		},
 		onEffectiveness(typeMod, target, type) {
 			if (type === 'Nuclear') return 1;
@@ -43,7 +43,7 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		shortDesc: "Scatters coins.",
 		pp: 20,
 		priority: 0,
-		flags: { contact: 1, protect: 1, mirror: 1, punch: 1, metronome: 1 },
+		flags: { protect: 1, mirror: 1, metronome: 1 },
 		onHit(target, source, move) {
 			source.side.addSideCondition(this.dex.conditions.get('scatteredcoins'));
 		},
@@ -74,16 +74,13 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		basePower: 90,
 		category: "Physical",
 		name: "Infernal Blade",
-		desc: "This move's type effectiveness against a Pokemon with the Fairy type is changed to be super effective no matter what this move's type is. Has a 10% chance to burn.",
-		shortDesc: "10% chance to burn. Always super effective on Fairy.",
+		desc: "If this move is Fire type, its effectiveness against the Fairy type is 4x. Has a 10% chance to burn. Thaws the user.",
+		shortDesc: "10% chance to burn. 4x effective against Fairy.",
 		pp: 10,
 		priority: 0,
-		flags: { contact: 1, protect: 1, mirror: 1, metronome: 1, slicing: 1 },
-		onEffectiveness(typeMod, target, type) {
-			if (target?.hasType('Fairy')) {
-				if (type === 'Fairy') return 1;
-				else return 0;
-			}
+		flags: { contact: 1, protect: 1, mirror: 1, defrost: 1, metronome: 1, slicing: 1 },
+		onEffectiveness(typeMod, target, type, move) {
+			if (type === 'Fairy' && move.type === 'Fire') return 2;
 		},
 		secondary: {
 			chance: 10,
@@ -95,7 +92,7 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 	},
 	laserpulse: {
 		accuracy: 100,
-		basePower: 80,
+		basePower: 90,
 		category: "Special",
 		name: "Laser Pulse",
 		shortDesc: "Type is random pick of Fire, Ice, and Electric",
@@ -121,14 +118,20 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		basePower: 65,
 		category: "Special",
 		name: "Nuclear Wind",
-		shortDesc: "5% chance to summon Fallout.",
+		shortDesc: "3% chance to summon Fallout. Can't miss in Fallout.",
 		pp: 10,
 		priority: 0,
-		onHit(source) {
-			if (this.randomChance(1, 20)) this.field.setWeather('fallout');
-		},
 		flags: { protect: 1, mirror: 1 },
-		target: "normal",
+		onModifyMove(move, pokemon, target) {
+			if (target?.effectiveWeather() === 'fallout') move.accuracy = true;
+		},
+		secondary: {
+			chance: 3,
+			onHit(target, source) {
+				this.field.setWeather('fallout', source);
+			},
+		},
+		target: "allAdjacentFoes",
 		type: "Nuclear",
 		contestType: "Beautiful",
 	},
@@ -195,8 +198,8 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		basePower: 0,
 		category: "Status",
 		name: "Sticky Terrain",
-		desc: "For 5 turns, the terrain becomes Sticky Terrain. During the effect, grounded Pokemon cannot be hit by moves with priority greater than 0, unless the target is an ally. Camouflage transforms the user into a Normal type. Fails if the current terrain is Sticky Terrain.",
-		shortDesc: "5 turns. Grounded: immune to priority.",
+		desc: "For 5 turns, the terrain becomes Sticky Terrain. During the effect, moves with priority greater than 0 used by grounded Pokemon fail. Camouflage transforms the user into a Normal type. Fails if the current terrain is Sticky Terrain.",
+		shortDesc: "5 turns. Grounded Pokemon can't use priority moves.",
 		pp: 10,
 		priority: 0,
 		flags: { nonsky: 1, metronome: 1 },
@@ -215,8 +218,8 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 				if (effect && (effect.priority <= 0.1 || effect.target === 'self')) {
 					return;
 				}
-				if (target.isSemiInvulnerable() || target.isAlly(source)) return;
-				if (!target.isGrounded()) {
+				if (target.isSemiInvulnerable()) return;
+				if (!source.isGrounded()) {
 					const baseMove = this.dex.moves.get(effect.id);
 					if (baseMove.priority > 0) {
 						this.hint("Sticky Terrain doesn't affect Pokémon immune to Ground.");
@@ -248,19 +251,16 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		basePower: 140,
 		category: "Physical",
 		name: "Subduction",
-		desc: "Confuses the user. 100% chance to lower the foes's speed by 2 stages.",
-		shortDesc: "Confuses user. 100% to lower foe's speed by 2 stages.",
+		desc: "Lowers the Speed of all adjacent Pokemon by 2 stages and confuses the user. Can't be used during Gravity.",
+		shortDesc: "Lowers adjacent Pokemon's Speed by 2. Confuses user.",
 		pp: 5,
 		priority: 0,
-		flags: { protect: 1, mirror: 1, metronome: 1, sound: 1, bypasssub: 1 },
+		flags: { protect: 1, mirror: 1, metronome: 1, sound: 1, bypasssub: 1, gravity: 1 },
 		onHit(target, source, move) {
 			source.addVolatile('confusion');
 		},
-		secondary: {
-			chance: 100,
-			boosts: { spe: -2 },
-		},
-		target: "normal",
+		boosts: { spe: -2 },
+		target: "allAdjacent",
 		type: "Ground",
 		contestType: "Tough",
 	},
@@ -270,13 +270,13 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		basePower: 100,
 		category: "Physical",
 		name: "Divine Light",
-		desc: "Power doubles if the last move used by any Pokemon this turn was Sacred Shade.",
-		shortDesc: "Power doubles if used after Sacred Shade this turn.",
+		desc: "Power doubles if the user's ally used Sacred Shade earlier this turn.",
+		shortDesc: "Power doubles if an ally used Sacred Shade this turn.",
 		pp: 15,
 		priority: 0,
 		flags: { protect: 1, mirror: 1, defrost: 1, metronome: 1 },
 		onBasePower(basePower, pokemon) {
-			if (this.lastSuccessfulMoveThisTurn === 'sacredshade') {
+			if (pokemon.allies().some(ally => ally.moveThisTurn === 'sacredshade')) {
 				this.debug('double power');
 				return this.chainModify(2);
 			}
@@ -292,13 +292,13 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		basePower: 100,
 		category: "Special",
 		name: "Sacred Shade",
-		desc: "Power doubles if the last move used by any Pokemon this turn was Divine Light.",
-		shortDesc: "Power doubles if used after Divine Light this turn.",
+		desc: "Power doubles if the user's ally used Divine Light earlier this turn.",
+		shortDesc: "Power doubles if an ally used Divine Light this turn.",
 		pp: 15,
 		priority: 0,
 		flags: { protect: 1, mirror: 1, metronome: 1 },
 		onBasePower(basePower, pokemon) {
-			if (this.lastSuccessfulMoveThisTurn === 'divinelight') {
+			if (pokemon.allies().some(ally => ally.moveThisTurn === 'divinelight')) {
 				this.debug('double power');
 				return this.chainModify(2);
 			}
@@ -342,7 +342,7 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		basePower: 100,
 		category: "Physical",
 		name: "Glacial Spear",
-		desc: "If this attack does not miss, the effects of Reflect, Light Screen, and Aurora Veil end for the target's side of the field before damage is calculated. Always lands a critical hit. Ignores opponent's abilities. Fails if you have more than 1 of Baitatao, Leviathao, or Krakanao on your team.",
+		desc: "If this attack hits, the effects of Reflect, Light Screen, and Aurora Veil end for the target's side of the field after damage is dealt. Always lands a critical hit. Ignores opponent's abilities. Fails if you have more than 1 of Baitatao, Leviathao, or Krakanao on your team.",
 		shortDesc: "Destroys screens, always crits, ignores abilities.",
 		pp: 10,
 		priority: 0,
@@ -360,9 +360,11 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 				this.attrLastMove('[still]');
 				return null;
 			}
-			source.side.removeSideCondition('reflect');
-			source.side.removeSideCondition('lightscreen');
-			source.side.removeSideCondition('auroraveil');
+		},
+		onAfterHit(target) {
+			target.side.removeSideCondition('reflect');
+			target.side.removeSideCondition('lightscreen');
+			target.side.removeSideCondition('auroraveil');
 		},
 		target: "normal",
 		type: "Ice",
@@ -390,12 +392,9 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 				return null;
 			}
 		},
-		secondary: {
-			chance: 100,
-			boosts: {
-				def: -1,
-				evasion: -1,
-			},
+		boosts: {
+			def: -1,
+			evasion: -1,
 		},
 		target: "normal",
 		type: "Dark",

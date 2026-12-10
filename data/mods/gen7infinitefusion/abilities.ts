@@ -93,6 +93,14 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 			}
 		},
 	},
+	illusion: {
+		inherit: true,
+		onBeforeSwitchIn(pokemon) {
+			pokemon.illusion = null;
+			const last = pokemon.side.pokemon.length - 1;
+			if (last > pokemon.position) pokemon.illusion = pokemon.side.pokemon[last];
+		},
+	},
 	keeneye: {
 		inherit: true,
 		onModifyMove: undefined,

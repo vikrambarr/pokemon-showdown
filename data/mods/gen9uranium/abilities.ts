@@ -1,4 +1,50 @@
 export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTable = {
+	competitive: {
+		inherit: true,
+		onAfterEachBoost(boost, target, source, effect) {
+			if (!source || target === source) {
+				return;
+			}
+			let statsLowered = false;
+			let i: BoostID;
+			for (i in boost) {
+				if (boost[i]! < 0) {
+					statsLowered = true;
+				}
+			}
+			if (statsLowered) {
+				this.boost({ spa: 2 }, target, target, null, false, true);
+			}
+		},
+	},
+	damp: {
+		inherit: true,
+		onAnyTryMove(target, source, effect) {
+			if (['explosion', 'fissionburst', 'mindblown', 'mistyexplosion', 'selfdestruct'].includes(effect.id)) {
+				this.attrLastMove('[still]');
+				this.add('cant', this.effectState.target, 'ability: Damp', effect, `[of] ${target}`);
+				return false;
+			}
+		},
+	},
+	defiant: {
+		inherit: true,
+		onAfterEachBoost(boost, target, source, effect) {
+			if (!source || target === source) {
+				return;
+			}
+			let statsLowered = false;
+			let i: BoostID;
+			for (i in boost) {
+				if (boost[i]! < 0) {
+					statsLowered = true;
+				}
+			}
+			if (statsLowered) {
+				this.boost({ atk: 2 }, target, target, null, false, true);
+			}
+		},
+	},
 	aerilate: {
 		inherit: true,
 		onModifyType(move, pokemon) {
@@ -67,7 +113,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	acceleration: {
 		onBasePowerPriority: 7,
 		onBasePower(basePower, attacker, defender, move) {
-			if (move.priority > 0) {
+			if (move.priority > 0 && !['instantcrush', 'suddenstrike'].includes(move.id)) {
 				this.debug('Acceleration boost');
 				return this.chainModify(1.5);
 			}
@@ -91,7 +137,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		},
 		onBasePowerPriority: 23,
 		onBasePower(basePower, pokemon, target, move) {
-			if (move.typeChangerBoosted === this.effect) return this.chainModify([4915, 4096]);
+			if (move.typeChangerBoosted === this.effect) return this.chainModify(this.gen > 6 ? [4915, 4096] : [5325, 4096]);
 		},
 		flags: {},
 		name: "Atomizate",
@@ -100,8 +146,11 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		rating: 4,
 	},
 	bloodlust: {
+		onAfterMoveSecondarySelfPriority: -1,
 		onAfterMoveSecondarySelf(pokemon, target, move) {
-			this.heal(pokemon.lastDamage / 6, pokemon, pokemon);
+			if (move.totalDamage && !pokemon.forceSwitchFlag) {
+				this.heal(move.totalDamage / 6, pokemon);
+			}
 		},
 		flags: {},
 		name: "Blood Lust",
@@ -110,38 +159,38 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	},
 	chernobyl: {
 		onStart(source) {
-			this.field.setWeather('fallout');
+			if (this.field.setWeather('fallout')) this.field.weatherState.duration = 0;
+		},
+		onEnd(pokemon) {
+			if (this.field.weather !== 'fallout' || this.field.weatherState.duration) return;
+			for (const target of this.getAllActive()) {
+				if (target !== pokemon && target.hasAbility('chernobyl')) return;
+			}
+			this.field.clearWeather();
 		},
 		flags: {},
 		name: "Chernobyl",
-		shortDesc: "On switch-in, this Pokemon summons Fallout.",
+		shortDesc: "On switch-in, summons Fallout until this Pokemon leaves the field.",
 		rating: 4,
 		num: 0,
 	},
 	deepfreeze: {
-		onDamagingHit(damage, target, source, move) {
-			if (this.checkMoveMakesContact(move, source, target)) {
-				if (this.randomChance(3, 10)) {
-					source.trySetStatus('frz', target);
-				}
-			}
-		},
 		flags: {},
 		name: "Deep Freeze",
-		shortDesc: "30% chance a Pokemon making contact with this Pokemon will be frozen.",
-		rating: 2,
+		shortDesc: "No competitive use.",
+		rating: 0,
 		num: 0,
 	},
 	disenchant: {
 		onTryHit(target, source, move) {
-			if (target !== source && move.type === 'Fairy') {
+			if (target !== source && move.type === 'Fairy' && move.category !== 'Status') {
 				this.add('-immune', target, '[from] ability: Disenchant');
 				return null;
 			}
 		},
 		flags: { breakable: 1 },
 		name: "Disenchant",
-		shortDesc: "This Pokemon is immune to Fairy-type moves.",
+		shortDesc: "This Pokemon is immune to Fairy-type attacks.",
 		rating: 3.5,
 	},
 	elementalist: {
@@ -167,7 +216,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		},
 		onBasePowerPriority: 23,
 		onBasePower(basePower, pokemon, target, move) {
-			if (move.typeChangerBoosted === this.effect) return this.chainModify([4915, 4096]);
+			if (move.typeChangerBoosted === this.effect) return this.chainModify(this.gen > 6 ? [4915, 4096] : [5325, 4096]);
 		},
 		flags: {},
 		name: "Energizate",
@@ -177,50 +226,60 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	},
 	geigersense: {
 		onSwitchIn(pokemon) {
-			let shouldBoost = false;
-			for (const fieldPokemon of this.getAllPokemon()) {
-				if (fieldPokemon !== pokemon && fieldPokemon.hasType('Nuclear')) shouldBoost = true;
-			}
-			if (shouldBoost) this.boost({ atk: 1, spa: 1 }, pokemon);
+			const foe = pokemon.side.foe.active[pokemon.position];
+			if (foe && !foe.fainted && foe.hasType('Nuclear')) this.boost({ atk: 1, spa: 1 }, pokemon);
 		},
 		flags: {},
 		name: "Geiger Sense",
-		shortDesc: "Raises this Pokemon's Atk and Sp. Atk if a Nuclear-type Pokemon is on the field.",
+		shortDesc: "On switch-in, raises Atk and Sp. Atk by 1 if the opposing Pokemon is Nuclear type.",
 		rating: 3.5,
 	},
 	infuriate: {
-		onDamagingHit(damage, target, source, move) {
-			if (move.category === 'Physical') {
+		onTryHit(target, source, move) {
+			if (target !== source && move.category === 'Physical') {
 				this.boost({ atk: 1 }, target);
 			}
 		},
-		flags: {},
+		flags: { breakable: 1 },
 		name: "Infuriate",
-		shortDesc: "If this Pokemon is hit by a physical attack, its attack is raised by 1 stage.",
+		shortDesc: "Before this Pokemon is hit by a physical attack, its Attack is raised by 1 stage.",
 		rating: 3.5,
 	},
 	lazy: {
 		onSwitchIn(pokemon) {
-			if (pokemon.trySetStatus('slp')) this.add('-activate', pokemon, 'ability: Lazy');
-			pokemon.statusState.time = this.random(2, 4);
-			pokemon.statusState.startTime = pokemon.statusState.time;
+			if (pokemon.volatiles['substitute'] || pokemon.side.getSideCondition('safeguard')) return;
+			if (pokemon.trySetStatus('slp')) {
+				this.add('-activate', pokemon, 'ability: Lazy');
+				pokemon.statusState.time = 3;
+				pokemon.statusState.startTime = 3;
+			}
 		},
 		flags: {},
 		name: "Lazy",
-		shortDesc: "This Pokemon falls asleep on Switch-in.",
+		shortDesc: "On switch-in, this Pokemon falls asleep for 2 turns.",
 		rating: 3.5,
 	},
 	leadskin: {
 		onTryHit(target, source, move) {
-			if (target !== source && move.type === 'Nuclear') {
+			if (target !== source && move.type === 'Nuclear' && move.category !== 'Status') {
 				this.add('-immune', target, '[from] ability: Lead Skin');
 				return null;
 			}
 		},
 		flags: { breakable: 1 },
 		name: "Lead Skin",
-		shortDesc: "This Pokemon is immune to Nuclear-type moves.",
+		shortDesc: "This Pokemon is immune to Nuclear-type attacks.",
 		rating: 3.5,
+	},
+	nightterror: {
+		onFoeCureStatus(status, pokemon) {
+			if (status.id === 'slp') pokemon.trySetStatus('par', this.effectState.target);
+		},
+		flags: {},
+		name: "Night Terror",
+		shortDesc: "Opposing Pokemon that wake up or are cured of sleep become paralyzed.",
+		rating: 3.5,
+		num: 0,
 	},
 	petrify: {
 		onStart(pokemon) {
@@ -294,7 +353,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	soundboost: {
 		onBasePowerPriority: 7,
 		onBasePower(basePower, attacker, defender, move) {
-			if (move.flags.sound) {
+			if (move.flags.sound && move.id !== 'subduction') {
 				this.debug('Sound boost');
 				return this.chainModify(1.3);
 			}
@@ -339,44 +398,31 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		shortDesc: "This Pokemon receives 1/2 damage from special attacks.",
 	},
 	scaleburst: {
-		onDamage(damage, target, source, effect) {
-			this.effectState.checkedAngerShell = !(
-				effect.effectType === "Move" && !effect.multihit &&
-				!(effect.hasSheerForce && source.hasAbility('sheerforce'))
-			);
+		onDamagingHit(damage, target, source, move) {
+			if (this.effectState.burst || target.hp > target.maxhp / 3) return;
+			this.effectState.burst = true;
+			this.boost({ atk: 1, spa: 1, spe: 1, def: -1, spd: -1 }, target, target);
 		},
-		onTryEatItem(item) {
-			const healingItems = [
-				'aguavberry', 'enigmaberry', 'figyberry', 'iapapaberry', 'magoberry', 'sitrusberry', 'wikiberry', 'oranberry', 'berryjuice',
-			];
-			if (healingItems.includes(item.id)) {
-				return this.effectState.checkedAngerShell;
-			}
-			return true;
-		},
-		onAfterMoveSecondary(target, source, move) {
-			this.effectState.checkedAngerShell = true;
-			if (!source || source === target || !target.hp || !move.totalDamage) return;
-			const lastAttackedBy = target.getLastAttackedBy();
-			if (!lastAttackedBy) return;
-			const damage = move.multihit ? move.totalDamage : lastAttackedBy.damage;
-			if (target.hp <= target.maxhp / 3 && target.hp + damage > target.maxhp / 3) {
-				this.boost({ atk: 1, spa: 1, spe: 1, def: -1, spd: -1 }, target, target);
-			}
+		onResidualOrder: 29,
+		onResidual(pokemon) {
+			if (pokemon.hp > pokemon.maxhp / 3) delete this.effectState.burst;
 		},
 		flags: {},
 		name: "Scale Burst",
 		rating: 3,
-		shortDesc: "At 1/3 or less of this Pokemon's max HP: +1 Atk, Sp. Atk, Spe, and -1 Def, Sp. Def.",
+		shortDesc: "When hit at 1/3 max HP or less: +1 Atk, Sp. Atk, Spe, and -1 Def, Sp. Def. Once until healed.",
 	},
 	outeruniverse: {
 		onBeforeSwitchIn(pokemon) {
 			this.field.clearWeather();
 			this.field.clearTerrain();
 			const removeAll = [
-				'reflect', 'lightscreen', 'auroraveil', 'safeguard', 'mist', 'spikes', 'toxicspikes', 'stealthrock', 'stickyweb',
-				'gmaxsteelsurge',
+				'reflect', 'lightscreen', 'auroraveil', 'safeguard', 'mist', 'tailwind', 'spikes', 'toxicspikes', 'stealthrock',
+				'stickyweb', 'gmaxsteelsurge',
 			];
+			for (const pseudoWeather of ['gravity', 'trickroom', 'wonderroom', 'magicroom']) {
+				this.field.removePseudoWeather(pseudoWeather);
+			}
 			for (const side of this.sides) {
 				for (const targetCondition of removeAll) {
 					if (side.removeSideCondition(targetCondition)) {
@@ -388,7 +434,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		flags: {},
 		name: "Outer Universe",
 		rating: 3,
-		shortDesc: "On switch-in clears all hazards, screens, terrain, and weather.",
+		shortDesc: "On switch-in clears all hazards, screens, rooms, terrain, weather, and Gravity.",
 	},
 	innerself: {
 		onSwitchIn(source) {
@@ -396,8 +442,11 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 			for (const pokemon of this.getAllActive()) {
 				pokemon.clearBoosts();
 				pokemon.clearStatus();
+				pokemon.addedType = '';
+				pokemon.side.removeSlotCondition(pokemon, 'futuremove');
+				pokemon.side.removeSlotCondition(pokemon, 'wish');
 				for (const volatile of Object.keys(pokemon.volatiles)) {
-					if (["choicelock", "twoturnmove", "gem"].includes(volatile)) continue;
+					if (["choicelock", "twoturnmove", "gem", "substitute", "perishsong"].includes(volatile)) continue;
 					if (pokemon.isSemiInvulnerable()) continue;
 					pokemon.removeVolatile(volatile);
 				}

@@ -54,7 +54,7 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		inherit: true,
 		onHit(pokemon) {
 			if (!pokemon.volatiles['substitute']) this.boost({ evasion: -1 });
-			const sideConditions = ['reflect', 'lightscreen', 'safeguard', 'mist', 'spikes', 'toxicspikes', 'stealthrock'];
+			const sideConditions = ['reflect', 'lightscreen', 'auroraveil', 'safeguard', 'mist', 'spikes', 'toxicspikes', 'stealthrock', 'stickyweb'];
 			for (const condition of sideConditions) {
 				if (pokemon.side.removeSideCondition(condition)) {
 					this.add('-sideend', pokemon.side, this.dex.conditions.get(condition).name, '[from] move: Defog', `[of] ${pokemon}`);
@@ -150,6 +150,23 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		},
 		onHitSide(side, source) {
 			source.addVolatile('stall');
+		},
+		condition: {
+			inherit: true,
+			onTryHit(target, source, move) {
+				if (move.id === 'feint' || this.dex.moves.get(move.id).priority <= 0) {
+					return;
+				}
+				if (this.checkMoveBypassesProtect(move, source, target)) return;
+				this.add('-activate', target, 'Quick Guard');
+				const lockedmove = source.getVolatile('lockedmove');
+				if (lockedmove) {
+					if (source.volatiles['lockedmove'].duration === 2) {
+						delete source.volatiles['lockedmove'];
+					}
+				}
+				return null;
+			},
 		},
 	},
 	secretpower: {
