@@ -61,6 +61,7 @@ export interface LoadedDex {
 	stale: string[];
 	data: DexLayer;
 	dex: ModdedDex;
+	world?: AnyObject;
 }
 
 export const MAX_FORMATS = 16;
@@ -343,6 +344,7 @@ export function load() {
 		setInterval(() => {
 			if (registeredOn !== Dex) reregister();
 		}, 5 * 1000).unref();
+		await saveWorlds();
 		const pruning = () => void prune().catch(err => Monitor.crashlog(err, 'Pruning dex snapshots'));
 		setInterval(pruning, PRUNE_AGE).unref();
 		pruning();
@@ -726,9 +728,52 @@ export function viewDex(name: string) {
 			ruleset: format.ruleset, banlist: format.banlist,
 			unbanlist: format.unbanlist, restricted: format.restricted,
 		} as FormatData]));
-		genDexes.set(id, make(row, new Map(), new Map(), formats, noEffects(), new Map()));
+		const loaded: LoadedDex = make(row, new Map(), new Map(), formats, noEffects(), new Map());
+		const tables = worldTables(id);
+		if (tables) {
+			const next = id === 'gen9' ? null : viewDex(`gen${Number(id.slice(3)) + 1}`)!;
+			const world = { ...tables, ...(next?.world ? { world: next.world.hash, worldid: next.row.dexid } : {}) };
+			const hash = crypto.createHash('sha256').update(loaded.data.hash + JSON.stringify(world)).digest('hex').slice(0, 20);
+			loaded.world = { hash, ...world };
+		}
+		genDexes.set(id, loaded);
 	}
 	return genDexes.get(id);
+}
+
+function worldTables(id: ID) {
+	try {
+		return JSON.parse(FS(`${Config.dextablespath || '../../play.pokemonshowdown.com/data/tables'}/${id}.json`).readSync());
+	} catch {
+		return null;
+	}
+}
+
+export function worlds() {
+	const hashes: { [dexid: string]: string } = {};
+	for (let gen = 9; gen >= 1; gen--) {
+		const loaded = viewDex(`gen${gen}`)!;
+		if (loaded.world) hashes[loaded.row.dexid] = loaded.world.hash;
+	}
+	return hashes;
+}
+
+async function saveWorlds() {
+	for (let gen = 9; gen >= 1; gen--) {
+		const loaded = viewDex(`gen${gen}`)!;
+		if (!loaded.world) continue;
+		await saveSnapshots(loaded);
+		for (const hash of new Set<string>(Object.values(loaded.world.parts))) {
+			if (savedSnapshots.has(hash)) continue;
+			const data = worldTables(hash as ID);
+			if (!data) continue;
+			await database().query(SQL`INSERT INTO dex_snapshots (${{
+				hash, dexid: loaded.row.dexid, data: JSON.stringify(data), created: Date.now(),
+			}}) ON CONFLICT (hash) DO NOTHING`);
+			await writeSnapshot(hash, data);
+			savedSnapshots.add(hash);
+		}
+	}
 }
 
 function formatOwner(formatid: ID) {
@@ -989,7 +1034,8 @@ export function clientData(loaded: LoadedDex) {
 		if (uploadid) typeSprites[id] = uploadid;
 	}
 	return {
-		hash, dexid: loaded.row.dexid, name: loaded.row.name, mod, ...(parents ? { parents } : {}), species,
+		...loaded.world, hash: loaded.world?.hash || hash,
+		dexid: loaded.row.dexid, name: loaded.row.name, mod, ...(parents ? { parents } : {}), species,
 		Pokedex, Learnsets, FormatsData, ...(evolutions ? { evolutions } : {}),
 		sprites: speciesSprites, ...effects, ...(TypeChart ? { TypeChart } : {}),
 		...(Object.keys(itemSprites).length ? { itemSprites } : {}),
@@ -1005,7 +1051,7 @@ export function saveSnapshot(formatid: string) {
 
 async function saveSnapshots(used?: LoadedDex) {
 	for (const loaded of used ? ancestorsOf(used) : []) {
-		if (savedSnapshots.has(loaded.data.hash)) continue;
+		if (savedSnapshots.has(loaded.world?.hash || loaded.data.hash)) continue;
 		const data = clientData(loaded);
 		await database().query(SQL`INSERT INTO dex_snapshots (${{
 			hash: data.hash, dexid: data.dexid, data: JSON.stringify(data), created: Date.now(),
@@ -1047,12 +1093,15 @@ export async function prune(age = PRUNE_AGE) {
 	if (!Config.usepostgres) return;
 	const before = Date.now() - age;
 	const current = [...currentDexes().values()].map(loaded => loaded.data.hash);
+	const worldHashes = [...genDexes.values()].flatMap(loaded => (
+		loaded.world ? [loaded.world.hash, ...Object.values(loaded.world.parts) as string[]] : []
+	));
 	const battles = [...Rooms.rooms.values()].map(room => (
 		room.battle && room.log.log.find(line => line.startsWith('|dex|'))?.slice(5)
 	));
 	const replays = await (Replays.db as PGDatabase | null)?.query<{ hash: string }>(SQL`
 		SELECT DISTINCT substring(log from '[|]dex[|]([0-9a-f]{20})') AS hash FROM replays WHERE log LIKE '%|dex|%'`) || [];
-	const used = ['', ...current, ...battles, ...replays.map(replay => replay.hash)].filter(hash => typeof hash === 'string');
+	const used = ['', ...current, ...worldHashes, ...battles, ...replays.map(replay => replay.hash)].filter(hash => typeof hash === 'string');
 	const snapshots = await database().query<{ hash: string }>(SQL`WITH RECURSIVE kept AS (
 		SELECT hash FROM dex_snapshots WHERE created > ${before} OR hash IN (${used})
 		UNION SELECT parent.value FROM kept JOIN dex_snapshots USING (hash), jsonb_array_elements_text(

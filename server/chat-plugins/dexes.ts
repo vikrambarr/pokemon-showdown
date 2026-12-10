@@ -386,7 +386,7 @@ function summary(loaded: Dexes.LoadedDex) {
 	return {
 		id: loaded.row.dexid,
 		name: loaded.row.name,
-		hash: loaded.data.hash,
+		hash: loaded.world?.hash || loaded.data.hash,
 		mod: loaded.row.mod,
 		base: Dexes.baseName(loaded.row),
 		parents: loaded.row.parents,
@@ -527,6 +527,9 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 			Dexes.watch(this.connection, data.id);
 			return sent?.get(data.id) === digest ? { id: data.id } : data;
 		});
+	},
+	dexworlds() {
+		return Dexes.worlds();
 	},
 	async dexsearch(target, user) {
 		return { dexes: Dexes.search(target, await Dexes.accountOf(user).catch(() => null)).map(summary) };
