@@ -17,20 +17,31 @@ const eeveeabilities: { [k: string]: string } = {
 	"umbreon": "synchronize",
 	"sylveon": "cutecharm",
 	"espeon": "magicbounce",
-	"glaceon": "snowcloak",
+	"glaceon": "icebody",
 	"jolteon": "voltabsorb",
 	"eeveemega": "proteanmaxima",
 };
 
 export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTable = {
 	venomous: {
-		onSourceModifySetStatus(status) {
+		onSourceModifySetStatus(status, target, source, effect) {
+			if (effect?.id === 'toxicspikes') return;
+			if (this.dex.countsAs('Conditions', status.id, 'psn')) return this.dex.conditions.get('tox');
+		},
+		onModifySetStatus(status, target, source, effect) {
+			if (effect?.id !== 'toxicspikes') return;
 			if (this.dex.countsAs('Conditions', status.id, 'psn')) return this.dex.conditions.get('tox');
 		},
 		flags: {},
 		name: "Venomous",
 		rating: 4,
 		num: -10007,
+	},
+	snowwarning: {
+		inherit: true,
+		onImmunity(type, pokemon) {
+			if (type === 'hail') return false;
+		},
 	},
 	noguard: {
 		inherit: true,
@@ -90,7 +101,8 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 			if (target === source || move.category === 'Status' || move.type !== 'Dark') return;
 			if (!move.auraBooster?.hasAbility('Dark Aura')) move.auraBooster = this.effectState.target;
 			if (move.auraBooster !== this.effectState.target) return;
-			return this.chainModify([source.effectiveWeather() === 'newmoon' ? 6827 : (move.hasAuraBreak ? 3072 : 5448), 4096]);
+			const newMoon = source.effectiveWeather() === 'newmoon';
+			return this.chainModify([move.hasAuraBreak ? (newMoon ? 2458 : 3072) : (newMoon ? 6827 : 5448), 4096]);
 		},
 	},
 	trace: {
@@ -318,6 +330,9 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 				return this.chainModify(2);
 			}
 		},
+		onImmunity(type, pokemon) {
+			if (type === 'hail') return false;
+		},
 		flags: {},
 		name: "Ice Cleats",
 		shortDesc: "If Hail/Snow is active, this Pokemon's Speed is doubled.",
@@ -383,12 +398,13 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 			}
 		},
 		onModifyMove(move, pokemon, target) {
+			this.effectState.move = null;
 			if (
 				!['Hydreigon-Mega', 'Hydroupa'].some(item => pokemon.species.name.includes(item) || pokemon.m.fusion?.includes(item)) ||
-				move.category === "Status" || !move.basePower
+				move.category === "Status" || !move.basePower || move.multihit || move.selfdestruct
 			) return;
 
-			this.effectState.move = { ...move };
+			this.effectState.move = { secondaries: move.secondaries, secondary: move.secondary, boosts: move.self?.boosts };
 
 			delete move.secondaries;
 			delete move.secondary;
@@ -417,6 +433,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 				const index = formes.indexOf(pokemon.species.name);
 				if (index >= 0) {
 					const nhits = 5 + index;
+					if (move.multihit !== nhits) return;
 					return this.chainModify((1.15 + (0.075 * (nhits - 5))) / nhits);
 				}
 			}
@@ -425,8 +442,11 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 			if (
 				['Hydreigon-Mega', 'Hydroupa'].some(item => pokemon.species.name.includes(item) || pokemon.m.fusion?.includes(item))
 			) {
+				if (!this.effectState.move) return;
 				if (move.multihit && typeof (move.multihit) === 'number' && Math.floor(move.multihit - 1) === move.hit) {
-					move = { ...this.effectState.move };
+					move.secondaries = this.effectState.move.secondaries;
+					move.secondary = this.effectState.move.secondary;
+					if (this.effectState.move.boosts) move.self!.boosts = this.effectState.move.boosts;
 				}
 			}
 		},
@@ -463,6 +483,9 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		onFoeAfterMove(source, target, move) {
 			const pokemon = this.effectState.target;
 			pokemon.setType(pokemon.baseTypes);
+		},
+		onImmunity(type, pokemon) {
+			if (type === 'hail') return false;
 		},
 		flags: { breakable: 1, failroleplay: 1, noreceiver: 1, noentrain: 1, notrace: 1, failskillswap: 1 },
 		name: "Omnitype",
@@ -515,7 +538,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		onResidual(target, source, effect) {
 			if (['sunnyday', 'desolateland'].includes(target.effectiveWeather())) {
 				this.heal(target.baseMaxhp / 8);
-			} else if (['raindance', 'primordialsea', 'newmoon'].includes(target.effectiveWeather())) {
+			} else if (['primordialsea', 'newmoon'].includes(target.effectiveWeather())) {
 				return;
 			} else {
 				this.heal(target.baseMaxhp / 16);
@@ -599,7 +622,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	regurgitation: {
 		onAfterMove(source, target, move) {
 			if (source === target || target.fainted || target.isSemiInvulnerable()) return;
-			if (move.category === "Special" && move.target !== "normal") return;
+			if (['protect', 'kingsshield', 'spikyshield'].some(volatile => target.volatiles[volatile])) return;
 			if (!source.species.name.includes('Muk-Delta')) return;
 			const muktype = source.species.name.includes('Muk-Delta-') ? source.species.name.replace('Muk-Delta-', '') : 'Water';
 			if (this.dex.getImmunity(muktype, target)) {
@@ -667,6 +690,9 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		onStart(source) {
 			this.field.setWeather('hail');
 		},
+		onImmunity(type, pokemon) {
+			if (type === 'hail') return false;
+		},
 		flags: {},
 		name: "Sleet",
 		shortDesc: "Hail damage increased while active; summons Hail.",
@@ -692,7 +718,12 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	},
 	speedswap: {
 		onStart(pokemon) {
-			this.field.addPseudoWeather('trickroom');
+			const trickRoom = this.field.pseudoWeather['trickroom'];
+			if (trickRoom) {
+				trickRoom.duration = pokemon.hasItem('trickrock') ? 8 : 5;
+				return;
+			}
+			this.field.addPseudoWeather('trickroom', pokemon);
 		},
 		flags: {},
 		name: "Speed Swap",

@@ -232,9 +232,11 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 			let factor = 0.5;
 			switch (pokemon.effectiveWeather(undefined, true)) {
 			case 'newmoon':
+				factor = 0.667;
+				break;
 			case 'sunnyday':
 			case 'desolateland':
-				factor = 0.667;
+				factor = 0.333;
 				break;
 			case 'raindance':
 			case 'primordialsea':
@@ -832,7 +834,7 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		name: "Permafrost",
 		desc: "Sets up a hazard on the opposing side of the field, with a chance to freeze each opposing Pokemon that switches in, unless it is a Flying-type Pokemon or has the Levitate Ability. Can be used up to five times before failing. Chance of freeze is X/10 where X is the number of layers, chance is doubled in hail/snow. Can be removed from the opposing side if any opposing Pokemon uses Mortal Spin, Rapid Spin, or Defog successfully, is hit by Defog, or a grounded Ice or Fire type Pokemon switches in. Safeguard prevents the opposing party from being frozen on switch-in, but a substitute does not.",
 		shortDesc: "Can freeze grounded foes on switch-in. Max 5 layers.",
-		pp: 20,
+		pp: 15,
 		priority: 0,
 		flags: { reflectable: 1, nonsky: 1, metronome: 1, mustpressure: 1 },
 		sideCondition: 'permafrost',
@@ -873,9 +875,10 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		shortDesc: "Reverts Mega Evolved Pokémon back to their base form.",
 		pp: 30,
 		priority: 0,
-		flags: {},
+		flags: { protect: 1, reflectable: 1 },
 		onHit(target, pokemon) {
-			if (target.species.isMega) target.formeChange(target.baseSpecies.baseSpecies, this.effect, true);
+			if (!target.species.isMega) return false;
+			target.formeChange(target.baseSpecies.baseSpecies, this.effect, true);
 		},
 		target: "any",
 		type: "Normal",
@@ -889,21 +892,21 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		name: "Spirit Away",
 		desc: "This attack takes the target into the air with the user on the first turn and executes on the second. The user and the target cannot make a move between turns, but the target can select a move to use. Fails on the first turn if the target is an ally, if the target has a substitute, or if the target is using Bounce, Dig, Dive, Fly, Phantom Force, Shadow Force, or Sky Drop.",
 		shortDesc: "User and foe fly up turn 1. Damages on turn 2.",
-		pp: 10,
+		pp: 5,
 		priority: 0,
 		flags: {
-			contact: 1, charge: 1, protect: 1, mirror: 1, gravity: 1, distance: 1,
+			contact: 1, charge: 1, protect: 1, mirror: 1, distance: 1,
 			metronome: 1, nosleeptalk: 1, noassist: 1, failinstruct: 1,
 		},
 		onModifyMove(move, source) {
-			if (!source.volatiles['skydrop']) {
+			if (!source.volatiles['spiritaway']) {
 				move.accuracy = true;
 				delete move.flags['contact'];
 			}
 		},
 		onMoveFail(target, source) {
 			if (source.volatiles['twoturnmove']?.duration === 1) {
-				source.removeVolatile('skydrop');
+				source.removeVolatile('spiritaway');
 				source.removeVolatile('twoturnmove');
 				if (target === this.effectState.target) {
 					this.add('-end', target, 'Spirit Away', '[interrupt]');
@@ -963,7 +966,7 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 				return false;
 			},
 			onFaint(target) {
-				if (target.volatiles['skydrop'] && target.volatiles['twoturnmove'].source) {
+				if (target.volatiles['spiritaway'] && target.volatiles['twoturnmove'].source) {
 					this.add('-end', target.volatiles['twoturnmove'].source, 'Spirit Away', '[interrupt]');
 				}
 			},
@@ -973,13 +976,13 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		contestType: "Tough",
 	},
 	wildfire: {
-		accuracy: 75,
+		accuracy: 70,
 		basePower: 0,
 		category: "Status",
 		name: "Wildfire",
 		desc: "Burns the foe. If it is a Grass-type Pokemon, burns all Pokemon in their party weak to fire.",
 		shortDesc: "Burns the target & possibly target's team.",
-		pp: 15,
+		pp: 10,
 		priority: 0,
 		flags: { protect: 1, reflectable: 1, mirror: 1, metronome: 1 },
 		onBenchStatus() {
