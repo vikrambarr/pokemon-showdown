@@ -1441,7 +1441,7 @@ export class User extends Chat.MessageContext {
 		const noThrottle = this.hasSysopAccess() || Config.nothrottle;
 
 		if (message.startsWith('/cmd userdetails') || message.startsWith('>> ') || noThrottle ||
-			(this.registered && message.startsWith('/crq dex'))) {
+			(this.registered && message.startsWith('/crq dex')) || /^\/crq dex(es|home) ?$/.test(message)) {
 			// certain commands are exempt from the queue
 			Monitor.activeIp = connection.ip;
 			Chat.parse(message, room, this, connection);
