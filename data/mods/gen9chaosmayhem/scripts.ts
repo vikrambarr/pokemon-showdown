@@ -75,6 +75,9 @@ export const Scripts: ModdedBattleScriptsData = {
 			...this.data.Abilities.hadronengine,
 			onModifyAtkPriority: hadronengine.onModifyAtkPriority, onModifyAtk: hadronengine.onModifyAtk,
 		};
+		this.data.Abilities.damp = {
+			...this.data.Abilities.damp, onAnyTryMove: this.mod('gen9uranium').data.Abilities.damp.onAnyTryMove,
+		};
 		const infinity: AnyObject = this.mod('gen9infinity').data;
 		for (const id of ['rocksmash', 'wildcharge', 'strength']) {
 			this.data.Moves[`${id}inf`] = { ...infinity.Moves[id], name: `${infinity.Moves[id].name}-Inf`, num: 0 };

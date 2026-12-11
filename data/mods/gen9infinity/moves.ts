@@ -166,17 +166,14 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		category: "Special",
 		name: "Ice Blast",
 		desc: "The target is hit with a sudden blast of freezing energy. This move is strong against Water types.",
-		shortDesc: "10% chance to freeze. Super effective on Water.",
+		shortDesc: "Super effective on Water.",
 		pp: 20,
 		priority: 0,
 		flags: { protect: 1, mirror: 1 },
 		onEffectiveness(typeMod, target, type) {
 			if (type === 'Water') return 1;
 		},
-		secondary: {
-			chance: 10,
-			status: 'frz',
-		},
+		secondary: undefined,
 		target: "normal",
 		type: "Ice",
 	},
@@ -315,7 +312,6 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 					success = true;
 				}
 			}
-			this.field.clearTerrain();
 			return success;
 		},
 		secondary: undefined,
@@ -346,6 +342,24 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		target: "normal",
 		type: "Fire",
 	},
+	trumpsword: {
+		accuracy: 100,
+		basePower: 25,
+		category: "Physical",
+		name: "Trump Sword",
+		desc: "In a flash the user summons sharp swords at the target. It strikes one to four times in a row.",
+		shortDesc: "Hits 1-4 times in one turn.",
+		pp: 10,
+		priority: 1,
+		flags: { protect: 1, mirror: 1 },
+		multihit: [1, 4],
+		onModifyMove(move, pokemon) {
+			move.multihit = pokemon.hasAbility('skilllink') || pokemon.hasItem('loadeddice') ? 4 : this.sample([1, 2, 2, 3, 3, 4, 4]);
+		},
+		secondary: undefined,
+		target: "normal",
+		type: "Steel",
+	},
 	kablow: {
 		accuracy: 100,
 		basePower: 170,
@@ -356,8 +370,19 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		pp: 5,
 		priority: 0,
 		flags: { protect: 1, mirror: 1, metronome: 1, noparentalbond: 1 },
+		onTryMove(source, target, move) {
+			if (move.ignoreAbility) return;
+			for (const pokemon of this.getAllActive()) {
+				if (pokemon.hasAbility('damp')) {
+					this.attrLastMove('[still]');
+					this.add('cant', pokemon, 'ability: Damp', move, `[of] ${source}`);
+					return false;
+				}
+			}
+		},
 		onHit(target, source, move) {
-			for (const side of source.side.foeSidesWithConditions()) {
+			const bounced = source.foes().some(foe => foe.hasAbility('magicbounce') || foe.volatiles['magiccoat']);
+			for (const side of bounced ? [source.side] : source.side.foeSidesWithConditions()) {
 				side.addSideCondition('spikes');
 				side.addSideCondition('toxicspikes');
 			}
@@ -378,7 +403,7 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		priority: 0,
 		flags: { snatch: 1 },
 		onHit(source) {
-			const duration = source.item === 'lightclay' ? 7 : 4;
+			const duration = source.hasItem('lightclay') ? 6 : 4;
 			if (source.side.addSideCondition('reflect')) source.side.sideConditions['reflect'].duration = duration;
 			if (source.side.addSideCondition('lightscreen')) source.side.sideConditions['lightscreen'].duration = duration;
 		},
@@ -395,17 +420,22 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		desc: "The user drains life-force and shares it among your active mons. The power scales with the user's level.",
 		shortDesc: "Does damage equal to the user's level. User recovers 50% of the damage dealt, split among alies.",
 		onDamage(damage, target, source, effect) {
-			if (damage) {
-				const modifier = source.side.active.length;
-				const healAmount = damage * 0.75;
-				for (const pokemon of source.alliesAndSelf()) {
-					this.heal(healAmount / modifier, pokemon, source, "drain");
-				}
+			if (!damage) return;
+			let amount = 3 * Math.round(Math.min(damage, target.hp) / 4);
+			if (target.hasAbility('liquidooze')) {
+				this.damage(amount, source, target, this.dex.abilities.get('liquidooze'));
+				return;
+			}
+			if (source.hasItem('bigroot')) amount = Math.floor(amount * 1.3);
+			const allies = source.alliesAndSelf();
+			if (allies.length > 1) amount = Math.round(amount / 2);
+			for (const pokemon of allies) {
+				this.heal(amount, pokemon, source, "drain");
 			}
 		},
 		pp: 10,
 		priority: 0,
-		flags: { contact: 1, protect: 1, mirror: 1 },
+		flags: { contact: 1, protect: 1, mirror: 1, heal: 1 },
 		secondary: undefined,
 		target: "normal",
 		type: "Water",
@@ -475,7 +505,7 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		inherit: true,
 		basePower: 75,
 		isNonstandard: undefined,
-		flags: { protect: 1, mirror: 1, nonsky: 1, metronome: 1 },
+		flags: { contact: 1, protect: 1, mirror: 1, nonsky: 1, metronome: 1 },
 		volatileStatus: 'smackdown',
 		condition: {
 			noCopy: true,

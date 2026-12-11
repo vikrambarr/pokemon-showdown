@@ -65,6 +65,7 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		onFoeAfterSetStatus(status, target, source, effect) {
 			if (effect.effectType !== 'Move') return;
 			if (target && source === target) return;
+			if (source !== this.effectState.target) return;
 			if (status.id === 'brn') this.boost({ atk: 2 }, source, source, null, false, true);
 		},
 		flags: {},
@@ -107,23 +108,21 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		rating: 5,
 	},
 	supercharged: {
-		onModifyMovePriority: -5,
-		onModifyMove(move) {
-			if (!move.ignoreImmunity) move.ignoreImmunity = {};
-			if (move.ignoreImmunity !== true) {
-				move.ignoreImmunity['Electric'] = true;
-			}
+		onAnyNegateImmunity(pokemon, type) {
+			if (this.activePokemon === this.effectState.target && this.activeMove?.type === type) return false;
 		},
 		onModifyDamage(damage, source, target, move) {
-			if (move && target.hasType('Ground') && move.type === 'Electric') {
-				return this.chainModify(0.5);
+			let modifier = 1;
+			for (const type of target.getTypes()) {
+				if (!this.dex.getImmunity(move.type, type)) modifier /= 2;
 			}
+			if (modifier < 1) return this.chainModify(modifier);
 		},
 		onDamagingHitOrder: 1,
 		onDamagingHit(damage, target, source, move) {
 			if (move.category === 'Special') target.addVolatile('charge');
 		},
-		flags: { breakable: 1 },
+		flags: {},
 		name: "Supercharged",
 		shortDesc: "Electric-type moves hit Ground for resisted; Charges when hit by special move.",
 		rating: 5,
@@ -138,6 +137,17 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 				this.add('-immune', target, '[from] ability: Restless Spirit');
 			}
 			return false;
+		},
+		onTryAddVolatile(status) {
+			if (status.id === 'confusion') return null;
+		},
+		onUpdate(pokemon) {
+			for (const volatile of ['confusion', 'attract', 'taunt']) {
+				if (pokemon.volatiles[volatile]) {
+					this.add('-activate', pokemon, 'ability: Restless Spirit');
+					pokemon.removeVolatile(volatile);
+				}
+			}
 		},
 		onResidualOrder: 9,
 		onResidual(pokemon) {
@@ -159,11 +169,6 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 					}
 					break;
 				}
-			}
-		},
-		onDamagingHit(damage, target, source, move) {
-			if (target.illusion) {
-				this.singleEvent('End', this.dex.abilities.get('Illusion'), target.abilityState, target, source, move);
 			}
 		},
 		onBeforeMove(source, target, move) {

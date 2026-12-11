@@ -7,7 +7,7 @@ const EXCLUDED: { [mod: string]: { [table: string]: string[] } } = {
 	gen9insurgence: { Moves: ['dig'], Abilities: ['illusion', 'trace', 'magicguard'] },
 	gen9uranium: { Abilities: ['illusion', 'defiant', 'competitive'] },
 	gen9infinity: { Moves: ['strength', 'cut', 'wildcharge', 'rocksmash', 'skydrop'] },
-	gen9mariomon: { Conditions: ['frz'] },
+	gen9mariomon: { Abilities: ['runaway'], Conditions: ['frz'] },
 };
 
 export const Scripts: ModdedBattleScriptsData = {
@@ -49,5 +49,36 @@ export const Scripts: ModdedBattleScriptsData = {
 				}
 			}
 		}
+		const grassy: AnyObject = this.data.Moves.grassyterrain.condition!;
+		const infinityGrassy: AnyObject = this.mod('gen9infinity').data.Moves.grassyterrain.condition!;
+		this.data.Moves.grassyterrain = {
+			...this.data.Moves.grassyterrain,
+			condition: {
+				...grassy,
+				onBasePower(basePower, attacker, defender, move) {
+					const terrain = attacker.item !== 'fieldcleats' &&
+						['terraforce', 'anvilsmash', 'webwrecker'].includes(move.id) ? infinityGrassy : grassy;
+					return terrain.onBasePower.call(this, basePower, attacker, defender, move);
+				},
+			},
+		};
+		const moonlight: AnyObject = this.data.Moves.moonlight;
+		const vanillaMoonlight: AnyObject = base.Moves.moonlight;
+		this.data.Moves.moonlight = {
+			...this.data.Moves.moonlight,
+			onHit(pokemon) {
+				const sun = ['sunnyday', 'desolateland'].includes(pokemon.effectiveWeather());
+				return (sun ? vanillaMoonlight : moonlight).onHit.call(this, pokemon);
+			},
+		};
+		const pressure: AnyObject = this.data.Abilities.pressure;
+		const insurgencePressure: AnyObject = this.mod('gen9insurgence').data.Abilities.pressure;
+		this.data.Abilities.pressure = {
+			...this.data.Abilities.pressure,
+			onDeductPP(target, source) {
+				return pressure.onDeductPP.call(this, target, source) &&
+					insurgencePressure.onDeductPP.call(this, target, source);
+			},
+		};
 	},
 };
