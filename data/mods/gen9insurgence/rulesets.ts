@@ -1,8 +1,3 @@
-const megaEeveeMoves = [
-	'fireblast', 'flareblitz', 'thunderbolt', 'voltswitch', 'hydropump', 'scald', 'foulplay', 'pursuit',
-	'psychic', 'psyshock', 'leafblade', 'gigadrain', 'icebeam', 'blizzard', 'moonblast', 'dazzlinggleam',
-];
-
 export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable = {
 	insurgencemod: {
 		effectType: 'Rule',
@@ -11,6 +6,7 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 		onValidateSet(set) {
 			const species = this.dex.species.get(set.species);
 			if (species.prevo !== 'Eevee') return;
+			const megaEeveeMoves = this.dex.data.Scripts.megaEeveeMoves || [];
 			const learnset = this.dex.species.getLearnsetData(species.id).learnset || {};
 			const problems = [];
 			for (const moveName of set.moves) {

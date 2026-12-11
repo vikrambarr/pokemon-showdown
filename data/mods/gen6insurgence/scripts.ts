@@ -5,6 +5,7 @@ export const Scripts: ModdedBattleScriptsData = {
 	inherit: 'gen6',
 	gen: 6,
 	engineRules: Parent.engineRules,
+	megaEeveeMoves: Parent.megaEeveeMoves,
 	formeLinks: Parent.formeLinks,
 	init() {
 		Parent.init!.call(this);

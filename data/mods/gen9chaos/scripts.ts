@@ -18,6 +18,12 @@ const EXCLUDED: { [mod: string]: { [table: string]: string[] } } = {
 export const Scripts: ModdedBattleScriptsData = {
 	gen: 9,
 	inherit: 'gen9',
+	engineRules: ['Insurgence Mod'],
+	megaEeveeMoves: [
+		...Insurgence.megaEeveeMoves!, 'roost', 'bravebird', 'uturn', 'bugbuzz', 'dracometeor', 'dragonclaw', 'flashcannon',
+		'ironhead', 'venomswipe', 'sludgebomb', 'bonemerang', 'earthpower', 'headsmash', 'stealthrock', 'brickbreak',
+		'aurasphere', 'shadowsneak',
+	],
 	fusionMoves: { ...fusionMoves, ...PoAfusionMoves },
 	forecastFormes: Mariomon.forecastFormes,
 	formeLinks: Insurgence.formeLinks,

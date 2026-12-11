@@ -175,10 +175,17 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		num: 0,
 	},
 	deepfreeze: {
+		onDamagingHit(damage, target, source, move) {
+			if (this.checkMoveMakesContact(move, source, target)) {
+				if (this.randomChance(3, 10)) {
+					source.trySetStatus('frz', target);
+				}
+			}
+		},
 		flags: {},
 		name: "Deep Freeze",
-		shortDesc: "No competitive use.",
-		rating: 0,
+		shortDesc: "30% chance a Pokemon making contact with this Pokemon will be frozen.",
+		rating: 2,
 		num: 0,
 	},
 	disenchant: {
