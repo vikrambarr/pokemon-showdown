@@ -829,6 +829,7 @@ export function formatDetails(formatid: string, draft?: AnyObject) {
 		}
 		return ruleTable.has('-tag:allpokemon');
 	};
+	const removed = (table: ListTable, id: ID) => !!loaded.data.lists?.[table]?.removed.includes(id);
 	const isBanned = (kind: string, effect: { id: ID, isNonstandard?: string | null }) =>
 		!effect.isNonstandard || ruleTable.has(`-${kind}:${effect.id}`);
 	const set = {
@@ -851,17 +852,17 @@ export function formatDetails(formatid: string, draft?: AnyObject) {
 	set.name = 'Set';
 	set.species = 'Pikachu';
 	for (const move of dex.moves.all()) {
-		if (!move.exists || legal.move.includes(move.id) || banned.move.includes(move.id)) continue;
+		if (!move.exists || removed('Moves', move.id) || legal.move.includes(move.id) || banned.move.includes(move.id)) continue;
 		if (!validator.checkMove(set, move, {})) legal.move.push(move.id);
 		else if (isBanned('move', move)) banned.move.push(move.id);
 	}
 	for (const ability of dex.abilities.all()) {
-		if (!ability.exists) continue;
+		if (!ability.exists || removed('Abilities', ability.id)) continue;
 		if (!validator.checkAbility(set, ability, {})) legal.ability.push(ability.id);
 		else if (isBanned('ability', ability)) banned.ability.push(ability.id);
 	}
 	for (const item of dex.items.all()) {
-		if (!item.exists || !item.id) continue;
+		if (!item.exists || !item.id || removed('Items', item.id)) continue;
 		if (!validator.checkItem(set, item, {})) legal.item.push(item.id);
 		else if (isBanned('item', item)) banned.item.push(item.id);
 	}
