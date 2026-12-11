@@ -1,8 +1,13 @@
+import { Rulesets } from '../../pokeathlon-rulesets';
+import { fusionMoves } from '../gen9infinitefusion/fusion-moves';
+import { PoAfusionMoves } from './fusion-moves';
+import { Abilities } from '../gen9insurgence/abilities';
+import { Moves } from '../gen9insurgence/moves';
+import { Moves as Soulstones } from '../gen9soulstones/moves';
 import { Scripts as Insurgence } from '../gen9insurgence/scripts';
 import { Scripts as Mariomon } from '../gen9mariomon/scripts';
-import { Scripts as Pokeathlon } from '../gen9pokeathlon/scripts';
 
-const MODS = ['gen9pokeathlon', 'gen9insurgence', 'gen9uranium', 'gen9infinity', 'gen9mariomon', 'gen9infinitefusion'];
+const MODS = ['gen9insurgence', 'gen9uranium', 'gen9infinity', 'gen9mariomon', 'gen9infinitefusion'];
 const EXCLUDED: { [mod: string]: { [table: string]: string[] } } = {
 	gen9insurgence: { Moves: ['dig'], Abilities: ['illusion', 'trace', 'magicguard'] },
 	gen9uranium: { Abilities: ['illusion', 'defiant', 'competitive'] },
@@ -13,10 +18,31 @@ const EXCLUDED: { [mod: string]: { [table: string]: string[] } } = {
 export const Scripts: ModdedBattleScriptsData = {
 	gen: 9,
 	inherit: 'gen9',
-	fusionMoves: Pokeathlon.fusionMoves,
+	fusionMoves: { ...fusionMoves, ...PoAfusionMoves },
 	forecastFormes: Mariomon.forecastFormes,
 	formeLinks: Insurgence.formeLinks,
+	canHaveAbility(set, species, ability) {
+		const limn = this.dex.moves.get('limn');
+		return limn.exists && this.checkCanLearn(limn, species, undefined, set) === null && ability.exists &&
+			!ability.flags.notrace &&
+			!['wonderguard', 'starfall', 'multishot', 'outeruniverse', 'atomizate', 'glitch'].includes(ability.id);
+	},
 	init() {
+		Object.assign(this.data.Rulesets, Rulesets);
+		Object.assign(this.data.Abilities, {
+			etherealshroud: Abilities.etherealshroud, icecleats: Abilities.icecleats, lernean: Abilities.lernean,
+			phototroph: Abilities.phototroph, vampiric: Abilities.vampiric, vaporization: Abilities.vaporization,
+		});
+		Object.assign(this.data.Moves, {
+			achillesheel: Moves.achillesheel, corrode: { ...Soulstones.corrode, pp: 10 }, dragonify: Moves.dragonify,
+			jetstream: Moves.jetstream, lunarcannon: Moves.lunarcannon, medusaray: Moves.medusaray,
+			permafrost: Moves.permafrost, wildfire: Moves.wildfire,
+		});
+		const insurgenceMoves = this.mod('gen9insurgence').data.Moves;
+		Object.assign(this.data.Moves, {
+			courtchange: insurgenceMoves.courtchange, defog: insurgenceMoves.defog, tidyup: insurgenceMoves.tidyup,
+			ragingbull: this.mod('gen9mariomon').data.Moves.ragingbull,
+		});
 		const base: AnyObject = this.mod('gen9').data;
 		const tables = ['Moves', 'Abilities', 'Items', 'Conditions', 'Rulesets'] as const;
 		const own = new Set(tables.flatMap(table => Object.keys(this.data[table])
@@ -31,11 +57,6 @@ export const Scripts: ModdedBattleScriptsData = {
 					const original = base[table][id];
 					const key = `${table}:${id}`;
 					if (entry === original || own.has(key) || EXCLUDED[mod]?.[table]?.includes(id)) continue;
-					if (mod === 'gen9pokeathlon') {
-						target[id] = entry;
-						own.add(key);
-						continue;
-					}
 					if (!taken.has(key)) {
 						taken.set(key, new Set());
 						target[id] = { ...original };

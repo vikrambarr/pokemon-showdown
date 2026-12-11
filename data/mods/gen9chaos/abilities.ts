@@ -942,4 +942,53 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		rating: 3.5,
 		shortDesc: "If Mazetsubo: transforms into Mazetsubo-Despair on KO, gaining spread on single-targetting moves.",
 	},
+	inflatedmuscles: {
+		onResidualOrder: 28,
+		onResidualSubOrder: 2,
+		onResidual(pokemon) {
+			if (pokemon.activeTurns) {
+				this.boost({ atk: 2 });
+			}
+		},
+		onChangeBoost(boost, target) {
+			if (boost.atk && boost.atk + target.boosts.atk > 6) {
+				boost.atk = -12;
+			}
+		},
+		flags: {},
+		name: "Inflated Muscles",
+		rating: 3.5,
+		shortDesc: "+2 Atk. at end of turn, if Atk. would increase past +6, sets to -6.",
+	},
+	mixmixmix: {
+		onDamagePriority: -101,
+		onDamage(damage, target, source, effect) {
+			if (!damage || (target === source && effect?.effectType === 'Move' && effect.category === 'Status')) return;
+			this.effectState.damage = (this.effectState.damage ?? 0) + damage;
+		},
+		onDamagingHitOrder: 1,
+		onDamagingHit(damage, target) {
+			if (!damage || !target.hp || target.volatiles['stockpile']?.layers === 3) return;
+			this.add('-ability', target, 'Mix-Mix-Mix');
+			this.effectState.stockpiling = true;
+			target.addVolatile('stockpile', target);
+			this.effectState.stockpiling = false;
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (this.effectState.stockpiling && effect.id === 'stockpile') {
+				delete boost.def;
+				delete boost.spd;
+			}
+		},
+		onResidualOrder: 30,
+		onResidual(pokemon) {
+			if (!this.effectState.damage) return;
+			this.heal(this.effectState.damage * (1 + (pokemon.volatiles['stockpile']?.layers || 0)) / 10, pokemon);
+			this.effectState.damage = 0;
+		},
+		flags: {},
+		name: "Mix-Mix-Mix",
+		rating: 3.5,
+		shortDesc: "+1 Stockpile counter when hit. Heals 10% of damage taken this turn, + 10% per Stockpile count.",
+	},
 };

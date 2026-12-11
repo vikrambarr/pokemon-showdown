@@ -1483,14 +1483,11 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 			return move.basePower;
 		},
 		onTryHit(target, source, move) {
-			if (source.status && source.status !== 'slp') move.status = source.status;
-		},
-		self: {
-			onHit(pokemon) {
-				if (pokemon.status !== 'slp') {
-					pokemon.cureStatus();
+			if (source.status && source.status !== 'slp') {
+				if (target.trySetStatus(source.status)) {
+					source.cureStatus();
 				}
-			},
+			}
 		},
 		category: "Special",
 		name: "Vengeful Pulse",
@@ -2254,5 +2251,35 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		type: "Psychic",
 		contestType: "Tough",
 		shortDesc: "Sets Psychic Terrain on hit.",
+	},
+	limn: {
+		accuracy: true,
+		basePower: 0,
+		category: "Status",
+		name: "Limn",
+		pp: 1,
+		priority: 0,
+		flags: {
+			bypasssub: 1, allyanim: 1, failencore: 1, nosleeptalk: 1, noassist: 1,
+			failcopycat: 1, failmimic: 1, failinstruct: 1, nosketch: 1,
+		},
+		onHit(target, source) {
+			const ability = this.dex.abilities.get(target.ability);
+			if (source.transformed || !ability || ability.flags.notrace ||
+				["wonderguard", "starfall", "multishot", "outeruniverse", "atomizate", "glitch"].includes(ability.id)) return false;
+			if (!source.setAbility(ability, source)) return false;
+
+			const limnIndex = source.moves.indexOf('limn');
+			if (limnIndex < 0) return false;
+			source.moveSlots.splice(limnIndex, 1);
+			source.baseMoveSlots.splice(limnIndex, 1);
+
+			this.add('-activate', source, 'move: Limn', ability.name);
+			source.baseAbility = ability.id;
+		},
+		target: "normal",
+		type: "Normal",
+		contestType: "Beautiful",
+		shortDesc: "Permanently copy the ability of the target.",
 	},
 };

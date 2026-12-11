@@ -1,6 +1,7 @@
 import { countsAs, type CountsTable } from '../sim/counts-as';
 import { ModdedDex } from '../sim/dex';
 import { Pokemon } from '../sim/pokemon';
+import type { TeamValidator } from '../sim/team-validator';
 
 declare module '../sim/dex' {
 	interface ModdedDex {
@@ -68,6 +69,7 @@ declare global {
 		mysteryGiftMoves?: FusionMoves;
 		forecastFormes?: { [species: string]: string[] };
 		engineRules?: string[];
+		canHaveAbility?: (this: TeamValidator, set: PokemonSet, species: Species, ability: Ability) => boolean;
 		formeLinks?: {
 			[species: string]: { battleOnly?: string, requiredMove?: string, requiredAbility?: string, requiredItem?: string },
 		};
