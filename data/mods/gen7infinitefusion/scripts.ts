@@ -260,6 +260,7 @@ const InnateMoves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 export const Scripts: ModdedBattleScriptsData = {
 	inherit: 'gen7',
 	gen: 7,
+	engineRules: ['Fusions Mod'],
 	fusionMoves: Parent.fusionMoves,
 	mysteryGiftMoves: Parent.mysteryGiftMoves,
 	init() {

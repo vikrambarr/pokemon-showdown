@@ -504,7 +504,7 @@ export const commands: Chat.ChatCommands = {
 		},
 	},
 	dexeshelp: [
-		`/dexes official [dex], [on|off] - Official dexes, like a fangame's, have no limits: on their size, formats, editors, description or sprites. Requires: ~`,
+		`/dexes official [dex], [on|off] - Official dexes, like a fangame's, have no limits: on their size, editors, description or sprites. Requires: ~`,
 		`/dexes deletesprite [dex], [pokemon, item or type], [kind] - Deletes a sprite you uploaded, everywhere it was forked to.`,
 		`/dexes rebuildfiles - Rewrites missing snapshot files from the database. Requires: ~`,
 	],

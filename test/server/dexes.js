@@ -190,9 +190,18 @@ describe('Dexes', () => {
 		for (let i = 1; i < fit; i++) await Dexes.createDex(owner, `Dex ${i}`, 'gen9');
 		assert.equal(Dexes.dataUsed(OWNER), fit * size);
 		await assert.rejects(Dexes.createDex(owner, 'One Too Many', 'gen9'), /dex data storage/);
+		const banlist = Dex.species.all().filter(species => !species.isNonstandard && species.name === species.baseSpecies).map(species => species.name);
+		let formats = 0;
+		await assert.rejects((async () => {
+			for (; ; formats++) await Dexes.putFormat(byName('Dex 0'), { name: `Format ${formats}`, banlist });
+		})(), /dex data storage/);
+		assert(Dexes.dataUsed(OWNER) <= Dexes.MAX_DATA_STORAGE);
+		assert.equal(byName('Dex 0').formats.size, formats + 1);
 		assert.equal(Dexes.dexes.size, fit);
 		assert.equal(Dexes.dataUsed(EDITOR), 0);
-		await Dexes.createDex(editor, 'Editor Dex', 'gen9');
+		const { formatid } = await Dexes.putFormat(await Dexes.createDex(editor, 'Editor Dex', 'gen9'), { name: 'Bans', banlist });
+		assert(banlist.length > 512);
+		assert.equal(Dex.formats.get(formatid).banlist.length, banlist.length);
 	});
 
 	it('should take Pokemon out of a dex and put them back from its world, with their formes', async () => {
@@ -283,7 +292,11 @@ describe('Dexes', () => {
 		assert.equal(renamed.formatid, `mochadexoverused${id('Mocha Dex')}`);
 		assert.equal(Dex.formats.get(formatid).exists, false);
 		({ loaded, formatid } = await Dexes.putFormat(renamed.loaded, { id: renamed.formatid, name: 'OU' }));
-		assert.equal(loaded.formats.size, 1);
+		assert.equal(loaded.formats.size, 2);
+		assert(Dex.formats.get(formatOf('Mocha Dex', 'Custom Game')).debug);
+		await assert.rejects(Dexes.putFormat(loaded, { name: 'Custom Game', ruleset: ['Standard'] }), /can't be changed/);
+		await assert.rejects(Dexes.putFormat(loaded, { id: formatOf('Mocha Dex', 'Custom Game'), name: 'Free' }), /can't be changed/);
+		await assert.rejects(Dexes.deleteFormat(loaded, 'Custom Game'), /can't be deleted/);
 		await assert.rejects(Dexes.createDex(owner, 'Gen 9 Remix', 'gen9'), /can't start with a generation/);
 		assert.equal(Dex.formats.get(formatid).name, '[Mocha Dex] OU');
 		assert.equal(Dexes.battleData(formatid).format.name, '[Mocha Dex] OU');
@@ -927,10 +940,10 @@ describe('Dexes', () => {
 		assert.equal((await validator.validateTeam(Teams.pack([{ ...delta, teraType: 'Cosmic' }]))).charAt(0), '1');
 
 		let custom;
-		({ loaded, formatid: custom } = await Dexes.putFormat(loaded, { name: 'Custom Game', from: 'gen9customgame' }));
+		({ loaded, formatid: custom } = await Dexes.putFormat(loaded, { name: 'Free Game', from: 'gen9customgame' }));
 		assert(Dex.formats.get(custom).debug);
 		assert.equal(Dex.formats.get(custom).battle.trunc, Math.trunc);
-		({ loaded } = await Dexes.putFormat(loaded, { name: 'Custom Game', debug: false }));
+		({ loaded } = await Dexes.putFormat(loaded, { name: 'Free Game', debug: false }));
 		assert.equal(Dex.formats.get(custom).battle, undefined);
 
 		const { copied } = await Dexes.forkEntry(byName('copydex'), loaded, 'Pokedex', 'Venusaur-Delta-Mega');
@@ -1118,7 +1131,7 @@ describe('Dexes', () => {
 
 		let both = await Dexes.createDex(editor, 'Both Dex', `${id('Left Dex')} + ${id('Right Dex')}`);
 		assert.deepEqual(both.row.parents, [id('Left Dex'), id('Right Dex')]);
-		assert.equal(both.formats.size, 0);
+		assert.equal(both.formats.size, 1);
 		assert(both.data.species.includes('sproutle'));
 		assert.notEqual(both.dex.species.get('Sparkit').num, both.dex.species.get('Sproutle').num);
 		assert.deepEqual(both.dex.species.get('Pikachu').types, ['Electric', 'Steel']);

@@ -64,7 +64,7 @@ export interface LoadedDex {
 	world?: AnyObject;
 }
 
-export const MAX_FORMATS = 16;
+const LOCKED_FORMAT = 'Custom Game';
 export const MAX_SPRITE_STORAGE = 10 * 1024 * 1024;
 export const MAX_DATA_STORAGE = 1024 * 1024;
 export const MAX_DEPTH = 8;
@@ -307,10 +307,23 @@ const megabytes = (bytes: number) => (
 	bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, '')} MB`
 );
 
+function formatsSize(loaded: LoadedDex) {
+	return [...loaded.formats].filter(([formatid]) => formatid !== formatID(loaded.row, LOCKED_FORMAT))
+		.reduce((total, [, data]) => total + Buffer.byteLength(JSON.stringify(data)), 0);
+}
+
 export function dataSize(loaded: LoadedDex) {
 	let size = dataSizes.get(loaded.data);
-	if (size === undefined) dataSizes.set(loaded.data, size = Buffer.byteLength(JSON.stringify(loaded.data)));
+	if (size === undefined) {
+		dataSizes.set(loaded.data, size = Buffer.byteLength(JSON.stringify(loaded.data)) + formatsSize(loaded));
+	}
 	return size;
+}
+
+function checkStorage(row: DexRow, used: number) {
+	if (used > MAX_DATA_STORAGE) {
+		throw new Chat.ErrorMessage(`That would use ${megabytes(used)} of ${row.ownername}'s ${megabytes(MAX_DATA_STORAGE)} dex data storage. Remove dexes or edits they don't need first.`);
+	}
 }
 
 function ownedDexes(account: string) {
@@ -578,13 +591,10 @@ function compile(
 	};
 	const hash = crypto.createHash('sha256').update(JSON.stringify(content)).digest('hex').slice(0, 20);
 	const data = { hash, ...content };
-	const size = Buffer.byteLength(JSON.stringify(data));
 	const old = currentDexes().get(row.dexid);
+	const size = Buffer.byteLength(JSON.stringify(data)) + (old ? formatsSize(old) : 0);
 	if (limit && !row.official && mutations.getStore() && (!old || size > dataSize(old))) {
-		const used = dataUsed(row.ownerid, row.dexid) + size;
-		if (used > MAX_DATA_STORAGE) {
-			throw new Chat.ErrorMessage(`That would use ${megabytes(used)} of ${row.ownername}'s ${megabytes(MAX_DATA_STORAGE)} dex data storage. Remove dexes or edits they don't need first.`);
-		}
+		checkStorage(row, dataUsed(row.ownerid, row.dexid) + size);
 	}
 	return data;
 }
@@ -686,6 +696,12 @@ async function reload(dexid: ID, cascade = false) {
 		new Map(editors.map(editor => [editor.accountid, editor.name])),
 		rows.entries, new Map(formats.map(format => [formatID(row, format.data.name), format.data])), effects, uploads, !cascade,
 	) : null;
+	if (loaded) {
+		const from = Dex.formats.get(`gen${loaded.dex.gen}customgame`);
+		loaded.formats.set(formatID(loaded.row, LOCKED_FORMAT), {
+			name: LOCKED_FORMAT, from: from.id, gameType: from.gameType, ruleset: [...from.ruleset], debug: true,
+		} as FormatData);
+	}
 	const old = currentDexes().get(dexid);
 	if (old) {
 		if (mutations.getStore()) releaseDex(old.dex);
@@ -897,7 +913,7 @@ export function formatDetails(formatid: string, draft?: AnyObject) {
 		sources: Object.fromEntries([...ruleTable].filter(([rule, source]) => source && !/^[-+*!]/.test(rule) && !rule.includes(':'))),
 		values: Object.fromEntries(ruleTable.valueRules),
 		...defaults ? { defaults: Object.fromEntries(defaults) } : {},
-		bans, legal, banned, outright,
+		bans, legal, banned, outright, locked: id === formatID(loaded.row, LOCKED_FORMAT),
 	};
 	if (!draft) formatDetailsCache.set(id, { key, details });
 	return details;
@@ -2272,7 +2288,7 @@ function dedent(src: string) {
 
 function validateTiers(loaded: LoadedDex, input: unknown) {
 	if (input === null) return null;
-	if (!isObject(input) || Object.keys(input).length > 5000) {
+	if (!isObject(input)) {
 		throw new Chat.ErrorMessage(`"tiers" must map Pokemon to tiers, like {"pikachu": {"tier": "UU"}}.`);
 	}
 	const tiers: AnyObject = {};
@@ -2301,7 +2317,7 @@ export const setTiers = mutation(async (loaded: LoadedDex, input: AnyObject) => 
 		throw new Chat.ErrorMessage(`"field" must be tier, natDexTier or doublesTier.`);
 	}
 	const names: string[] = Array.isArray(input.species) ? input.species.map(String) : [];
-	if (!input.reset && (!names.length || names.length > 5000)) throw new Chat.ErrorMessage(`Pick some Pokemon.`);
+	if (!input.reset && !names.length) throw new Chat.ErrorMessage(`Pick some Pokemon.`);
 	const tier = input.tier === null || input.tier === undefined ? null : `${input.tier}`;
 	if (!input.format) {
 		if (tier === null) throw new Chat.ErrorMessage(`Pick a tier.`);
@@ -2352,7 +2368,7 @@ function validateFormat(loaded: LoadedDex, input: AnyObject, old?: FormatData): 
 		if (field === 'gameType') {
 			if (!GAME_TYPES.includes(value)) throw new Chat.ErrorMessage(`"gameType" must be one of: ${GAME_TYPES.join(', ')}.`);
 		} else if (FORMAT_LISTS.includes(field)) {
-			if (!Array.isArray(value) || value.length > 512 || value.some(rule => typeof rule !== 'string' || rule.length > 100)) {
+			if (!Array.isArray(value) || value.some(rule => typeof rule !== 'string' || rule.length > 100)) {
 				throw new Chat.ErrorMessage(`"${field}" must be a list of rule names.`);
 			}
 		} else if (FORMAT_FLAGS.includes(field)) {
@@ -2397,14 +2413,16 @@ export const putFormat = mutation(async (loaded: LoadedDex, input: AnyObject) =>
 	const named = [...loaded.formats].find(([, data]) => toID(data.name) === toID(input.name))?.[0];
 	const oldid = typeof input.id === 'string' && loaded.formats.has(toID(input.id)) ? toID(input.id) : named;
 	if (named && named !== oldid) throw new Chat.ErrorMessage(`${loaded.row.name} already has a format called ${input.name}.`);
-	const old = oldid && loaded.formats.get(oldid);
-	if (!loaded.row.official && !old && loaded.formats.size >= MAX_FORMATS) {
-		throw new Chat.ErrorMessage(`A dex can have at most ${MAX_FORMATS} formats.`);
+	if (toID(input.name) === toID(LOCKED_FORMAT) || oldid === formatID(loaded.row, LOCKED_FORMAT)) {
+		throw new Chat.ErrorMessage(`Every dex has a ${LOCKED_FORMAT}, and it can't be changed.`);
 	}
+	const old = oldid && loaded.formats.get(oldid);
 	if (!loaded.row.official && toID(`${loaded.row.name}${input.name}`).length > 40) {
 		throw new Chat.ErrorMessage(`The dex and format names together can be at most 40 letters and numbers.`);
 	}
 	const data = validateFormat(loaded, input, old || undefined);
+	const added = Buffer.byteLength(JSON.stringify(data)) - (old ? Buffer.byteLength(JSON.stringify(old)) : 0);
+	if (!loaded.row.official && added > 0) checkStorage(loaded.row, dataUsed(loaded.row.ownerid) + added);
 	const formatid = formatID(loaded.row, data.name);
 	checkFormats(loaded, loaded.row, [data.name]);
 	if (old) {
@@ -2420,6 +2438,9 @@ export const deleteFormat = mutation(async (loaded: LoadedDex, name: string) => 
 	const formatid = loaded.formats.has(toID(name)) ? toID(name) :
 		[...loaded.formats].find(([, data]) => toID(data.name) === toID(name))?.[0] || toID(name);
 	if (!loaded.formats.has(formatid)) throw new Chat.ErrorMessage(`${loaded.row.name} has no format called "${name}".`);
+	if (formatid === formatID(loaded.row, LOCKED_FORMAT)) {
+		throw new Chat.ErrorMessage(`Every dex has a ${LOCKED_FORMAT}, and it can't be deleted.`);
+	}
 	await database().query(SQL`DELETE FROM dex_formats
 		WHERE dexid = ${loaded.row.dexid} AND formatid = ${toID(loaded.formats.get(formatid)!.name)}`);
 	return save(loaded);
