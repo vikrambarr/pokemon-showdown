@@ -20,11 +20,11 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 			basePower: 10,
 		},
 		onModifyDef(def, pokemon) {
-			if (["Koopa Troopa", "Paratroopa", "Dry Bones", "Hammer Bro"].includes(pokemon.species.name) && !pokemon.transformed) {
+			if (["Koopa Troopa", "Paratroopa", "Hammer Bro"].includes(pokemon.species.baseSpecies) && !pokemon.transformed) {
 				return this.chainModify(2);
 			}
 		},
-		itemUser: ["Koopa Troopa", "Paratroopa", "Dry Bones", "Hammer Bro"],
-		shortDesc: "If held by Koopa Troopa/Paratroopa/Dry Bones/Hammer Bro, its Defense is doubled.",
+		itemUser: ["Koopa Troopa", "Paratroopa", "Hammer Bro"],
+		shortDesc: "If held by Koopa Troopa/Paratroopa/Hammer Bro, its Defense is doubled.",
 	},
 };

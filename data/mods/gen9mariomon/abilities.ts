@@ -7,13 +7,30 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	},
 	angerpoint: {
 		inherit: true,
-		onHit(target, source, move) {
-			if (!target.hp) return;
-			if (move?.effectType === 'Move' && target.getMoveHitData(move).crit) {
-				if (target.species.id === 'wiggler') target.formeChange('Wiggler-Angry');
-				if (target.m.fusion === 'Wiggler') target.fusionChange('Wiggler-Angry');
-				this.boost({ atk: 12 }, target, target);
-			}
+		onSwitchIn(pokemon) {
+			if (pokemon.transformed || !pokemon.hp || pokemon.hp * 100 > pokemon.maxhp * 99) return;
+			if (pokemon.species.id === 'wiggler') pokemon.formeChange('Wiggler-Angry', this.effect, true);
+			if (pokemon.m.fusion === 'Wiggler') pokemon.fusionChange('Wiggler-Angry', this.effect);
+		},
+		onResidualOrder: 29,
+		onResidual(pokemon) {
+			if (pokemon.transformed || !pokemon.hp || pokemon.hp * 100 > pokemon.maxhp * 99) return;
+			if (pokemon.species.id === 'wiggler') pokemon.formeChange('Wiggler-Angry', this.effect, true);
+			if (pokemon.m.fusion === 'Wiggler') pokemon.fusionChange('Wiggler-Angry', this.effect);
+		},
+	},
+	supremeoverlord: {
+		inherit: true,
+		onSwitchIn(pokemon) {
+			if (pokemon.transformed || !pokemon.hp || pokemon.hp * 100 > pokemon.maxhp) return;
+			if (pokemon.species.id === 'bowser') pokemon.formeChange('Bowser-Giga', this.effect, true);
+			if (pokemon.m.fusion === 'Bowser') pokemon.fusionChange('Bowser-Giga', this.effect);
+		},
+		onResidualOrder: 29,
+		onResidual(pokemon) {
+			if (pokemon.transformed || !pokemon.hp || pokemon.hp * 100 > pokemon.maxhp) return;
+			if (pokemon.species.id === 'bowser') pokemon.formeChange('Bowser-Giga', this.effect, true);
+			if (pokemon.m.fusion === 'Bowser') pokemon.fusionChange('Bowser-Giga', this.effect);
 		},
 	},
 	defeatist: {
