@@ -209,7 +209,7 @@ function learnset(input: unknown, dex: ModdedDex, old: AnyObject) {
 }
 
 export function validateEntry(
-	input: AnyObject, dex: ModdedDex, entries: Map<ID, SpeciesEntry>, built = dex, original?: Original
+	input: AnyObject, dex: ModdedDex, entries: Map<ID, SpeciesEntry>, built = dex, original?: Original, source?: SpeciesEntry
 ) {
 	const name = validateName(input.name, 'Pokemon');
 	const speciesid = toID(name);
@@ -224,13 +224,13 @@ export function validateEntry(
 		if (original) throw new Chat.ErrorMessage(`${name} follows its original, so make it static before changing what it inherits from.`);
 		if (official) throw new Chat.ErrorMessage(`${official.name} already exists, so it can't inherit from anything.`);
 		const base = input.inheritsFrom === null ? null : dex.species.get(input.inheritsFrom);
-		if (base && (!base.exists || !dex.data.Pokedex[base.id]?.baseStats)) {
+		if (base && !source && (!base.exists || !dex.data.Pokedex[base.id]?.baseStats)) {
 			throw new Chat.ErrorMessage(`"${input.inheritsFrom}" isn't a Pokemon in the dex's world.`);
 		}
-		inheritsfrom = base ? base.id : null;
+		inheritsfrom = source ? source.inheritsfrom : base ? base.id : null;
 	}
 
-	const data: AnyObject = { ...old?.data, name: official ? official.name : name };
+	const data: AnyObject = { ...(old || source)?.data, name: official ? official.name : name };
 	if (input.evos) {
 		const kept: string[] = (old ? resolveSpecies(dex, old, original) : official)?.evos || [];
 		for (const evo of kept) {
@@ -287,7 +287,7 @@ export function validateEntry(
 
 	const entry: SpeciesEntry = {
 		speciesid, num: old?.num || 0, inheritsfrom, data,
-		learnset: learnset(input.learnset, built, old?.learnset || {}), sprites: old?.sprites || {},
+		learnset: learnset(input.learnset, built, (old || source)?.learnset || {}), sprites: (old || source)?.sprites || {},
 		origin: old?.origin || null, trackdex: old?.trackdex || null, trackid: old?.trackid || null,
 		pinned: old?.pinned || null,
 	};
@@ -298,6 +298,15 @@ export function validateEntry(
 		}
 	}
 	return entry;
+}
+
+export function copySpecies(dex: ModdedDex, entry: SpeciesEntry, original?: Original): SpeciesEntry {
+	const data = original ? resolveSpecies(dex, entry, original) : { ...entry.data };
+	for (const field of [...NOT_INHERITED, ...TIER_FIELDS.keys(), ...LEARNSET_FIELDS, 'sameNumberAs', 'gen']) delete data[field];
+	return {
+		...entry, data, learnset: { ...original?.learnset?.learnset, ...entry.learnset },
+		inheritsfrom: original ? null : dex.data.Pokedex[entry.speciesid] ? entry.speciesid : entry.inheritsfrom,
+	};
 }
 
 export function resolveSpecies(dex: ModdedDex, entry: SpeciesEntry, original?: Original): AnyObject {

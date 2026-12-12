@@ -227,14 +227,27 @@ function changed(entry: AnyObject | undefined, original: AnyObject | undefined) 
 		!UNCOMPARED.has(key) && Dexes.serialize(entry[key]) !== Dexes.serialize(original[key]));
 }
 
+function comparedTo(loaded: Dexes.LoadedDex) {
+	const { official, parents, mod } = loaded.row;
+	return !official && parents.length ? Dexes.baseOf(loaded.row) : fusedEngine(Dex, Dexes.gameOf(mod).currentMod);
+}
+
 function sortedIds(loaded: Dexes.LoadedDex, table: Dexes.Table, layers: Dexes.LoadedDex[]) {
-	const data = loaded.dex.data, game = fusedEngine(Dex, Dexes.gameOf(loaded.row.mod).currentMod).data;
+	const data = loaded.dex.data, base = comparedTo(loaded).data;
 	const ids = table === 'Pokedex' ? loaded.data.species as ID[] : shownIds(loaded, table, layers);
-	const custom = ids.filter(id => !game[table][id]);
-	const modified = ids.filter(id => game[table][id] && (changed(data[table][id], game[table][id]) ||
-		table === 'Pokedex' && (changed(data.Learnsets[id], game.Learnsets[id]) ||
+	const custom = ids.filter(id => !base[table][id]);
+	const own = new Set<string>(Dexes.entriesOf(loaded, table).keys()), world = Dexes.baseOf(loaded.row).data;
+	const edited = (id: string) => table === 'Pokedex' || own.has(id) || changed(world[table][id], base[table][id]);
+	const modified = ids.filter(id => base[table][id] && edited(id) && (changed(data[table][id], base[table][id]) ||
+		table === 'Pokedex' && (changed(data.Learnsets[id], base.Learnsets[id]) ||
 			loaded.entries.get(id)?.data.prevo !== undefined)));
 	return { ids, custom, modified };
+}
+
+function baseIds(loaded: Dexes.LoadedDex, table: Dexes.Table) {
+	if (loaded.row.official || !loaded.row.parents.length) return gameIds(comparedTo(loaded), table);
+	if (table === 'Pokedex') return Dexes.worldSpecies(loaded);
+	return [...new Set(Dexes.parentsOf(loaded).flatMap(parent => shownIds(parent, table)))];
 }
 
 function gameIds(game: ModdedDex, table: Dexes.Table) {
@@ -254,11 +267,10 @@ function countsOf(loaded: Dexes.LoadedDex) {
 	let counts = countsCache.get(loaded);
 	if (counts) return counts;
 	const layers = Dexes.ancestorsOf(loaded);
-	const game = fusedEngine(Dex, Dexes.gameOf(loaded.row.mod).currentMod);
 	counts = COUNTED.map(([table, name]) => {
 		const { ids, custom, modified } = sortedIds(loaded, table, layers);
 		const kept = new Set<string>(ids);
-		const removed = gameIds(game, table).filter(id => !kept.has(id));
+		const removed = baseIds(loaded, table).filter(id => !kept.has(id));
 		return { name, table, total: ids.length, custom: custom.length, modified: modified.length, removed: removed.length };
 	});
 	countsCache.set(loaded, counts);
@@ -269,11 +281,11 @@ function iconsOf(loaded: Dexes.LoadedDex) {
 	let icons = iconsCache.get(loaded);
 	if (icons) return icons;
 	const layers = Dexes.ancestorsOf(loaded);
-	const game = fusedEngine(Dex, Dexes.gameOf(loaded.row.mod).currentMod).data;
 	const ids = loaded.data.species as ID[];
+	const custom = new Set(sortedIds(loaded, 'Pokedex', layers).custom);
 	let left = MAX_ICONS;
 	icons = [
-		(id: ID) => !game.Pokedex[id], (id: ID) => !!game.Pokedex[id] && loaded.entries.has(id), (id: ID) => !!game.Pokedex[id] && !loaded.entries.has(id),
+		(id: ID) => custom.has(id), (id: ID) => !custom.has(id) && loaded.entries.has(id), (id: ID) => !custom.has(id) && !loaded.entries.has(id),
 	].map(group => {
 		const found = [];
 		for (const id of ids) {

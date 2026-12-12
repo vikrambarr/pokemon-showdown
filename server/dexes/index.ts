@@ -16,7 +16,7 @@ import { Tags } from '../../data/tags';
 import * as sprites from './sprites';
 import { Replays } from '../replays';
 import {
-	linkEvolutions, resolveEntries, resolveSpecies, TIER_FIELDS, validateEntry, validateName,
+	copySpecies, linkEvolutions, resolveEntries, resolveSpecies, TIER_FIELDS, validateEntry, validateName,
 	type Origin, type Original, type SpeciesEntry,
 } from './species';
 import {
@@ -238,7 +238,7 @@ function isBase(dex: ModdedDex, table: Table, id: ID) {
 	return !!dex.data[table][id];
 }
 
-function parentsOf(loaded: LoadedDex) {
+export function parentsOf(loaded: LoadedDex) {
 	return loaded.row.parents.map(dexid => currentDexes().get(dexid)).filter(parent => parent) as LoadedDex[];
 }
 
@@ -1529,7 +1529,9 @@ export const putEntries = mutation(async (loaded: LoadedDex, inputs: unknown[]) 
 		if (!isObject(input)) throw new Chat.ErrorMessage(`Each Pokemon needs to be a JSON object, like {"name": "Pikachu"}.`);
 		const old = entries.get(toID(input.name));
 		const original = old?.trackid ? originalOf(old) || undefined : undefined;
-		const entry = named(input, () => validateEntry(input, base, entries, loaded.dex, original));
+		const from = entries.get(toID(input.inheritsFrom));
+		const source = from && copySpecies(base, effectiveOf('Pokedex', from) as SpeciesEntry || from, originalOf(from) || undefined);
+		const entry = named(input, () => validateEntry(input, base, entries, loaded.dex, original, source));
 		if (!entry.num && !base.data.Pokedex[entry.speciesid]) {
 			entry.num = newNum('Pokedex', entries.values());
 		}
@@ -1983,7 +1985,11 @@ export const putEffects = mutation(async (loaded: LoadedDex, table: EffectTable,
 	for (const input of inputs) {
 		const old = effects[table].get(toID(input.name));
 		const original = old?.trackid ? originalEffect(table, old) as EffectEntry || undefined : undefined;
-		const entry = named(input, () => validateEffect(input, table, base, effects[table], lookup, loaded.row.official, original));
+		const from = effects[table].get(toID(input.inheritsFrom));
+		const source = from && effectiveOf(table, from) as EffectEntry || undefined;
+		const entry = named(input, () => validateEffect(
+			input, table, base, effects[table], lookup, loaded.row.official, original, source
+		));
 		if (!base.data[table][entry.effectid]) {
 			entry.num ||= newNum(table, effects[table].values());
 			entry.data.num = entry.num;

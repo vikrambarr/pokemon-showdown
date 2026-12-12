@@ -450,6 +450,15 @@ describe('Dexes', () => {
 		assert.equal(loaded.dex.moves.get('Shield').countsAs, 'protect');
 		assert.equal(loaded.dex.moves.get('Volt Jab').countsAs, undefined);
 
+		({ loaded } = await Dexes.putEffect(loaded, 'Moves', { name: 'Scorch Copy', inheritsFrom: 'Scorch Soak' }));
+		const copy = loaded.effects.Moves.get('scorchcopy');
+		assert.deepEqual([copy.inheritsfrom, copy.data.name, copy.data.type], ['soak', 'Scorch Copy', 'Fire']);
+		assert.deepEqual(copy.slots, loaded.effects.Moves.get('scorchsoak').slots);
+		({ loaded } = await Dexes.putEntry(loaded, { name: 'Voltcopy', inheritsFrom: 'Voltlet' }));
+		assert.deepEqual(loaded.dex.species.get('Voltcopy').types, loaded.dex.species.get('Voltlet').types);
+		assert.deepEqual(loaded.dex.data.Learnsets.voltcopy.learnset, loaded.dex.data.Learnsets.voltlet.learnset);
+		await assert.rejects(Dexes.putEffect(loaded, 'Abilities', { name: 'Blank Ability' }), /needs to be based on another ability/);
+		await assert.rejects(Dexes.putEffect(loaded, 'Items', { name: 'Blank Item' }), /needs to be based on another item/);
 		await assert.rejects(Dexes.putEffect(loaded, 'Moves', { name: 'Scorch Soak', slots: { 'onHit:0': 'Fyre' } }), /isn't a type/);
 		await assert.rejects(Dexes.putEffect(loaded, 'Moves', { name: 'Scorch Soak', onHit: 1 }), /only be changed in official dexes/);
 		await assert.rejects(Dexes.putEffect(loaded, 'Moves', { name: 'Scorch Soak', basePower: 'lots' }), /whole number/);
@@ -1078,7 +1087,7 @@ describe('Dexes', () => {
 		assert.deepEqual(get('childdex').dex.species.get('Pikachu').types, ['Electric', 'Fire']);
 		const [summary] = await require('../../dist/server/chat-plugins/dexes').crqHandlers.dexes.call({ connection: {} }, 'child dex', editor);
 		const pokedex = summary.counts.find(count => count.table === 'Pokedex');
-		assert.deepEqual([pokedex.custom, pokedex.modified], [1, 1]);
+		assert.deepEqual([pokedex.custom, pokedex.modified], [0, 1]);
 		await Dexes.setSpecies(get('childdex'), Dexes.findSpecies(get('childdex'), ['Bulbasaur']), false);
 		assert(!get('childdex').data.species.includes('bulbasaur'));
 		assert(get('parentdex').data.species.includes('bulbasaur'));

@@ -59,6 +59,8 @@ const BLANK: { [table in EffectTable]: AnyObject } = {
 	Conditions: {},
 };
 
+const BASED: EffectTable[] = ['Abilities', 'Items'];
+
 const used = (table: EffectTable, get: (entry: AnyObject) => unknown) => [...new Set(
 	Object.values(Dex.data[table] as AnyObject).flatMap(entry => {
 		const value = get(entry);
@@ -160,11 +162,15 @@ const secondaryFields: Fields = {
 };
 const secondary = object({ ...secondaryFields, self: object(secondaryFields) });
 const MOVE_BOOLEANS = [
-	'breaksProtect', 'forceSwitch', 'hasCrashDamage', 'hasSheerForceBoost', 'ignoreAbility', 'ignoreDefensive', 'ignoreEvasion',
+	'breaksProtect', 'forceSwitch', 'hasSheerForceBoost', 'ignoreAbility', 'ignoreDefensive', 'ignoreEvasion',
 	'infiltrates', 'multiaccuracy', 'sleepUsable', 'stealsBoosts', 'thawsTarget', 'tracksTarget', 'willCrit',
 ];
-const OFFICIAL_MOVE_BOOLEANS = ['callsMove', 'mindBlownRecoil', 'noPPBoosts', 'smartTarget', 'stallingMove', 'struggleRecoil'];
-const ITEM_BOOLEANS = ['ignoreKlutz', 'isBerry', 'isChoice', 'isGem', 'isPokeball', 'isPrimalOrb'];
+const OFFICIAL_MOVE_BOOLEANS = [
+	'callsMove', 'hasCrashDamage', 'mindBlownRecoil', 'noPPBoosts', 'smartTarget', 'stallingMove', 'struggleRecoil',
+];
+const OFFICIAL_MOVE_FLAGS = ['charge', 'futuremove'];
+const ITEM_BOOLEANS = ['ignoreKlutz', 'isBerry', 'isChoice', 'isPokeball', 'isPrimalOrb'];
+const OFFICIAL_ITEM_BOOLEANS = ['isGem'];
 export const EDITABLE: { [table in EffectTable]: string[] } = {
 	Moves: [
 		'accuracy', 'basePower', 'category', 'pp', 'priority', 'type', 'target', 'critRatio', 'flags', 'drain', 'recoil', 'heal',
@@ -212,7 +218,7 @@ const FIELDS: { [table in EffectTable]: Fields } = {
 		naturalGift: object({ basePower: int(0, 250), type }), itemUser: list(species, 30), forcedForme: species,
 		megaStone: record(species, species), boosts, zMove: either(oneOf(true), move), zMoveFrom: move, zMoveType: type,
 		onPlate: type, onMemory: type, onDrive: type, isNonstandard: nonstandard, gen: int(1, 9),
-		...Object.fromEntries(ITEM_BOOLEANS.map(field => [field, bool])), ...desc(90),
+		...Object.fromEntries([...ITEM_BOOLEANS, ...OFFICIAL_ITEM_BOOLEANS].map(field => [field, bool])), ...desc(90),
 	},
 	Conditions: {
 		duration: int(1, 100), counterMax: int(1, 10000), noCopy: bool, affectsFainted: bool, ...desc(90),
@@ -336,11 +342,11 @@ export function resolveEdits(dex: ModdedDex, entry: EffectEntry, data: AnyObject
 
 export function validateEffect(
 	input: AnyObject, table: EffectTable, dex: ModdedDex, entries: Map<ID, EffectEntry>, data: AnyObject,
-	official = false, original?: EffectEntry
+	official = false, original?: EffectEntry, source?: EffectEntry
 ) {
 	unlimited = official;
 	try {
-		return checkEffect(input, table, dex, entries, data, original);
+		return checkEffect(input, table, dex, entries, data, original, source);
 	} finally {
 		unlimited = false;
 	}
@@ -348,7 +354,7 @@ export function validateEffect(
 
 function checkEffect(
 	input: AnyObject, table: EffectTable, dex: ModdedDex, entries: Map<ID, EffectEntry>, data: AnyObject,
-	original?: EffectEntry
+	original?: EffectEntry, source?: EffectEntry
 ) {
 	const what = EFFECT_NAMES[table];
 	const name = validateName(input.name, what);
@@ -362,10 +368,10 @@ function checkEffect(
 		if (original) throw new Chat.ErrorMessage(`${name} follows its original, so make it static before changing what it inherits from.`);
 		if (official) throw new Chat.ErrorMessage(`${name} already exists, so it can't inherit from anything.`);
 		const baseid = input.inheritsFrom === null ? null : toID(input.inheritsFrom);
-		if (baseid !== null && !dex.data[table][baseid]) {
+		if (baseid !== null && !source && !dex.data[table][baseid]) {
 			throw new Chat.ErrorMessage(`"${input.inheritsFrom}" isn't a ${what} in ${dex.currentMod}.`);
 		}
-		inheritsfrom = baseid;
+		inheritsfrom = source && !dex.data[table][source.effectid] ? source.inheritsfrom : baseid;
 	}
 	const base = official || inheritedEffect(dex, table, inheritsfrom).base;
 	const fields: AnyObject = {};
@@ -378,12 +384,20 @@ function checkEffect(
 	const locked = unlimited ? undefined : Object.keys(fields).find(field => !EDITABLE[table].includes(field));
 	if (locked) throw new Chat.ErrorMessage(`"${locked}" can only be changed in official dexes.`);
 	const keep = original ? !!old : old?.inheritsfrom === inheritsfrom;
-	const start = keep ? old!.data : !base && !original ? BLANK[table] : {};
+	const from = keep ? old : source;
+	if (!unlimited && !base && !original && !from && BASED.includes(table)) {
+		throw new Chat.ErrorMessage(`${name} needs to be based on another ${what}: set "inheritsFrom" to one.`);
+	}
+	const start = from ? from.data : !base && !original ? BLANK[table] : {};
+	const flags = !unlimited && table === 'Moves' && isObject(fields.flags) ? fields.flags : {};
+	const current = combine(base || {}, start).flags || {};
+	const flag = OFFICIAL_MOVE_FLAGS.find(id => id in flags && !flags[id] !== !current[id]);
+	if (flag) throw new Chat.ErrorMessage(`"flags.${flag}" can only be changed in official dexes.`);
 	const entry: EffectEntry = {
 		effecttable: table, effectid, num: old?.num || 0, inheritsfrom: original ? null : inheritsfrom,
 		data: { ...combine(start, checkFields(fields, base, FIELDS[table], '', data)), name: official ? official.name : name },
-		slots: keep ? Utils.deepClone(old!.slots) : {}, events: keep ? { ...old!.events } : {},
-		sprites: old?.sprites || {}, origin: old?.origin || null, trackdex: old?.trackdex || null, trackid: old?.trackid || null,
+		slots: Utils.deepClone(from?.slots || {}), events: { ...from?.events },
+		sprites: (old || source)?.sprites || {}, origin: old?.origin || null, trackdex: old?.trackdex || null, trackid: old?.trackid || null,
 		pinned: old?.pinned || null,
 	};
 	if (input.spriteFrom !== undefined) {
