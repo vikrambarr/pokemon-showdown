@@ -1066,6 +1066,35 @@ describe('Dexes', () => {
 		await Dexes.deleteDex(loaded);
 	});
 
+	it('should run Champions on a fangame engine', async () => {
+		await fixture();
+		let loaded = await Dexes.createDex(owner, 'Engine Dex', 'gen9mariomon');
+		({ loaded } = await Dexes.putEntry(loaded, { name: 'Voltling', inheritsFrom: 'Pichu', learnset: { spore: ['9L1'] } }));
+		({ loaded } = await Dexes.putEntry(loaded, { name: 'Voltlet', inheritsFrom: 'Pikachu', prevo: 'Voltling' }));
+		({ loaded } = await Dexes.putEffect(loaded, 'Moves', { name: 'Volt Jab', type: 'Electric', category: 'Physical', basePower: 70, pp: 40 }));
+		const mods = Dexes.formatDetails(formatOf('Engine Dex', 'Custom Game')).mods;
+		assert.equal(mods.find(mod => mod.id === 'championsgen9mariomon').name, 'gen9mariomon + champions');
+		let formatid;
+		({ loaded, formatid } = await Dexes.putFormat(loaded, {
+			name: 'Champions', ruleset: ['Flat Rules'], gameType: 'doubles', mod: 'championsgen9mariomon',
+		}));
+		const dex = Dex.forFormat(Dex.formats.get(formatid));
+		assert(dex.currentMod.startsWith('championsgen9mariomon'));
+		assert.equal(Dexes.battleData(formatid).engine, 'championsgen9mariomon');
+		assert.equal(dex.moves.get('Anchor Shot').basePower, 90);
+		assert.equal(dex.moves.get('Absorb').isNonstandard, null);
+		assert.equal(dex.moves.get('Volt Jab').pp, 20);
+		assert.deepEqual(dex.species.getLearnsetData('voltlet').learnset.spore, ['9L1']);
+		assert(dex.conditions.get('frb').exists);
+		assert.equal(loaded.dex.moves.get('Anchor Shot').basePower, 80);
+		assert.equal(loaded.dex.moves.get('Volt Jab').pp, 40);
+		const result = await TeamValidatorAsync.get(formatid).validateTeam(Teams.pack([{
+			species: 'Voltlet', ability: 'Static', moves: ['spore', 'thunderbolt'], evs: { hp: 4 }, nature: 'Modest',
+		}]));
+		assert(!result.includes(`can't learn`) && !result.includes('crashed'), result);
+		await Dexes.deleteDex(loaded);
+	});
+
 	it('should build dexes on other dexes, keeping only their own changes', async () => {
 		await fixture();
 		const get = byName;

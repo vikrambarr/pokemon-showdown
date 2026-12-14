@@ -373,13 +373,13 @@ function canMegaEvo(this: BattleActions, pokemon: Pokemon) {
 	return megaEvolution && megaEvolution !== species.name ? megaEvolution : null;
 }
 
-function copyPrevoMoves(dex: ModdedDex, engine: ModdedDex) {
+function copyPrevoMoves(dex: ModdedDex, engine?: ModdedDex) {
 	const { Pokedex, Learnsets } = dex.data;
 	for (const id in Pokedex) {
 		if (!Learnsets[id]?.learnset) continue;
 		for (let prevo = Pokedex[id].prevo; prevo; prevo = Pokedex[toID(prevo)]?.prevo) {
 			const prevoid = toID(prevo);
-			const own: AnyObject = engine.data.Learnsets[prevoid]?.learnset || {};
+			const own: AnyObject = engine?.data.Learnsets[prevoid]?.learnset || {};
 			for (const [moveid, sources] of Object.entries(Learnsets[prevoid]?.learnset || {})) {
 				if (own[moveid] || (Learnsets[id].learnset as AnyObject)[moveid]) continue;
 				(dex.modData('Learnsets', id).learnset as AnyObject)[moveid] = sources;
@@ -458,9 +458,11 @@ export function copyEngine(dex: ModdedDex, mod: string, tables: readonly string[
 const STACKED_TABLES = ['Moves', 'Abilities', 'Items', 'Conditions', 'Rulesets', 'FormatsData', 'TypeChart', 'Scripts'];
 const STACKED_SKIPPED = ['init', 'inherit', 'gen'];
 
+const text = (value: unknown) => JSON.stringify(value, (key, part) => (typeof part === 'function' ? `${part}` : part));
+
 function changedKeys(entry: AnyObject, original: AnyObject | undefined) {
 	return Object.keys(entry).filter(key => !original || (entry[key] !== original[key] &&
-		(typeof entry[key] === 'function' || JSON.stringify(entry[key]) !== JSON.stringify(original[key]))));
+		(typeof entry[key] === 'function' || text(entry[key]) !== text(original[key]))));
 }
 
 export function canStack(base: typeof Dex, engine: string, id: string) {
@@ -469,7 +471,7 @@ export function canStack(base: typeof Dex, engine: string, id: string) {
 	if (own === root || !base.dexes[id] || isBuiltDex(id)) return false;
 	const mod = base.mod(id);
 	if (mod === own || mod === root || mod.gen !== own.gen || base.mod(mod.parentMod) !== root) return false;
-	return ['Pokedex', 'Learnsets'].every(table => {
+	return (id.startsWith('champions') ? ['Pokedex'] : ['Pokedex', 'Learnsets']).every(table => {
 		const entries: AnyObject = (mod.data as AnyObject)[table];
 		return Object.keys(entries).every(id => entries[id] === (root.data as AnyObject)[table][id]);
 	});
@@ -486,22 +488,34 @@ function stackedEngine(base: typeof Dex, engine: string) {
 	const own = base.mod(engine.slice(modid.length));
 	const mod: AnyObject = base.mod(modid).data;
 	const root: AnyObject = base.mod(`gen${own.gen}`).data;
+	const champions = modid.startsWith('champions');
 	const dex = new base.ModdedDex(engine);
 	dex.parentMod = own.currentMod;
 	dex.gen = own.gen;
-	const dataCache: AnyObject = { ...own.data };
+	const dataCache: AnyObject = { ...own.data, Learnsets: { ...own.data.Learnsets } };
 	for (const table of STACKED_TABLES) {
+		if (champions && table === 'FormatsData') continue;
 		const target: AnyObject = dataCache[table] = { ...dataCache[table] };
 		for (const id in mod[table]) {
 			const entry = mod[table][id];
 			const original = root[table][id];
-			if (entry === original || (table === 'Scripts' && STACKED_SKIPPED.includes(id))) continue;
+			if (entry === original || (table === 'Scripts' && STACKED_SKIPPED.includes(id) && !(champions && id === 'init'))) {
+				continue;
+			}
 			if (!isObject(entry) || !isObject(target[id])) {
 				target[id] = entry;
 				continue;
 			}
 			target[id] = { ...target[id] };
-			for (const key of changedKeys(entry, original)) target[id][key] = entry[key];
+			for (const key of changedKeys(entry, original)) {
+				if (champions && key === 'isNonstandard') continue;
+				const condition = key === 'condition' && isObject(target[id].condition) && original?.condition &&
+					Object.keys(original.condition).every(part => part in entry.condition);
+				target[id][key] = condition ? {
+					...target[id].condition,
+					...Object.fromEntries(changedKeys(entry.condition, original.condition).map(part => [part, entry.condition[part]])),
+				} : entry[key];
+			}
 		}
 	}
 	dex.dataCache = dataCache as ModdedDex['dataCache'];
@@ -509,6 +523,10 @@ function stackedEngine(base: typeof Dex, engine: string) {
 	dex.forGen = gen => (!gen || gen === dex.gen ? dex : base.forGen(gen));
 	base.dexes[engine] = dex;
 	stacked.add(engine);
+	if (champions) {
+		dataCache.Scripts.init.call(dex);
+		copyPrevoMoves(dex);
+	}
 	return dex;
 }
 

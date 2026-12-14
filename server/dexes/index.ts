@@ -441,10 +441,8 @@ function formatMods(loaded: LoadedDex) {
 			}
 			return false;
 		};
-		const champions = Object.keys(Dex.dexes).filter(id => id.startsWith('champions') && builtOn(id) &&
-			Dex.mod(Dex.mod(id).includeData().parentMod!).currentMod === own);
 		formatModsCache.set(own, [
-			'', ...new Set([...champions, ...[...used].filter(builtOn)]),
+			'', ...[...used].filter(builtOn),
 			...[...used].filter(id => canStack(Dex, own, id)).map(id => `${id}${own}`),
 		]);
 	}
