@@ -746,6 +746,54 @@ export const Rulesets: import('../sim/dex-formats').ModdedFormatDataTable = {
 			return problems;
 		},
 	},
+	randommegalimit: {
+		effectType: 'Rule',
+		name: "Random Mega Limit",
+		desc: "Random teams have at most this many Mega Stones.",
+		hasValue: 'positive-integer',
+	},
+	randomvanillalimit: {
+		effectType: 'Rule',
+		name: "Random Vanilla Limit",
+		desc: "Random teams have at most this many vanilla Pok&eacute;mon.",
+		hasValue: 'positive-integer',
+	},
+	randomvanillaminimum: {
+		effectType: 'Rule',
+		name: "Random Vanilla Minimum",
+		desc: "Random teams have at least this many vanilla Pok&eacute;mon.",
+		hasValue: 'positive-integer',
+	},
+	randomcustomminimum: {
+		effectType: 'Rule',
+		name: "Random Custom Minimum",
+		desc: "Random teams have at least this many Pok&eacute;mon that aren't vanilla.",
+		hasValue: 'positive-integer',
+	},
+	randomtypelimit: {
+		effectType: 'Rule',
+		name: "Random Type Limit",
+		desc: "Random teams have at most this many Pok&eacute;mon of each type per 6.",
+		hasValue: 'positive-integer',
+	},
+	randomweaknesslimit: {
+		effectType: 'Rule',
+		name: "Random Weakness Limit",
+		desc: "Random teams have at most this many Pok&eacute;mon weak to each type per 6, and one doubly weak.",
+		hasValue: 'positive-integer',
+	},
+	randomshinychance: {
+		effectType: 'Rule',
+		name: "Random Shiny Chance",
+		desc: "Pok&eacute;mon in random teams are shiny with a chance of 1 in this number.",
+		hasValue: 'positive-integer',
+	},
+	randomrequiredmoves: {
+		effectType: 'Rule',
+		name: "Random Required Moves",
+		desc: "Random teams have a Pok&eacute;mon with one of these moves, separated by /.",
+		hasValue: true,
+	},
 };
 
 Pokemon.prototype.fusionChange = function (

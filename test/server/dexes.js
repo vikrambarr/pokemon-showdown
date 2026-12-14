@@ -1396,4 +1396,125 @@ describe('Dexes', () => {
 		await Dexes.putEntry(byName('copydex'), { name: 'Voltlet', prevo: null });
 		assert.equal(byName('copydex').dex.species.get('Voltlet').prevo, '');
 	});
+
+	it('should keep random sets for singles and doubles, inherited from parent dexes', async () => {
+		await fixture();
+		const { crqHandlers } = require('../../dist/server/chat-plugins/dexes');
+		const call = (handler, target) => crqHandlers[handler].call({ connection: {} }, target, editor);
+		const { loaded } = await Dexes.putEffect(await Dexes.createDex(owner, 'Parent Dex', 'gen9'), 'Moves', { name: 'Meltdown', type: 'Fire' });
+		const parent = await Dexes.putRandbats(loaded, 'singles', {
+			pikachu: [{ species: 'Pikachu', ability: 'Static', moves: ['thunderbolt', 'meltdown'], level: 88 }],
+			charizard: [
+				{ species: 'Charizard', ability: 'Blaze', moves: ['flamethrower'] },
+				{ species: 'Charizard', ability: 'Solar Power', moves: ['fireblast'], fusion: 'Pikachu', ability2: 'Static' },
+			],
+		});
+		assert.equal(parent.randbats.singles.get('pikachu')[0].level, 88);
+		assert.deepEqual(parent.randbats.singles.get('pikachu')[0].moves, ['Thunderbolt', 'Meltdown']);
+		assert.equal(parent.randbats.singles.get('charizard')[0].level, undefined);
+		assert.deepEqual(parent.randbats.singles.get('charizard')[1].fusion, 'Pikachu');
+		assert.equal(parent.randbats.doubles.size, 0);
+		await assert.rejects(Dexes.putRandbats(parent, 'singles', { pikachu: [{ species: 'Raichu', moves: [] }] }), /can't be one of Pikachu's/);
+		await assert.rejects(Dexes.putRandbats(parent, 'triples', {}), /singles or doubles/);
+		await assert.rejects(Dexes.putRandbats(parent, 'singles', { pikachu: ['Pikachu'] }), /isn't a set/);
+		await assert.rejects(Dexes.putRandbats(parent, 'singles', { notamon: [] }), /isn't a Pokemon/);
+
+		const child = await Dexes.createDex(editor, 'Child Dex', id('Parent Dex'));
+		assert.deepEqual([...Dexes.resolvedRandbats(child, 'singles').keys()].sort(), ['charizard', 'pikachu']);
+		const size = Dexes.dataSize(child);
+		await call('dexsetrandbats', `${child.row.dexid}, ${JSON.stringify({ gameType: 'singles', sets: {
+			pikachu: [], bulbasaur: [{ species: 'Bulbasaur', ability: 'Overgrow', moves: ['gigadrain'] }],
+		} })}`);
+		assert(Dexes.dataSize(byName('childdex')) > size);
+		const listed = await call('dexrandbats', `${child.row.dexid}, singles`);
+		assert.deepEqual(listed.own.sort(), ['bulbasaur', 'pikachu']);
+		assert.deepEqual(listed.sets.pikachu, []);
+		assert.equal(listed.sets.charizard.length, 2);
+		await call('dexsetrandbats', `${child.row.dexid}, ${JSON.stringify({ gameType: 'singles', sets: { pikachu: null } })}`);
+		assert.equal(Dexes.resolvedRandbats(byName('childdex'), 'singles').get('pikachu').length, 1);
+		assert.deepEqual((await call('dexrandbats', `${child.row.dexid}, doubles`)).sets, {});
+		const refused = await call('dexsetrandbats', `${parent.row.dexid}, ${JSON.stringify({ gameType: 'singles', sets: { pikachu: null } })}`);
+		assert.match(refused.error, /can't edit Parent Dex/);
+
+		const rows = await Dexes.database().query(require('../../dist/lib/database').SQL`
+			SELECT speciesid, sets FROM dex_randbats WHERE dexid = ${child.row.dexid}
+		`);
+		assert.deepEqual(rows.map(row => row.speciesid), ['bulbasaur']);
+		assert.equal(rows[0].sets[0].moves[0], 'Giga Drain');
+	});
+
+	it('should make random teams from the random sets that are legal in a format, within its limits', async () => {
+		await fixture();
+		const sets = {
+			pikachu: [
+				{ species: 'Pikachu', ability: 'Static', moves: ['thunderbolt'], level: 88 },
+				{ species: 'Pikachu', ability: 'Static', moves: ['spore'] },
+			],
+			charizard: [{ species: 'Charizard', ability: 'Blaze', moves: ['flamethrower'] }],
+			blastoise: [{ species: 'Blastoise', ability: 'Torrent', moves: ['surf'] }],
+			venusaur: [{ species: 'Venusaur', ability: 'Overgrow', moves: ['gigadrain'] }],
+			gengar: [{ species: 'Gengar', ability: 'Cursed Body', moves: ['shadowball'] }],
+			dragonite: [{ species: 'Dragonite', ability: 'Inner Focus', moves: ['dragonclaw'] }],
+			snorlax: [{ species: 'Snorlax', ability: 'Thick Fat', moves: ['bodyslam'] }],
+			espeon: [{ species: 'Espeon', ability: 'Synchronize', moves: ['psychic'] }],
+			falinks: [{ species: 'Falinks', ability: 'Battle Armor', moves: ['closecombat'] }],
+			tauros: [{ species: 'Tauros', ability: 'Intimidate', moves: ['bodyslam'] }],
+			voltlet: [{ species: 'Voltlet', ability: 'Static', moves: ['thunderbolt', 'protect'] }],
+		};
+		let loaded = await Dexes.putRandbats(byName('mochadex'), 'singles', sets);
+		let formatid, doublesid;
+		({ loaded, formatid } = await Dexes.putFormat(loaded, {
+			name: 'Random', team: 'random', ruleset: [
+				'Obtainable', 'HP Percentage Mod', 'Random Type Limit = 2', 'Random Custom Minimum = 1',
+				'Random Required Moves = Body Slam / Close Combat', 'Random Shiny Chance = 1',
+			],
+		}));
+		({ loaded, formatid: doublesid } = await Dexes.putFormat(loaded, {
+			name: 'Random Doubles', team: 'random', gameType: 'doubles', ruleset: ['Obtainable'],
+		}));
+		assert.equal(Dexes.formatDetails(formatid).team, 'random');
+		const data = Dexes.battleData(formatid);
+		const { sets: hash } = data.format;
+		assert(hash);
+		assert.notEqual(Dexes.battleData(doublesid).format.sets, hash);
+		assert.equal(Dexes.battleData(formatOf('Mocha Dex', 'OU')).format.sets, undefined);
+
+		const { dexdatapath } = Config;
+		Config.dexdatapath = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'randbats-'));
+		require('fs').writeFileSync(`${Config.dexdatapath}/${hash}.json`, JSON.stringify({
+			hash, sets: [...Dexes.resolvedRandbats(byName('mochadex'), 'singles').values()].flat(),
+		}));
+		const { buildDex, buildFormat } = require('../../dist/sim/dex-custom');
+		const { Teams } = require('../../dist/sim/teams');
+		const format = buildFormat(buildDex(data), data.format);
+		for (let i = 0; i < 30; i++) {
+			const team = Teams.getGenerator(format, [i, 1, 2, 3]).getTeam();
+			assert.equal(team.length, 6);
+			const species = team.map(set => Dex.forFormat(format).species.get(set.species));
+			for (const type of species.flatMap(each => each.types)) {
+				assert(species.filter(each => each.types.includes(type)).length <= 2, `${type} in ${team.map(set => set.species)}`);
+			}
+			assert(team.some(set => set.species === 'Voltlet'));
+			assert(team.some(set => set.moves.some(move => ['bodyslam', 'closecombat'].includes(toID(move)))));
+			assert(team.every(set => set.shiny && !set.moves.includes('spore')));
+			assert.equal(team.find(set => set.species === 'Pikachu')?.level ?? 88, 88);
+			assert.deepEqual(team.map(set => set.evs.hp), [84, 84, 84, 84, 84, 84]);
+		}
+		assert.deepEqual(Teams.getGenerator(format, [5, 5, 5, 5]).getTeam(), Teams.getGenerator(format, [5, 5, 5, 5]).getTeam());
+		assert.equal(require('../../dist/sim/team-validator').TeamValidator.get(format).validateTeam(null), null);
+		assert.equal((await require('../../dist/server/team-validator-async').TeamValidatorAsync.get(formatid).validateTeam(''))[0], '1');
+
+		const { BattleStream } = require('../../dist/sim/battle-stream');
+		const stream = new BattleStream();
+		void stream.write(`>start ${JSON.stringify({ formatid, seed: [1, 2, 3, 4], dex: data })}\n` +
+			`>player p1 {"name":"A"}\n>player p2 {"name":"B"}`);
+		const names = Object.keys(sets);
+		for (const side of stream.battle.sides) {
+			assert.equal(side.pokemon.length, 6);
+			for (const pokemon of side.pokemon) assert(names.includes(pokemon.species.id), pokemon.species.id);
+		}
+		assert.equal(stream.battle.turn, 1);
+		void stream.writeEnd();
+		Config.dexdatapath = dexdatapath;
+	});
 });

@@ -12,7 +12,7 @@ import { handlersOf } from '../../sim/dex-handlers';
 import type { ModdedDex } from '../../sim/dex';
 import type { Format, FormatData } from '../../sim/dex-formats';
 import { TeamValidator } from '../../sim/team-validator';
-import type { PokemonSet } from '../../sim/teams';
+import { Teams, type PokemonSet } from '../../sim/teams';
 import { Tags } from '../../data/tags';
 import * as sprites from './sprites';
 import { Replays } from '../replays';
@@ -29,6 +29,8 @@ import { composeType, resolveTypes, validateType, type TypeEntry } from './types
 export type Effects = { [table in EffectTable]: Map<ID, EffectEntry> } & { TypeChart: Map<ID, TypeEntry> };
 export type Table = 'Pokedex' | EffectTable | 'TypeChart';
 export type Visibility = 'public' | 'private';
+export type RandbatsGameType = 'singles' | 'doubles';
+export type Randbats = { [gameType in RandbatsGameType]: Map<ID, PokemonSet[]> };
 type Entry = SpeciesEntry | EffectEntry | TypeEntry;
 
 export interface DexRow {
@@ -63,6 +65,7 @@ export interface LoadedDex {
 	stale: string[];
 	data: DexLayer;
 	dex: ModdedDex;
+	randbats: Randbats;
 	world?: AnyObject;
 }
 
@@ -73,6 +76,8 @@ export const MAX_DEPTH = 8;
 const MAX_PARENTS = 8;
 export const MAX_EDITORS = 8;
 export const MAX_DESCRIPTION = 512;
+export const MAX_RANDBATS_SETS = 200;
+export const RANDBATS_GAME_TYPES: RandbatsGameType[] = ['singles', 'doubles'];
 export const VISIBILITIES = ['public', 'private'];
 const MAX_SEARCH_RESULTS = 50;
 const MAX_POPULAR_FORMATS = 200;
@@ -304,6 +309,7 @@ function heightOf(loaded: LoadedDex): number {
 }
 
 const dataSizes = new WeakMap<DexLayer, number>();
+const randbatsSizes = new WeakMap<Map<ID, PokemonSet[]>, number>();
 
 const megabytes = (bytes: number) => (
 	bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, '')} MB`
@@ -328,12 +334,25 @@ function layerSize(data: DexLayer, base: ModdedDex) {
 	}).byteLength;
 }
 
+function randbatsSize(randbats: Randbats) {
+	return RANDBATS_GAME_TYPES.reduce((total, gameType) => {
+		const sets = randbats[gameType];
+		let size = randbatsSizes.get(sets);
+		if (size === undefined) {
+			randbatsSizes.set(sets, size = sets.size ? zlib.zstdCompressSync(JSON.stringify([...sets]), {
+				params: { [zlib.constants.ZSTD_c_compressionLevel]: 9 },
+			}).byteLength : 0);
+		}
+		return total + size;
+	}, 0);
+}
+
 export function dataSize(loaded: LoadedDex) {
 	let size = dataSizes.get(loaded.data);
 	if (size === undefined) {
 		dataSizes.set(loaded.data, size = layerSize(loaded.data, baseOf(loaded.row)) + formatsSize(loaded));
 	}
-	return size;
+	return size + randbatsSize(loaded.randbats);
 }
 
 function checkStorage(row: DexRow, used: number) {
@@ -611,7 +630,7 @@ function compile(
 	const data = { hash, ...content };
 	const old = currentDexes().get(row.dexid);
 	if (limit && !row.official && !row.unlimited && mutations.getStore()) {
-		const size = layerSize(data, base) + (old ? formatsSize(old) : 0);
+		const size = layerSize(data, base) + (old ? formatsSize(old) + randbatsSize(old.randbats) : 0);
 		if (!old || size > dataSize(old)) checkStorage(row, dataUsed(row.ownerid, row.dexid) + size);
 	}
 	return data;
@@ -662,13 +681,15 @@ function checkEvolutions(dex: ModdedDex) {
 
 function make(
 	row: DexRow, editors: Map<string, string>, entries: Map<ID, SpeciesEntry>, formats: Map<ID, FormatData>,
-	effects: Effects, uploads: Map<string, sprites.Upload>, limit = true
+	effects: Effects, uploads: Map<string, sprites.Upload>, randbats: Randbats, limit = true
 ) {
 	const stale: string[] = [];
 	const data = compile(row, entries, effects, stale, limit);
 	check(data);
-	return { row, editors, entries, formats, effects, uploads, stale, data, dex: buildDex(data, Dex) };
+	return { row, editors, entries, formats, effects, uploads, randbats, stale, data, dex: buildDex(data, Dex) };
 }
+
+const noRandbats = (): Randbats => ({ singles: new Map(), doubles: new Map() });
 
 export function refresh(dexid: ID, cascade = false): Promise<LoadedDex | null> {
 	const next = (refreshing.get(dexid) || Promise.resolve(null)).catch(() => null).then(async () => {
@@ -683,13 +704,16 @@ export function refresh(dexid: ID, cascade = false): Promise<LoadedDex | null> {
 }
 
 async function reload(dexid: ID, cascade = false) {
-	const [[row], editors, entries, formats, effectRows, parents] = await Promise.all([
+	const [[row], editors, entries, formats, effectRows, parents, randbatsRows] = await Promise.all([
 		database().query<DexRow>(SQL`SELECT * FROM dexes WHERE dexid = ${dexid}`),
 		database().query<{ accountid: string, name: string }>(SQL`SELECT * FROM dex_editors WHERE dexid = ${dexid}`),
 		database().query<SpeciesEntry>(SQL`SELECT * FROM dex_species WHERE dexid = ${dexid}`),
 		database().query<{ formatid: ID, data: FormatData }>(SQL`SELECT * FROM dex_formats WHERE dexid = ${dexid}`),
 		database().query<EffectEntry>(SQL`SELECT * FROM dex_effects WHERE dexid = ${dexid}`),
 		database().query<{ parentid: ID }>(SQL`SELECT parentid FROM dex_parents WHERE dexid = ${dexid} ORDER BY position`),
+		database().query<{ gametype: RandbatsGameType, speciesid: ID, sets: PokemonSet[] }>(
+			SQL`SELECT gametype, speciesid, sets FROM dex_randbats WHERE dexid = ${dexid}`
+		),
 	]);
 	if (row) row.parents = parents.map(parent => parent.parentid);
 	for (const entry of [...entries, ...effectRows] as (Entry & { origindex?: ID | null })[]) {
@@ -709,10 +733,12 @@ async function reload(dexid: ID, cascade = false) {
 		[...entriesOf(rows, table).values()].flatMap(entry => Object.values(spritesOf(table, entry)))
 	)).filter(Boolean))]);
 	if (registeredOn !== Dex) reregister();
+	const randbats = noRandbats();
+	for (const { gametype, speciesid, sets } of randbatsRows) randbats[gametype]?.set(speciesid, sets);
 	const loaded = row ? make(
 		{ ...row, created: Number(row.created), updated: Number(row.updated) },
 		new Map(editors.map(editor => [editor.accountid, editor.name])),
-		rows.entries, new Map(formats.map(format => [formatID(row, format.data.name), format.data])), effects, uploads, !cascade,
+		rows.entries, new Map(formats.map(format => [formatID(row, format.data.name), format.data])), effects, uploads, randbats, !cascade,
 	) : null;
 	if (loaded) {
 		const from = Dex.formats.get(`gen${loaded.dex.gen}customgame`);
@@ -762,7 +788,7 @@ export function viewDex(name: string) {
 			ruleset: format.ruleset, banlist: format.banlist,
 			unbanlist: format.unbanlist, restricted: format.restricted,
 		} as FormatData]));
-		const loaded: LoadedDex = make(row, new Map(), new Map(), formats, noEffects(), new Map());
+		const loaded: LoadedDex = make(row, new Map(), new Map(), formats, noEffects(), new Map(), noRandbats());
 		const tables = worldTables(id);
 		if (tables) {
 			const next = id === 'gen9' ? null : viewDex(`gen${Number(id.slice(3)) + 1}`)!;
@@ -923,7 +949,7 @@ export function formatDetails(formatid: string, draft?: AnyObject) {
 		id, name: data.name, dex: loaded.row.name, dexid: loaded.row.dexid,
 		mod: modName(loaded, modOf(loaded, data.mod) || (genDexes.has(loaded.row.dexid) ? validator.format.mod : '')),
 		mods: formatMods(loaded).map(mod => ({ id: mod, name: modName(loaded, mod) })),
-		gameType: data.gameType || 'singles', ruleset: data.ruleset || [],
+		gameType: data.gameType || 'singles', team: data.team || null, ruleset: data.ruleset || [],
 		banlist: data.banlist || [], unbanlist: data.unbanlist || [], restricted: data.restricted || [],
 		tiers: (data as AnyObject).tiers || {}, tierview: (data as AnyObject).tierview || '',
 		tiercolumns: Object.keys(TIER_TAGS).filter(view => TIER_TAGS[view].some(tag => ['-', '+', '*'].some(type => ruleTable.has(`${type}tag:${tag}`)))),
@@ -987,17 +1013,36 @@ export function battleData(formatid: string) {
 	const loaded = currentDexes().get(formatDexes.get(toID(formatid))!);
 	const data = loaded?.formats.get(toID(formatid));
 	if (!loaded || !data) return undefined;
-	for (const layer of ancestorsOf(loaded)) saveLayer(layer);
+	for (const layer of ancestorsOf(loaded)) saveLayer(layer.row.dexid, layer.data);
 	const mod = modOf(loaded, data.mod);
-	return { hash: loaded.data.hash, format: formatData(loaded, data, toID(formatid)), ...(mod ? { engine: mod } : {}) };
+	const sets = data.team === 'random' ? randbatsFile(loaded, data.gameType === 'doubles' ? 'doubles' : 'singles') : '';
+	return {
+		hash: loaded.data.hash, format: { ...formatData(loaded, data, toID(formatid)), ...(sets ? { sets } : {}) },
+		...(mod ? { engine: mod } : {}),
+	};
+}
+
+export function resolvedRandbats(loaded: LoadedDex, gameType: RandbatsGameType): Map<ID, PokemonSet[]> {
+	const sets = new Map<ID, PokemonSet[]>();
+	for (const parent of parentsOf(loaded).reverse()) {
+		for (const [speciesid, list] of resolvedRandbats(parent, gameType)) sets.set(speciesid, list);
+	}
+	for (const [speciesid, list] of loaded.randbats[gameType]) sets.set(speciesid, list);
+	return sets;
+}
+
+function randbatsFile(loaded: LoadedDex, gameType: RandbatsGameType) {
+	const sets = [...resolvedRandbats(loaded, gameType).values()].flat();
+	const hash = crypto.createHash('sha256').update(JSON.stringify(sets)).digest('hex').slice(0, 20);
+	saveLayer(loaded.row.dexid, { hash, sets });
+	return hash;
 }
 
 export function hiddenFormat(formatid: string) {
 	return currentDexes().get(formatDexes.get(toID(formatid))!)?.row.visibility === 'private';
 }
 
-function saveLayer(loaded: LoadedDex) {
-	const { data } = loaded;
+function saveLayer(dexid: ID, data: { hash: string, sets?: PokemonSet[] }) {
 	if (savedLayers.has(data.hash)) return;
 	const path = FS(`${Config.dexdatapath || 'dex-data'}/${data.hash}.json`);
 	if (!path.existsSync()) {
@@ -1006,7 +1051,7 @@ function saveLayer(loaded: LoadedDex) {
 	}
 	savedLayers.add(data.hash);
 	void database().query(SQL`INSERT INTO dex_layers (${{
-		hash: data.hash, dexid: loaded.row.dexid, data: JSON.stringify(data), created: Date.now(),
+		hash: data.hash, dexid, data: JSON.stringify(data), created: Date.now(),
 	}}) ON CONFLICT (hash) DO NOTHING`).catch(err => Monitor.crashlog(err, 'Saving a dex version'));
 }
 
@@ -1101,17 +1146,24 @@ async function saveSnapshots(used?: LoadedDex) {
 	}
 }
 
+const writingSnapshots = new Set<string>();
+
 async function writeSnapshot(hash: string, data: AnyObject, folder = Config.dexsnapshotpath || 'dex-snapshots') {
 	const path = FS(`${folder}/${hash}.json`);
-	if (path.existsSync()) return false;
-	await path.parentDir().mkdirp();
-	const text = JSON.stringify(data);
-	await path.write(text);
-	if (folder === (Config.dexsnapshotpath || 'dex-snapshots')) {
-		zlib.brotliCompress(text, (err, compressed) => {
-			if (err) return Monitor.crashlog(err, 'Compressing a dex snapshot');
-			void FS(`${path.path}.br`).safeWrite(compressed).catch(e => Monitor.crashlog(e, 'Compressing a dex snapshot'));
-		});
+	if (path.existsSync() || writingSnapshots.has(path.path)) return false;
+	writingSnapshots.add(path.path);
+	try {
+		await path.parentDir().mkdirp();
+		const text = JSON.stringify(data);
+		await path.write(text);
+		if (folder === (Config.dexsnapshotpath || 'dex-snapshots')) {
+			zlib.brotliCompress(text, (err, compressed) => {
+				if (err) return Monitor.crashlog(err, 'Compressing a dex snapshot');
+				void FS(`${path.path}.br`).safeWrite(compressed).catch(e => Monitor.crashlog(e, 'Compressing a dex snapshot'));
+			});
+		}
+	} finally {
+		writingSnapshots.delete(path.path);
 	}
 	return true;
 }
@@ -2418,6 +2470,13 @@ function validateFormat(loaded: LoadedDex, input: AnyObject, old?: FormatData): 
 			if (tiers) data.tiers = tiers;
 			else delete data.tiers;
 			continue;
+		} else if (field === 'team') {
+			if (value !== null && value !== 'random') {
+				throw new Chat.ErrorMessage(`"team" must be "random", or null for teams the players bring.`);
+			}
+			if (value) data.team = value;
+			else delete data.team;
+			continue;
 		} else if (field === 'tierview') {
 			if (value !== null && !TIER_VIEWS.includes(value)) {
 				throw new Chat.ErrorMessage(`"tierview" must be one of: ${TIER_VIEWS.join(', ')}, or null for the default.`);
@@ -2426,7 +2485,7 @@ function validateFormat(loaded: LoadedDex, input: AnyObject, old?: FormatData): 
 			else delete data.tierview;
 			continue;
 		} else {
-			throw new Chat.ErrorMessage(`"${field}" isn't something you can set. You can set: name, from, gameType, mod, tiers, tierview, ${[...FORMAT_LISTS, ...FORMAT_FLAGS].join(', ')}.`);
+			throw new Chat.ErrorMessage(`"${field}" isn't something you can set. You can set: name, from, gameType, team, mod, tiers, tierview, ${[...FORMAT_LISTS, ...FORMAT_FLAGS].join(', ')}.`);
 		}
 		data[field] = value;
 	}
@@ -2445,6 +2504,58 @@ function validateFormat(loaded: LoadedDex, input: AnyObject, old?: FormatData): 
 	}
 	return data as FormatData;
 }
+
+function randbatsSet(loaded: LoadedDex, speciesid: ID, input: unknown) {
+	let set: PokemonSet | undefined;
+	try {
+		set = isObject(input) && typeof input.species === 'string' ? Teams.unpack(Teams.pack([input as PokemonSet]), loaded.dex)?.[0] : undefined;
+	} catch {}
+	if (!set) throw new Chat.ErrorMessage(`That isn't a set.`);
+	const species = loaded.dex.species.get(set.species);
+	if (species.id !== speciesid && toID(species.baseSpecies) !== speciesid) {
+		throw new Chat.ErrorMessage(`${species.name || set.species}'s set can't be one of ${loaded.dex.species.get(speciesid).name}'s.`);
+	}
+	if (Number.isInteger((input as AnyObject).level) && (input as AnyObject).level > 0) set.level = (input as AnyObject).level;
+	return set;
+}
+
+export const putRandbats = mutation(async (loaded: LoadedDex, gameType: string, changes: unknown) => {
+	if (!RANDBATS_GAME_TYPES.includes(gameType as RandbatsGameType)) {
+		throw new Chat.ErrorMessage(`Random sets are for ${RANDBATS_GAME_TYPES.join(' or ')}.`);
+	}
+	if (!isObject(changes)) throw new Chat.ErrorMessage(`Those aren't random sets.`);
+	const type = gameType as RandbatsGameType;
+	const { randbats } = loaded;
+	const own = new Map(randbats[type]);
+	for (const [key, input] of Object.entries(changes)) {
+		const speciesid = toID(key);
+		if (!loaded.dex.species.get(speciesid).exists) throw new Chat.ErrorMessage(`"${key}" isn't a Pokemon in ${loaded.row.name}.`);
+		if (input === null) {
+			own.delete(speciesid);
+		} else if (!Array.isArray(input) || input.length > MAX_RANDBATS_SETS) {
+			throw new Chat.ErrorMessage(`A Pokemon can have at most ${MAX_RANDBATS_SETS} random sets.`);
+		} else {
+			own.set(speciesid, input.map(set => randbatsSet(loaded, speciesid, set)));
+		}
+	}
+	const size = randbatsSize({ ...randbats, [type]: own });
+	if (!loaded.row.official && !loaded.row.unlimited && size > randbatsSize(randbats)) {
+		checkStorage(loaded.row, dataUsed(loaded.row.ownerid) - randbatsSize(randbats) + size);
+	}
+	for (const key of Object.keys(changes)) {
+		const speciesid = toID(key);
+		const sets = own.get(speciesid);
+		if (!sets) {
+			await database().query(SQL`DELETE FROM dex_randbats
+				WHERE dexid = ${loaded.row.dexid} AND gametype = ${type} AND speciesid = ${speciesid}`);
+			continue;
+		}
+		const row = { dexid: loaded.row.dexid, gametype: type, speciesid, sets: JSON.stringify(sets), updated: Date.now() };
+		await database().query(SQL`INSERT INTO dex_randbats (${row}) ON CONFLICT (dexid, gametype, speciesid) DO UPDATE SET ${row}`);
+	}
+	randbats[type] = own;
+	return loaded;
+});
 
 export const putFormat = mutation(async (loaded: LoadedDex, input: AnyObject) => {
 	if (typeof input.name !== 'string') throw new Chat.ErrorMessage(`A format needs a name.`);

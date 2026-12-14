@@ -416,7 +416,7 @@ function summary(loaded: Dexes.LoadedDex) {
 		icons: iconsOf(loaded),
 		formats: [...loaded.formats].map(([formatid, data]) => ({
 			id: formatid, name: Dex.formats.get(formatid).name, ...(data.mod ? { mod: data.mod } : {}),
-			...(Dexes.laddered(loaded, data) ? { ladder: true } : {}),
+			...(data.team ? { team: data.team } : {}), ...(Dexes.laddered(loaded, data) ? { ladder: true } : {}),
 		})),
 	};
 }
@@ -648,6 +648,26 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 		}
 		result.dexes = await crqHandlers.dexes.call(this, '', user);
 		return result;
+	},
+	async dexrandbats(target, user) {
+		const [dexid, gameType] = Utils.splitFirst(target, ',').map(part => part.trim());
+		const loaded = await readable(user, dexid);
+		if (!loaded || !Dexes.RANDBATS_GAME_TYPES.includes(gameType as Dexes.RandbatsGameType)) return null;
+		const type = gameType as Dexes.RandbatsGameType;
+		return {
+			dexid: loaded.row.dexid, gameType: type,
+			sets: Object.fromEntries(Dexes.resolvedRandbats(loaded, type)), own: [...loaded.randbats[type].keys()],
+		};
+	},
+	async dexsetrandbats(target, user) {
+		checkEnabled(user);
+		const [dexid, input] = Utils.splitFirst(target, ',').map(part => part.trim());
+		const parts = dexParts.get(user) || '';
+		dexParts.delete(user);
+		const edit = parseJSON(parts + input);
+		const loaded = await Dexes.putRandbats(await Dexes.editable(user, dexid), `${edit.gameType}`, edit.sets);
+		const own = [...loaded.randbats[edit.gameType as Dexes.RandbatsGameType].keys()];
+		return { dexid: loaded.row.dexid, gameType: edit.gameType, own };
 	},
 	async dexformat(target, user) {
 		const [formatid, draft] = Utils.splitFirst(target, ',').map(part => part.trim());

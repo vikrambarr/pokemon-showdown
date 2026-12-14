@@ -3,7 +3,7 @@ CREATE TABLE dex_info (
 	value TEXT NOT NULL
 );
 
-INSERT INTO dex_info VALUES ('version', '7');
+INSERT INTO dex_info VALUES ('version', '8');
 
 CREATE SEQUENCE dex_ids;
 
@@ -71,6 +71,15 @@ CREATE TABLE dex_formats (
 	data JSONB NOT NULL,
 	updated BIGINT NOT NULL,
 	PRIMARY KEY (dexid, formatid)
+);
+
+CREATE TABLE dex_randbats (
+	dexid TEXT NOT NULL REFERENCES dexes (dexid) ON DELETE CASCADE ON UPDATE CASCADE,
+	gametype TEXT NOT NULL,
+	speciesid TEXT NOT NULL,
+	sets JSONB NOT NULL,
+	updated BIGINT NOT NULL,
+	PRIMARY KEY (dexid, gametype, speciesid)
 );
 
 CREATE TABLE dex_effects (
