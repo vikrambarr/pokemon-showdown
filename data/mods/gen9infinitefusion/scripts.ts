@@ -4,6 +4,7 @@ import { fusionMoves, mysteryGiftMoves } from './fusion-moves';
 export const Scripts: ModdedBattleScriptsData = {
 	gen: 9,
 	inherit: 'gen9',
+	engineRules: ['Fusions Mod'],
 	fusionMoves,
 	mysteryGiftMoves,
 	init() {
