@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import * as crypto from 'crypto';
+import * as zlib from 'zlib';
 import { FS, Utils } from '../../lib';
 import { SQL, PGDatabase } from '../../lib/database';
 import {
@@ -313,10 +314,24 @@ function formatsSize(loaded: LoadedDex) {
 		.reduce((total, [, data]) => total + Buffer.byteLength(JSON.stringify(data)), 0);
 }
 
+function layerSize(data: DexLayer, base: ModdedDex) {
+	const known: AnyObject = {};
+	const tables = { Pokedex: data.Pokedex, Learnsets: data.Learnsets, FormatsData: data.FormatsData, ...data.effects };
+	for (const [table, entries] of Object.entries(tables)) {
+		for (const id in entries) {
+			const entry = (base.data as AnyObject)[table][id];
+			if (entry) (known[table] ||= {})[id] = entry;
+		}
+	}
+	return zlib.zstdCompressSync(JSON.stringify(data), {
+		dictionary: Buffer.from(JSON.stringify(known)), params: { [zlib.constants.ZSTD_c_compressionLevel]: 9 },
+	}).byteLength;
+}
+
 export function dataSize(loaded: LoadedDex) {
 	let size = dataSizes.get(loaded.data);
 	if (size === undefined) {
-		dataSizes.set(loaded.data, size = Buffer.byteLength(JSON.stringify(loaded.data)) + formatsSize(loaded));
+		dataSizes.set(loaded.data, size = layerSize(loaded.data, baseOf(loaded.row)) + formatsSize(loaded));
 	}
 	return size;
 }
@@ -595,9 +610,9 @@ function compile(
 	const hash = crypto.createHash('sha256').update(JSON.stringify(content)).digest('hex').slice(0, 20);
 	const data = { hash, ...content };
 	const old = currentDexes().get(row.dexid);
-	const size = Buffer.byteLength(JSON.stringify(data)) + (old ? formatsSize(old) : 0);
-	if (limit && !row.official && !row.unlimited && mutations.getStore() && (!old || size > dataSize(old))) {
-		checkStorage(row, dataUsed(row.ownerid, row.dexid) + size);
+	if (limit && !row.official && !row.unlimited && mutations.getStore()) {
+		const size = layerSize(data, base) + (old ? formatsSize(old) : 0);
+		if (!old || size > dataSize(old)) checkStorage(row, dataUsed(row.ownerid, row.dexid) + size);
 	}
 	return data;
 }
@@ -1090,7 +1105,14 @@ async function writeSnapshot(hash: string, data: AnyObject, folder = Config.dexs
 	const path = FS(`${folder}/${hash}.json`);
 	if (path.existsSync()) return false;
 	await path.parentDir().mkdirp();
-	await path.write(JSON.stringify(data));
+	const text = JSON.stringify(data);
+	await path.write(text);
+	if (folder === (Config.dexsnapshotpath || 'dex-snapshots')) {
+		zlib.brotliCompress(text, (err, compressed) => {
+			if (err) return Monitor.crashlog(err, 'Compressing a dex snapshot');
+			void FS(`${path.path}.br`).safeWrite(compressed).catch(e => Monitor.crashlog(e, 'Compressing a dex snapshot'));
+		});
+	}
 	return true;
 }
 
@@ -1131,6 +1153,7 @@ export async function prune(age = PRUNE_AGE) {
 	for (const { hash } of snapshots) {
 		savedSnapshots.delete(hash);
 		await FS(`${Config.dexsnapshotpath || 'dex-snapshots'}/${hash}.json`).unlinkIfExists();
+		await FS(`${Config.dexsnapshotpath || 'dex-snapshots'}/${hash}.json.br`).unlinkIfExists();
 	}
 	const layers = await database().query<{ hash: string }>(SQL`DELETE FROM dex_layers
 		WHERE created <= ${before} AND hash NOT IN (${['', ...current]}) RETURNING hash`);
