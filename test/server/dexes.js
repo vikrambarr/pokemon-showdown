@@ -404,6 +404,10 @@ describe('Dexes', () => {
 		assert.deepEqual(loaded.entries.get('pikachu').data, { name: 'Pikachu' });
 		assert.equal(loaded.data.Pokedex.pikachu.baseStats.spe, Dex.species.get('Pikachu').baseStats.spe);
 		await assert.rejects(Dexes.setSprite(owner, loaded, 'Gastrodon-East', 'front-f', png(96, 96)), /Only official dexes/);
+		loaded = await Dexes.setUnlimited(loaded, true);
+		loaded = await Dexes.setSprite(owner, loaded, 'Gastrodon-East', 'front-f', png(96, 96));
+		assert(!loaded.row.official);
+		loaded = await Dexes.setUnlimited(loaded, false);
 		loaded = await Dexes.setOfficial(loaded, true);
 		loaded = await Dexes.setSprite(owner, loaded, 'Pikachu', 'front', png(400, 400), { y: -16, gen: 3 });
 		const big = Dexes.clientData(loaded).images[loaded.entries.get('pikachu').sprites.front];

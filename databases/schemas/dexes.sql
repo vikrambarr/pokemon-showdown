@@ -3,7 +3,7 @@ CREATE TABLE dex_info (
 	value TEXT NOT NULL
 );
 
-INSERT INTO dex_info VALUES ('version', '6');
+INSERT INTO dex_info VALUES ('version', '7');
 
 CREATE SEQUENCE dex_ids;
 
@@ -16,6 +16,7 @@ CREATE TABLE dexes (
 	species JSONB NOT NULL,
 	removed JSONB NOT NULL,
 	official BOOLEAN NOT NULL,
+	unlimited BOOLEAN NOT NULL DEFAULT false,
 	visibility TEXT NOT NULL,
 	password TEXT,
 	description TEXT NOT NULL DEFAULT '',

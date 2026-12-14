@@ -40,6 +40,7 @@ export interface DexRow {
 	removed: ID[];
 	parents: ID[];
 	official: boolean;
+	unlimited: boolean;
 	visibility: Visibility;
 	password?: string | null;
 	description: string;
@@ -327,7 +328,9 @@ function checkStorage(row: DexRow, used: number) {
 }
 
 function ownedDexes(account: string) {
-	return [...currentDexes().values()].filter(loaded => loaded.row.ownerid === account && !loaded.row.official);
+	return [...currentDexes().values()].filter(loaded => (
+		loaded.row.ownerid === account && !loaded.row.official && !loaded.row.unlimited
+	));
 }
 
 export function dataUsed(account: string, except?: ID) {
@@ -593,7 +596,7 @@ function compile(
 	const data = { hash, ...content };
 	const old = currentDexes().get(row.dexid);
 	const size = Buffer.byteLength(JSON.stringify(data)) + (old ? formatsSize(old) : 0);
-	if (limit && !row.official && mutations.getStore() && (!old || size > dataSize(old))) {
+	if (limit && !row.official && !row.unlimited && mutations.getStore() && (!old || size > dataSize(old))) {
 		checkStorage(row, dataUsed(row.ownerid, row.dexid) + size);
 	}
 	return data;
@@ -736,7 +739,7 @@ export function viewDex(name: string) {
 	if (!genDexes.has(id)) {
 		const row: DexRow = {
 			dexid: id, ownerid: '', ownername: '', name: `Gen ${id.slice(3)}`, mod: id,
-			species: gameSpecies(Dex.mod(id)), removed: [], parents: [], official: true,
+			species: gameSpecies(Dex.mod(id)), removed: [], parents: [], official: true, unlimited: false,
 			visibility: 'public', description: '', effectlists: {}, created: 0, updated: 0,
 		};
 		const formats = new Map(Dex.formats.all().filter(format => format.effectType === 'Format' && format.id.startsWith(id)).map(format => [format.id, {
@@ -1369,7 +1372,7 @@ export const setBase = mutation(async (loaded: LoadedDex, on: string, mod?: stri
 });
 
 export const setDescription = mutation(async (loaded: LoadedDex, description: string) => {
-	if (!loaded.row.official && description.length > MAX_DESCRIPTION) {
+	if (!loaded.row.official && !loaded.row.unlimited && description.length > MAX_DESCRIPTION) {
 		throw new Chat.ErrorMessage(`A description can be at most ${MAX_DESCRIPTION} characters.`);
 	}
 	await database().query(SQL`UPDATE dexes SET description = ${description.trim()} WHERE dexid = ${loaded.row.dexid}`);
@@ -1386,7 +1389,8 @@ export const setEditor = mutation(async (loaded: LoadedDex, name: string, add: b
 		await database().query(SQL`DELETE FROM dex_editors WHERE dexid = ${loaded.row.dexid} AND accountid = ${account}`);
 		return save(loaded);
 	}
-	if (!loaded.row.official && !loaded.editors.has(account) && loaded.editors.size >= MAX_EDITORS) {
+	if (!loaded.row.official && !loaded.row.unlimited && !loaded.editors.has(account) &&
+		loaded.editors.size >= MAX_EDITORS) {
 		throw new Chat.ErrorMessage(`A dex can have at most ${MAX_EDITORS} editors.`);
 	}
 	await database().query(SQL`INSERT INTO dex_editors (${{
@@ -1399,6 +1403,11 @@ export const setOfficial = mutation(async (loaded: LoadedDex, official: boolean)
 	if (official) checkName(loaded.row.name, loaded);
 	checkFormats(loaded, { ...loaded.row, official }, [...loaded.formats.values()].map(data => data.name));
 	await database().query(SQL`UPDATE dexes SET official = ${JSON.stringify(official)} WHERE dexid = ${loaded.row.dexid}`);
+	return save(loaded);
+});
+
+export const setUnlimited = mutation(async (loaded: LoadedDex, unlimited: boolean) => {
+	await database().query(SQL`UPDATE dexes SET unlimited = ${JSON.stringify(unlimited)} WHERE dexid = ${loaded.row.dexid}`);
 	return save(loaded);
 });
 
@@ -1913,12 +1922,12 @@ export const setSprite = mutation(async (
 ) => {
 	const slot = spriteSlot(loaded, name, kind);
 	const id = toID(slot.name);
-	const official = loaded.row.official;
-	if (image !== null) sprites.checkKind(kind, official);
-	const decoded = image === null ? null : sprites.decode(kind, image, official);
-	const options = sprites.toSettings(settings, official);
+	const unlimited = loaded.row.official || loaded.row.unlimited;
+	if (image !== null) sprites.checkKind(kind, unlimited);
+	const decoded = image === null ? null : sprites.decode(kind, image, unlimited);
+	const options = sprites.toSettings(settings, unlimited);
 	const account = await accountOf(user);
-	if (decoded && !official) {
+	if (decoded && !unlimited) {
 		const used = spritesUsed(loaded.row.ownerid, { sha: decoded.sha, bytes: decoded.data.length });
 		if (used > MAX_SPRITE_STORAGE) {
 			throw new Chat.ErrorMessage(`That would use ${megabytes(used)} of ${loaded.row.ownername}'s ${megabytes(MAX_SPRITE_STORAGE)} sprite storage. Remove sprites they don't need first.`);
@@ -1988,7 +1997,7 @@ export const putEffects = mutation(async (loaded: LoadedDex, table: EffectTable,
 		const from = effects[table].get(toID(input.inheritsFrom));
 		const source = from && effectiveOf(table, from) as EffectEntry || undefined;
 		const entry = named(input, () => validateEffect(
-			input, table, base, effects[table], lookup, loaded.row.official, original, source
+			input, table, base, effects[table], lookup, loaded.row.official || loaded.row.unlimited, original, source
 		));
 		if (!base.data[table][entry.effectid]) {
 			entry.num ||= newNum(table, effects[table].values());
@@ -2277,7 +2286,7 @@ export function effectEditor(loaded: LoadedDex, table: EffectTable, name: string
 	const { base: original } = baseEffect(base, table, id, edit);
 	return {
 		...describeEffect(base, table, id, shown[table].get(id), lookup),
-		edited: loaded.effects[table].has(id), editable: loaded.row.official ? null : EDITABLE[table],
+		edited: loaded.effects[table].has(id), editable: loaded.row.official || loaded.row.unlimited ? null : EDITABLE[table],
 		data: { ...effect, ...describeText(base, table, edit, id) },
 		original: original ? {
 			...JSON.parse(JSON.stringify(original)), ...describeText(base, table, { data: {}, inherit: edit.inherit }, id),
@@ -2428,7 +2437,9 @@ export const putFormat = mutation(async (loaded: LoadedDex, input: AnyObject) =>
 	}
 	const data = validateFormat(loaded, input, old || undefined);
 	const added = Buffer.byteLength(JSON.stringify(data)) - (old ? Buffer.byteLength(JSON.stringify(old)) : 0);
-	if (!loaded.row.official && added > 0) checkStorage(loaded.row, dataUsed(loaded.row.ownerid) + added);
+	if (!loaded.row.official && !loaded.row.unlimited && added > 0) {
+		checkStorage(loaded.row, dataUsed(loaded.row.ownerid) + added);
+	}
 	const formatid = formatID(loaded.row, data.name);
 	checkFormats(loaded, loaded.row, [data.name]);
 	if (old) {

@@ -498,6 +498,13 @@ export const commands: Chat.ChatCommands = {
 			const loaded = await Dexes.setOfficial(Dexes.getDex(dexName), toID(value) === 'on');
 			this.sendReply(`${loaded.row.name} is ${loaded.row.official ? 'now' : 'no longer'} official.`);
 		},
+		async unlimited(target, room, user) {
+			this.checkCan('bypassall');
+			const [dexName, value] = Utils.splitFirst(target, ',').map(part => part.trim());
+			if (!value) return this.parse('/help dexes');
+			const loaded = await Dexes.setUnlimited(Dexes.getDex(dexName), toID(value) === 'on');
+			this.sendReply(`${loaded.row.name} ${loaded.row.unlimited ? 'now has' : 'no longer has'} official dexes' limits.`);
+		},
 		async deletesprite(target, room, user) {
 			checkEnabled(user);
 			const [dexName, name, kind] = Utils.splitFirst(target, ',', 2).map(part => part.trim());
@@ -517,6 +524,7 @@ export const commands: Chat.ChatCommands = {
 	},
 	dexeshelp: [
 		`/dexes official [dex], [on|off] - Official dexes, like a fangame's, have no limits: on their size, editors, description or sprites. Requires: ~`,
+		`/dexes unlimited [dex], [on|off] - Gives a dex official dexes' limits without making it official. Requires: ~`,
 		`/dexes deletesprite [dex], [pokemon, item or type], [kind] - Deletes a sprite you uploaded, everywhere it was forked to.`,
 		`/dexes rebuildfiles - Rewrites missing snapshot files from the database. Requires: ~`,
 	],
