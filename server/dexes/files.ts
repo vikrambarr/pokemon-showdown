@@ -8,7 +8,7 @@ import type { FormatData } from '../../sim/dex-formats';
 import type { PokemonSet } from '../../sim/teams';
 import { lookupTables, resolveEdits, type EffectEntry, type SlotEdit } from './effects';
 import { TIER_FIELDS, type SpeciesEntry } from './species';
-import * as sprites from './sprites';
+import type { Upload } from './sprites';
 import {
 	baseOf, database, dexes, effectiveOf, entriesOf, formatID, LOCKED_FORMAT, RANDBATS_GAME_TYPES,
 	type DexRow, type Effects, type LoadedDex, type Randbats, type Table,
@@ -22,6 +22,11 @@ const FILES: { [table in Table]: [string, string] } = {
 const LEARNSET_FIELDS = ['eventOnly', 'eventData'];
 const SETS_FILES = { singles: 'random-sets.json', doubles: 'random-doubles-sets.json' };
 const CODE = '@code';
+
+export interface Sidecar {
+	uploads: { [path: string]: { uploadid: string, dex?: ID } };
+	creators: { [entry: string]: string };
+}
 
 const canonical = (value: any): any => (Array.isArray(value) ? value.map(canonical) : isObject(value) ?
 	Object.fromEntries(Object.keys(value).sort((a, b) => (
@@ -55,7 +60,7 @@ export async function exportDex(loaded: LoadedDex, folder: string) {
 	const ids = [...loaded.uploads.keys()];
 	const credits = ids.length ? await database().query<{ uploadid: string, name: string }>(SQL`
 		SELECT uploadid, name FROM dex_credits WHERE uploadid IN (${ids}) ORDER BY position`) : [];
-	const uploadids: { [path: string]: string } = {};
+	const sidecar: Sidecar = { uploads: {}, creators: {} };
 	const images: { [path: string]: AnyObject } = {};
 	const tiers: AnyObject = {};
 	const learnsets: AnyObject = {};
@@ -107,16 +112,17 @@ export async function exportDex(loaded: LoadedDex, folder: string) {
 				}
 			}
 			if (entry.origin && entry.origin.dexid !== entry.trackdex) own.origin = entry.origin.dexid;
+			if ((entry.origin as AnyObject)?.creator) sidecar.creators[`${table}:${id}`] = (entry.origin as AnyObject).creator;
 			if (entry.trackdex) own.from = entry.trackdex;
 			entries[id] = own;
 			for (const [key, uploadid] of Object.entries(entry.sprites)) {
 				const upload = loaded.uploads.get(uploadid);
-				if (!upload) throw new Error(`${row.name}'s ${id} ${key} sprite is missing.`);
+				if (!upload?.dexid) throw new Error(`${row.name}'s ${id} ${key} sprite is missing.`);
 				const [speciesid, kind] = key.includes(':') ? key.split(':') : [id, key];
 				const path = `${kind}/${speciesid}.${upload.format}`;
 				FS(`${folder}/sprites/${kind}`).mkdirpSync();
 				await FS(`${Config.dexspritepath || 'dex-sprites'}/${upload.sha}.${upload.format}`).copyFile(`${folder}/sprites/${path}`);
-				uploadids[path] = uploadid;
+				sidecar.uploads[path] = { uploadid, ...(upload.dexid !== row.dexid ? { dex: upload.dexid } : {}) };
 				const names = credits.filter(credit => credit.uploadid === uploadid).map(credit => credit.name);
 				const image = {
 					...(upload.artist ? { artist: upload.artist } : {}), ...upload.display, ...(names.length ? { credits: names } : {}),
@@ -138,7 +144,7 @@ export async function exportDex(loaded: LoadedDex, folder: string) {
 		if (sets.length) FS(`${folder}/${SETS_FILES[gameType]}`).writeSync(JSON.stringify(Object.fromEntries(sets), null, '\t') + '\n');
 	}
 	if (Object.keys(images).length) FS(`${folder}/sprites.json`).writeSync(JSON.stringify(images, null, '\t') + '\n');
-	return uploadids;
+	return sidecar;
 }
 
 function read(folder: string, file: string) {
@@ -160,13 +166,13 @@ function read(folder: string, file: string) {
 	return value((parse(src, { ecmaVersion: 'latest', sourceType: 'module' }) as AnyObject).body[0].declaration.declarations[0].init);
 }
 
-export async function loadDex(row: DexRow, folder: string, uploadids: { [path: string]: string }) {
+export async function loadDex(row: DexRow, folder: string, sidecar: Sidecar) {
 	row = { ...row, ...canonical(JSON.parse(FS(`${folder}/dex.json`).readSync())) };
-	const originOf = (dexid: ID | undefined, name: string) => {
+	const originOf = (dexid: ID | undefined, name: string, creator: string | undefined) => {
 		if (!dexid) return null;
 		const source = dexes.get(dexid);
 		if (!source) throw new Error(`${row.name} has entries from ${dexid}, which isn't loaded.`);
-		return { dex: source.row.name, name, owner: source.row.ownername, dexid };
+		return { dex: source.row.name, name, owner: source.row.ownername, ...(creator ? { creator } : {}), dexid };
 	};
 	const tiers = read(folder, 'formats-data') || {};
 	const learnsets = read(folder, 'learnsets') || {};
@@ -175,7 +181,7 @@ export async function loadDex(row: DexRow, folder: string, uploadids: { [path: s
 		const { learnset, ...events } = learnsets[id] || {};
 		entries.set(id, {
 			speciesid: id, num: num || 0, inheritsfrom: null, data: canonical({ ...data, ...tiers[id], ...events }),
-			learnset: canonical(learnset || {}), sprites: {}, origin: originOf(origin || from, data.name),
+			learnset: canonical(learnset || {}), sprites: {}, origin: originOf(origin || from, data.name, sidecar.creators[`Pokedex:${id}`]),
 			trackdex: from || null, trackid: from ? id : null, pinned: null,
 		});
 	}
@@ -199,7 +205,7 @@ export async function loadDex(row: DexRow, folder: string, uploadids: { [path: s
 			const data = canonical(strip(fields, ''));
 			const entry = {
 				effecttable: table, effectid: id, num: data.num || 0, inheritsfrom: null, data, slots: {}, events: {}, sprites: {},
-				origin: originOf(origin || from, data.name), trackdex: from || null, trackid: from ? id : null, pinned: null,
+				origin: originOf(origin || from, data.name, sidecar.creators[`${table}:${id}`]), trackdex: from || null, trackid: from ? id : null, pinned: null,
 			} as EffectEntry;
 			(effects[table] as Map<ID, AnyObject>).set(id, entry);
 			if (Object.keys(code).length) handlers.push([table as EffectTable, entry, code]);
@@ -235,7 +241,10 @@ export async function loadDex(row: DexRow, folder: string, uploadids: { [path: s
 		for (const forme of entry.data.cosmeticFormes || []) cosmetic.set(toID(forme), id);
 	}
 	const images: { [path: string]: AnyObject } = JSON.parse(FS(`${folder}/sprites.json`).readIfExistsSync() || '{}');
-	const own = new Map<string, Partial<sprites.Upload>>();
+	const homes = Object.values(sidecar.uploads).map(upload => upload.dex || row.dexid);
+	const owners = new Map((await database().query<DexRow>(SQL`SELECT * FROM dexes WHERE dexid IN (${[row.dexid, ...homes]})`))
+		.map(home => [home.dexid, home]));
+	const uploads = new Map<string, Upload>();
 	for (const kind of FS(`${folder}/sprites`).readdirIfExistsSync()) {
 		for (const file of FS(`${folder}/sprites/${kind}`).readdirSync()) {
 			const path = `${kind}/${file}`;
@@ -243,26 +252,28 @@ export async function loadDex(row: DexRow, folder: string, uploadids: { [path: s
 			const table: Table = kind === 'item' ? 'Items' : kind === 'type' ? 'TypeChart' : 'Pokedex';
 			const owner = table !== 'Pokedex' || entries.has(id) ? id : cosmetic.get(id);
 			const entry = owner && entriesOf({ entries, effects }, table).get(owner);
-			if (!entry || !uploadids[path]) throw new Error(`${row.name}'s sprite ${path} has no entry.`);
-			entry.sprites[owner === id ? kind : `${id}:${kind}`] = uploadids[path];
+			const { uploadid, dex = row.dexid } = sidecar.uploads[path] || {};
+			const home = owners.get(dex);
+			if (!entry || !uploadid || !home) throw new Error(`${row.name}'s sprite ${path} has no entry.`);
+			entry.sprites[owner === id ? kind : `${id}:${kind}`] = uploadid;
 			const bytes = FS(`${folder}/sprites/${path}`).readBufferSync();
 			const { width, height } = require('probe-image-size').sync(bytes);
 			const { artist, credits, ...display } = images[path] || {};
-			own.set(uploadids[path], {
-				sha: crypto.createHash('sha256').update(bytes).digest('hex'), format: file.slice(file.lastIndexOf('.') + 1),
-				width, height, bytes: bytes.length, artist: artist || null, display: canonical(display),
+			uploads.set(uploadid, {
+				uploadid, sha: crypto.createHash('sha256').update(bytes).digest('hex'), kind, accountid: home.ownerid,
+				uploadername: home.ownername, dexid: dex, dexname: home.name, artist: artist || null, display: canonical(display),
+				created: 0, format: file.slice(file.lastIndexOf('.') + 1), width, height, bytes: bytes.length,
 			});
 		}
 	}
 	for (const table of TABLES) {
-		for (const entry of entriesOf({ entries, effects }, table).values()) entry.sprites = canonical(entry.sprites);
-	}
-	const uploads = await sprites.getUploads([...new Set(TABLES.flatMap(table => (
-		[...entriesOf({ entries, effects }, table).values()].flatMap(entry => Object.values((effectiveOf(table, entry) || entry).sprites))
-	)))].filter(Boolean));
-	for (const [uploadid, image] of own) {
-		if (!uploads.has(uploadid)) throw new Error(`${row.name}'s sprite upload ${uploadid} is missing.`);
-		uploads.set(uploadid, { ...uploads.get(uploadid)!, ...image });
+		for (const entry of entriesOf({ entries, effects }, table).values()) {
+			entry.sprites = canonical(entry.sprites);
+			for (const uploadid of entry.trackdex ? Object.values(effectiveOf(table, entry)?.sprites || {}) : []) {
+				const upload = uploads.get(uploadid) || dexes.get(entry.trackdex!)?.uploads.get(uploadid);
+				if (upload) uploads.set(uploadid, upload);
+			}
+		}
 	}
 	const randbats: Randbats = { singles: new Map(), doubles: new Map() };
 	for (const gameType of RANDBATS_GAME_TYPES) {
