@@ -129,14 +129,19 @@ export function entriesOf(loaded: Pick<LoadedDex, 'entries' | 'effects'>, table:
 
 const MULTIPLIERS = [1, 2, 0.5, 0];
 
+export const refOf = (dexid: ID) => `${toID(currentDexes().get(dexid)?.row.name)}-${dexid.slice(1)}`;
+export const refTarget = (ref: string) => {
+	const [, num, id] = /(?:^d|-)(\d+)(?:\/(.*))?$/.exec(ref) || [];
+	return [num ? `d${num}` as ID : null, id as ID] as const;
+};
+
 function originalData(table: Table, entry: Entry): AnyObject | null {
 	const layer = entry.trackdex ? currentDexes().get(entry.trackdex)?.data : undefined;
 	if (!layer) return null;
 	const id = 'speciesid' in entry ? entry.speciesid : entry.effectid;
-	const sprites = layer.sprites?.[table]?.[id] || {};
 	if (table === 'Pokedex') {
 		const species = layer.Pokedex[id];
-		return species ? { species, learnset: layer.Learnsets[id], tiers: layer.FormatsData[id] || {}, sprites } : null;
+		return species ? { species, learnset: layer.Learnsets[id], tiers: layer.FormatsData[id] || {} } : null;
 	}
 	if (table === 'TypeChart') {
 		const type = layer.TypeChart?.[id];
@@ -146,7 +151,7 @@ function originalData(table: Table, entry: Entry): AnyObject | null {
 			if (other !== id && data.damageTaken[entry.data.name] !== undefined) attacks[other] = MULTIPLIERS[data.damageTaken[entry.data.name]];
 		}
 		const damageTaken = Object.fromEntries(Object.entries(type.damageTaken).map(([key, code]) => [key, MULTIPLIERS[code]]));
-		return { data: { name: entry.data.name, damageTaken, attacks, ...((type as AnyObject).isNonstandard === 'Past' ? { removed: true } : {}) }, sprites };
+		return { data: { name: entry.data.name, damageTaken, attacks, ...((type as AnyObject).isNonstandard === 'Past' ? { removed: true } : {}) } };
 	}
 	const edit = layer.effects?.[table as EffectTable]?.[id];
 	if (!edit) return null;
@@ -154,7 +159,7 @@ function originalData(table: Table, entry: Entry): AnyObject | null {
 	for (const [path, edits] of Object.entries(edit.slots || {})) {
 		slots[path] = Object.fromEntries(Object.entries(edits).map(([index, [from, to]]) => [index, { from, to, nth: 0 }]));
 	}
-	return { inheritsfrom: edit.inherit || null, data: edit.data, slots, events: edit.events || {}, sprites };
+	return { inheritsfrom: edit.inherit || null, data: edit.data, slots, events: edit.events || {} };
 }
 
 export function originalOf(entry: SpeciesEntry): Original | null {
@@ -169,10 +174,7 @@ function originalEffect(table: Table, entry: Entry): Entry | null {
 
 export function effectiveOf(table: Table, entry: Entry): Entry | null {
 	if (!entry.trackdex) return entry;
-	if (table === 'Pokedex') {
-		const original = originalData(table, entry);
-		return original && { ...entry, sprites: { ...original.sprites, ...entry.sprites } };
-	}
+	if (table === 'Pokedex') return originalData(table, entry) && entry;
 	const original = originalEffect(table, entry);
 	if (!original) return null;
 	if (table === 'TypeChart') return composeType(original as TypeEntry, entry as TypeEntry);
@@ -180,7 +182,18 @@ export function effectiveOf(table: Table, entry: Entry): Entry | null {
 }
 
 function spritesOf(table: Table, entry: Entry) {
-	return (effectiveOf(table, entry) || entry).sprites;
+	const from = (dexid: ID | null, id: string): { [key: string]: string } => (
+		(dexid && currentDexes().get(dexid)?.data.sprites?.[table]?.[id]) || {}
+	);
+	const { '*': all, ...keys } = entry.sprites;
+	const images = {
+		...from(entry.trackdex, 'speciesid' in entry ? entry.speciesid : entry.effectid), ...(all ? from(...refTarget(all)) : {}),
+	};
+	for (const [key, value] of Object.entries(keys)) {
+		const image = value.includes('/') ? from(...refTarget(value))[key] : value;
+		if (image) images[key] = image;
+	}
+	return images;
 }
 
 export function isEdited(table: Table, entry: Entry) {
@@ -365,18 +378,9 @@ export function dataUsed(account: string, except?: ID) {
 		.reduce((total, loaded) => total + dataSize(loaded), 0);
 }
 
-export function spritesUsed(account: string, adding?: { sha: string, bytes: number }) {
-	const sizes = new Map<string, number>();
-	const shared = new Set<string>();
-	for (const loaded of currentDexes().values()) {
-		for (const image of loaded.uploads.values()) {
-			if (image.dexid !== loaded.row.dexid) continue;
-			if (loaded.row.ownerid !== account) shared.add(image.sha);
-			else if (!loaded.row.official && !loaded.row.unlimited) sizes.set(image.sha, image.bytes);
-		}
-	}
-	if (adding) sizes.set(adding.sha, adding.bytes);
-	return [...sizes].reduce((total, [sha, bytes]) => total + (shared.has(sha) ? 0 : bytes), 0);
+export function spritesUsed(account: string, adding = 0) {
+	return ownedDexes(account).flatMap(loaded => [...loaded.uploads.values()].filter(image => image.dexid === loaded.row.dexid))
+		.reduce((total, image) => total + image.bytes, adding);
 }
 
 export function load() {
@@ -608,6 +612,12 @@ function compile(
 		for (const [id, entry] of sorted(from as Map<ID, Entry>)) {
 			const kept = spritesOf(table, entry);
 			if (Object.keys(kept).length) (images[table] ||= {})[id] = kept;
+			for (const [key, value] of Object.entries(entry.sprites)) {
+				const [dexid, source] = refTarget(value);
+				const other = dexid && currentDexes().get(dexid);
+				if (!value.includes('/') || (key === '*' ? other && entriesOf(other, table).has(source) : kept[key])) continue;
+				problems.push(`${entry.data.name}'s ${key === '*' ? '' : `${key} `}sprites from ${other ? other.row.name : 'a deleted dex'} are missing.`);
+			}
 		}
 	}
 	const content = {
@@ -687,18 +697,17 @@ export function make(
 
 const noRandbats = (): Randbats => ({ singles: new Map(), doubles: new Map() });
 
-export function refresh(dexid: ID, cascade = false): Promise<LoadedDex | null> {
-	const next = (refreshing.get(dexid) || Promise.resolve(null)).catch(() => null).then(async () => {
-		const name = currentDexes().get(dexid)?.row.name;
-		const loaded = await reload(dexid, cascade);
-		for (const other of [...currentDexes().values()]) {
-			if (other.row.parents.includes(dexid) || followsOf(other).has(dexid) || (loaded?.row.name !== name &&
-				[...other.entries.values()].some(entry => entry.origin?.dexid === dexid))) await refresh(other.row.dexid, true);
-		}
-		return loaded;
-	});
+export async function refresh(dexid: ID, cascade = false): Promise<LoadedDex | null> {
+	const hash = currentDexes().get(dexid)?.data.hash;
+	const next = (refreshing.get(dexid) || Promise.resolve(null)).catch(() => null).then(() => reload(dexid, cascade));
 	refreshing.set(dexid, next);
-	return next;
+	const loaded = await next;
+	for (const other of [...currentDexes().values()]) {
+		if (other.row.parents.includes(dexid) || followsOf(other).has(dexid) || (loaded?.data.hash !== hash &&
+			TABLES.some(table => [...entriesOf(other, table).values()].some(entry => entry.origin?.dexid === dexid ||
+				Object.values(entry.sprites).some(value => refTarget(value)[0] === dexid))))) await refresh(other.row.dexid, true);
+	}
+	return loaded;
 }
 
 function inputsOf(loaded: LoadedDex): Stored {
@@ -729,10 +738,11 @@ async function reload(dexid: ID, cascade = false) {
 	const old = currentDexes().get(dexid);
 	const stored = active?.stored.has(dexid) ? active.stored.get(dexid)! : old ? inputsOf(old) : await readDex(dexid);
 	const uploads = new Map<string, sprites.Upload>();
+	const others = [...currentDexes().values()];
 	for (const table of stored ? TABLES : []) {
 		for (const entry of entriesOf(stored!, table).values()) {
 			for (const uploadid of Object.values(spritesOf(table, entry))) {
-				const upload = stored!.uploads.get(uploadid) || currentDexes().get(entry.trackdex!)?.uploads.get(uploadid);
+				const upload = stored!.uploads.get(uploadid) || others.find(other => other.uploads.has(uploadid))?.uploads.get(uploadid);
 				if (upload) uploads.set(uploadid, upload);
 			}
 		}
@@ -1501,15 +1511,9 @@ export const clearDex = mutation(async (loaded: LoadedDex) => {
 function staticOf(loaded: LoadedDex, table: Table, entry: Entry): Entry {
 	const effective = table === 'Pokedex' ?
 		staticSpecies(baseOf(loaded.row), entry as SpeciesEntry, originalOf(entry as SpeciesEntry)!) : effectiveOf(table, entry)!;
-	const images = { ...spritesOf(table, entry) };
-	for (const [key, uploadid] of Object.entries(images)) {
-		const upload = loaded.uploads.get(uploadid) || currentDexes().get(entry.trackdex!)?.uploads.get(uploadid);
-		if (!upload || upload.dexid === loaded.row.dexid) continue;
-		const copy = { ...upload, uploadid: Files.uploadID(loaded.row.dexid, upload.path), dexid: loaded.row.dexid };
-		stage(loaded.row.dexid).uploads.set(copy.uploadid, copy);
-		images[key] = copy.uploadid;
-	}
-	return { ...effective, sprites: images, trackdex: null } as Entry;
+	const ref = `${entry.trackdex}/${'speciesid' in entry ? entry.speciesid : entry.effectid}`;
+	const refs = table === 'Pokedex' ? { '*': ref } : Object.fromEntries(Object.keys(spritesOf(table, entry)).map(key => [key, ref]));
+	return { ...effective, sprites: { ...refs, ...entry.sprites }, trackdex: null } as Entry;
 }
 
 function pinFollowers(loaded: LoadedDex, table?: Table, ids?: ID[], deleted = false) {
@@ -1989,7 +1993,7 @@ export const setSprite = mutation(async (
 	const options = sprites.toSettings(settings, unlimited);
 	const account = await accountOf(user);
 	if (decoded && !unlimited) {
-		const used = spritesUsed(loaded.row.ownerid, { sha: decoded.sha, bytes: decoded.data.length });
+		const used = spritesUsed(loaded.row.ownerid, decoded.data.length);
 		if (used > MAX_SPRITE_STORAGE) {
 			throw new Chat.ErrorMessage(`That would use ${megabytes(used)} of ${loaded.row.ownername}'s ${megabytes(MAX_SPRITE_STORAGE)} sprite storage. Remove sprites they don't need first.`);
 		}
@@ -2592,14 +2596,14 @@ function mutation<T extends (...args: any[]) => Promise<any>>(action: T): T {
 					return loaded;
 				}) as Parameters<T>;
 				const result = await mutations.run(context, () => action(...current));
-				await Files.commit([...context.stored.keys()].map(dexid => {
+				await mutations.run(context, () => Files.commit([...context.stored.keys()].map(dexid => {
 					const notes = context.notes.get(dexid) || [];
 					const depth = Math.min(...notes.map(([each]) => each));
 					return {
 						before: previous.get(dexid), after: context.dexes.get(dexid),
 						message: [...new Set(notes.filter(([each]) => each === depth).map(([, text]) => text))].join(', ') || 'edit',
 					};
-				}), context.author);
+				}), context.author));
 				for (const [id, loaded] of previous) {
 					if (context.dexes.get(id) === loaded) releaseDex(loaded.dex);
 					else unregister(loaded);

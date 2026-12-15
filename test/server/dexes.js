@@ -374,7 +374,7 @@ describe('Dexes', () => {
 		const used = Dexes.spritesUsed(OWNER);
 		assert(used >= image.bytes && image.bytes > 0);
 		let again = await Dexes.setSprite(owner, loaded, 'Voltlet', 'front-shiny', png(96, 96));
-		assert.equal(Dexes.spritesUsed(OWNER), used);
+		assert.equal(Dexes.spritesUsed(OWNER), 2 * used);
 		again = await Dexes.setSprite(owner, again, 'Voltlet', 'back-shiny', png(80, 80));
 		assert(Dexes.spritesUsed(OWNER) > used);
 		const back = again.uploads.get(again.entries.get('voltlet').sprites['back-shiny']);
@@ -707,8 +707,9 @@ describe('Dexes', () => {
 		assert.equal(kept.effects.Moves.get('yesmove').trackdex, null);
 		assert.equal(kept.entries.get('okmon').origin.dexid, null);
 		assert.equal(kept.dex.species.get('Okmon').exists, true);
-		assert.equal(Dexes.clientData(kept).sprites.okmon?.front, front);
-		assert.equal(kept.uploads.get(front)?.dexid ?? null, null);
+		assert(front);
+		assert.equal(Dexes.clientData(kept).sprites.okmon?.front, undefined);
+		assert.deepEqual(kept.stale, ["Okmon's sprites from a deleted dex are missing."]);
 	});
 
 	it('should not let dexes follow each other, or a dex set in them', async () => {
@@ -730,22 +731,61 @@ describe('Dexes', () => {
 		assert.equal(still.loaded.entries.get('gammamon').trackdex, null);
 	});
 
-	it('should delete a sprite from the dexes that follow it, but not from static copies', async () => {
+	it('should delete a sprite from the dexes that follow it or refer to it', async () => {
 		await fixture({ sprites: true, effects: true, copies: true });
 		const uploadid = byName('mochadex').entries.get('voltlet').sprites.front;
 		const front = dexid => Dexes.clientData(byName(dexid)).sprites.voltlet?.front;
 		assert.equal(front('copydex'), uploadid);
 		await Dexes.freeze(byName('wholecopy'), 'Pokedex', ['Voltlet']);
-		const kept = front('wholecopy');
-		assert(kept && kept !== uploadid);
-		assert(fs.existsSync(`${repoOf('wholecopy')}/sprites/front/voltlet.png`));
+		assert.equal(front('wholecopy'), uploadid);
+		assert(!fs.existsSync(`${repoOf('wholecopy')}/sprites`));
 		await assert.rejects(Dexes.setSprite(editor, byName('copydex'), 'Voltlet', 'front', null), /comes from Mocha Dex/);
 		await Dexes.setSprite(owner, byName('mochadex'), 'Voltlet', 'front', null);
-		assert.deepEqual([front('mochadex'), front('copydex'), front('wholecopy')], [undefined, undefined, kept]);
+		assert.deepEqual([front('mochadex'), front('copydex'), front('wholecopy')], [undefined, undefined, undefined]);
+		assert.deepEqual(byName('wholecopy').stale, []);
 		assert(!fs.existsSync(`${repoOf('mochadex')}/sprites/front/voltlet.png`));
 		const loaded = await Dexes.setSprite(owner, byName('mochadex'), 'Voltlet', 'front', png(96, 96));
 		assert.equal(loaded.entries.get('voltlet').sprites.front, uploadid);
-		assert.equal(front('copydex'), uploadid);
+		assert.deepEqual([front('copydex'), front('wholecopy')], [uploadid, uploadid]);
+	});
+
+	it('should refer to sprites in other dexes by name and number, through chains, and warn when they go missing', async () => {
+		await fixture({ sprites: true, effects: true, copies: true });
+		const mocha = byName('mochadex').row.dexid;
+		const ref = `mochadex-${mocha.slice(1)}/voltlet`;
+		let loaded = await Dexes.setSprite(owner, byName('mochadex'), 'Volt Orb', 'item', png(24, 24));
+		const orb = loaded.effects.Items.get('voltorb').sprites.item;
+		await Dexes.freeze(byName('wholecopy'), 'Pokedex', ['Voltlet']);
+		const chain = await Dexes.createDex(editor, 'Chain Dex', 'gen9');
+		await Dexes.forkEntry(chain, byName('wholecopy'), 'Pokedex', 'Voltlet', true);
+		await Dexes.forkEntry(byName('chaindex'), byName('mochadex'), 'Items', 'Volt Orb', true);
+		const sprites = name => JSON.parse(fs.readFileSync(`${repoOf(name)}/sprites.json`, 'utf8'));
+		assert.equal(sprites('wholecopy').voltlet, ref);
+		assert.equal(sprites('chaindex').voltlet, `wholecopy-${id('wholecopy').slice(1)}/voltlet`);
+		assert.deepEqual(sprites('chaindex').voltorb, { item: `mochadex-${mocha.slice(1)}/voltorb` });
+		const front = dexid => Dexes.clientData(byName(dexid)).sprites.voltlet?.front;
+		assert.equal(front('chaindex'), byName('mochadex').entries.get('voltlet').sprites.front);
+		loaded = await Dexes.setSprite(owner, byName('mochadex'), 'Voltlet', 'front', png(64, 64));
+		assert.deepEqual([front('wholecopy'), front('chaindex')], [loaded.entries.get('voltlet').sprites.front, loaded.entries.get('voltlet').sprites.front]);
+		assert.equal(Dexes.clientData(byName('chaindex')).itemSprites.voltorb, orb);
+		assert.equal(Dexes.spritesUsed(EDITOR), 0);
+		const commits = git('wholecopy', 'rev-list', '--count', 'HEAD');
+		await Dexes.setName(byName('mochadex'), 'Latte Dex');
+		assert.equal(git('wholecopy', 'rev-list', '--count', 'HEAD'), commits);
+		assert.equal(sprites('wholecopy').voltlet, ref);
+		const folder = Files.folderOf(byName('wholecopy').row);
+		const stored = await Files.loadDex((await Files.readDex(folder)).row, `${folder}/repo`, async () => {});
+		assert.equal(stored.entries.get('voltlet').sprites['*'], `${mocha}/voltlet`);
+		assert.equal(front('chaindex'), loaded.entries.get('voltlet').sprites.front);
+		loaded = await Dexes.setSprite(owner, byName('lattedex'), 'Volt Orb', 'item', null);
+		assert.equal(loaded.effects.Items.get('voltorb').sprites.item, undefined);
+		assert.equal(Dexes.clientData(byName('chaindex')).itemSprites?.voltorb, undefined);
+		assert.deepEqual(byName('chaindex').stale, ["Volt Orb's item sprites from Latte Dex are missing."]);
+		const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'dexref-'));
+		fs.cpSync(`${folder}/repo`, scratch, { recursive: true });
+		fs.writeFileSync(`${scratch}/sprites.json`, JSON.stringify({ voltlet: 'mochadex/voltlet' }));
+		await assert.rejects(Files.loadDex(byName('wholecopy').row, scratch, async () => {}), /write mochadex-N\./);
+		fs.rmSync(scratch, { recursive: true });
 	});
 
 	it('should list a dex\'s custom and modified entries, count them, and answer every request about it', async () => {
@@ -1345,7 +1385,7 @@ describe('Dexes', () => {
 		assert.equal(path.basename(Files.folderOf(loaded.row)), `lattedex-${mocha.slice(1)}`);
 		assert.equal(last('lattedex'), 'Pokemon Showdown <server>|Pokemon Showdown <server>|rename to Latte Dex');
 		loaded = await Dexes.setVisibility(await Dexes.setOfficial(loaded, true), 'public');
-		assert.equal(path.basename(Files.folderOf(loaded.row)), 'lattedex');
+		assert.equal(path.basename(Files.folderOf(loaded.row)), `lattedex-${mocha.slice(1)}`);
 		await Dexes.setOfficial(loaded, false);
 	});
 

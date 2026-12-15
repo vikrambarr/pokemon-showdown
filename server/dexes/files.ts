@@ -10,7 +10,7 @@ import { TIER_FIELDS, type SpeciesEntry } from './species';
 import type { Upload } from './sprites';
 import type { ModdedDex } from '../../sim/dex';
 import {
-	baseOf, effectiveOf, entriesOf, formatID, LOCKED_FORMAT, RANDBATS_GAME_TYPES,
+	baseOf, effectiveOf, entriesOf, findDex, formatID, LOCKED_FORMAT, RANDBATS_GAME_TYPES, refOf, refTarget,
 	type DexRow, type Effects, type LoadedDex, type Randbats, type Table,
 } from './index';
 
@@ -32,8 +32,15 @@ const root = () => Config.dexpath || 'dexes';
 const spritePath = (upload: Upload) => `${Config.dexspritepath || 'dex-sprites'}/${upload.sha}.${upload.format}`;
 const git = (folder: string, ...args: string[]) => ProcessManager.exec(['git', '-C', `${folder}/repo`, ...args]);
 
-export const folderOf = (row: DexRow) => `${root()}/${toID(row.name)}${row.official ? '' : `-${row.dexid.slice(1)}`}`;
+export const folderOf = (row: DexRow) => `${root()}/${toID(row.name)}-${row.dexid.slice(1)}`;
 export const uploadID = (dexid: ID, path: string) => crypto.createHash('sha256').update(`${dexid}/${path}`).digest('hex').slice(0, 24);
+
+function dexOf(value: string, where: string) {
+	const [dexid] = refTarget(value);
+	if (dexid) return dexid;
+	const name = value.split('/')[0];
+	throw new Error(`${where} refers to "${value}" without its dex number: write ${name}-${findDex(name)?.row.dexid.slice(1) || 'N'}.`);
+}
 
 function formeOwner(base: ModdedDex, entries: Map<ID, SpeciesEntry>, id: ID) {
 	const species = base.species.get(id);
@@ -72,7 +79,7 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 		if (Object.keys(value).length) files.set(`${file}.ts`, `export const ${name} = ${js(value, '')};\n`);
 	};
 	files.set('dex.json', JSON.stringify({
-		name: row.name, mod: row.mod, parents: row.parents, description: row.description,
+		name: row.name, mod: row.mod, parents: row.parents.map(refOf), description: row.description,
 		species: row.species, removed: row.removed, effectlists: row.effectlists,
 	}, null, '\t') + '\n');
 	const images = new Map<string, Upload>();
@@ -127,10 +134,17 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 					target[last] = { [CODE]: handler.name === null ? `${last}: ${src}` : src };
 				}
 			}
-			if (entry.origin && (!entry.trackdex || entry.origin.dexid !== entry.trackdex)) own.origin = entry.origin.dexid || entry.origin.dex;
-			if (entry.trackdex) own.from = entry.trackdex;
+			if (entry.origin && (!entry.trackdex || entry.origin.dexid !== entry.trackdex)) {
+				own.origin = entry.origin.dexid ? refOf(entry.origin.dexid) : entry.origin.dex;
+			}
+			if (entry.trackdex) own.from = refOf(entry.trackdex);
 			entries[id] = own;
 			for (const [key, uploadid] of Object.entries(entry.sprites)) {
+				if (uploadid.includes('/')) {
+					const [dexid, source] = refTarget(uploadid);
+					settings[id] = { ...settings[id], [key]: findDex(dexid!) ? `${refOf(dexid!)}/${source}` : uploadid };
+					continue;
+				}
 				const upload = loaded.uploads.get(uploadid);
 				if (!upload || upload.dexid !== row.dexid) throw new Error(`${row.name}'s ${id} ${key} sprite is missing.`);
 				images.set(upload.path, upload);
@@ -156,6 +170,9 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 	for (const gameType of RANDBATS_GAME_TYPES) {
 		const sets = [...loaded.randbats[gameType]].sort(([a], [b]) => a.localeCompare(b));
 		if (sets.length) files.set(SETS_FILES[gameType], JSON.stringify(Object.fromEntries(sets), null, '\t') + '\n');
+	}
+	for (const [key, value] of Object.entries(settings)) {
+		if (!key.includes('/') && Object.keys(value).length === 1 && value['*']) settings[key] = value['*'];
 	}
 	if (Object.keys(settings).length) files.set('sprites.json', JSON.stringify(settings, null, '\t') + '\n');
 	for (const file of FS(folder).readdirSync()) {
@@ -219,14 +236,16 @@ export async function readDex(folder: string) {
 		official: settings.official, unlimited: settings.unlimited, visibility: settings.visibility, password: settings.password,
 		created: settings.created, updated: Number(stdout) * 1000, ...canonical(JSON.parse(FS(`${folder}/repo/dex.json`).readSync())),
 	};
+	row.parents = row.parents.map(parent => dexOf(parent, row.name));
 	if (folderOf(row) !== folder) FS(folder).renameSync(folderOf(row));
 	return { row, editors: new Map<string, string>(Object.entries(settings.editors)) };
 }
 
 export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => Promise<unknown>) {
-	const originOf = (value: string | undefined, name: string) => (
-		value ? { dexid: /^d\d+$/.test(value) ? value as ID : null, dex: value, name } : null
-	);
+	const originOf = (value: string | undefined, name: string) => {
+		const [dexid] = refTarget(value || '');
+		return value ? { dexid, dex: dexid || value, name } : null;
+	};
 	const tiers = read(folder, 'formats-data') || {};
 	const learnsets = read(folder, 'learnsets') || {};
 	const entries = new Map<ID, SpeciesEntry>();
@@ -235,7 +254,7 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 		entries.set(id, {
 			speciesid: id, num: num || 0, inheritsfrom: inheritsFrom || null, data: canonical({ ...data, ...tiers[id], ...events }),
 			learnset: canonical(learnset || {}), sprites: {}, origin: originOf(origin || from, data.name),
-			trackdex: from || null,
+			trackdex: from ? dexOf(from, row.name) : null,
 		});
 	}
 	const effects = Object.fromEntries([...EFFECT_TABLES, 'TypeChart'].map(table => [table, new Map()])) as Effects;
@@ -259,15 +278,25 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 			const entry = {
 				effecttable: table, effectid: id, num: data.num || 0, inheritsfrom: inheritsFrom || null, data, slots: {},
 				events: canonical(events || {}), sprites: {}, origin: originOf(origin || from, data.name),
-				trackdex: from || null,
+				trackdex: from ? dexOf(from, row.name) : null,
 			} as EffectEntry;
 			(effects[table] as Map<ID, AnyObject>).set(id, entry);
 			if (Object.keys(code).length) handlers.push([table as EffectTable, entry, code]);
 		}
 	}
+	const images: { [path: string]: AnyObject } = JSON.parse(FS(`${folder}/sprites.json`).readIfExistsSync() || '{}');
+	for (const [id, refs] of Object.entries(images)) {
+		if (id.includes('/')) continue;
+		for (const [key, value] of Object.entries<string>(typeof refs === 'string' ? { '*': refs } : refs)) {
+			const table: Table = key === 'item' ? 'Items' : key === 'type' ? 'TypeChart' : 'Pokedex';
+			const entry = entriesOf({ entries, effects }, table).get(id as ID);
+			if (!entry) throw new Error(`${row.name}'s sprite reference ${id} has no entry.`);
+			entry.sprites[key] = `${dexOf(value, row.name)}/${refTarget(value)[1]}`;
+		}
+	}
 	for (const table of TABLES) {
 		for (const entry of entriesOf({ entries, effects }, table).values()) {
-			for (const dexid of [entry.trackdex, entry.origin?.dexid]) {
+			for (const dexid of [entry.trackdex, entry.origin?.dexid, ...Object.values(entry.sprites).map(value => refTarget(value)[0])]) {
 				if (dexid) await need(dexid);
 			}
 		}
@@ -298,7 +327,6 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 			if (Object.keys(slots).length) entry.slots[path] = canonical(slots);
 		}
 	}
-	const images: { [path: string]: AnyObject } = JSON.parse(FS(`${folder}/sprites.json`).readIfExistsSync() || '{}');
 	const uploads = new Map<string, Upload>();
 	for (const kind of FS(`${folder}/sprites`).readdirIfExistsSync()) {
 		for (const file of FS(`${folder}/sprites/${kind}`).readdirSync()) {
