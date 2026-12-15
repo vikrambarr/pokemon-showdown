@@ -100,7 +100,6 @@ const TIER_TAGS: { [view: string]: string[] } = {
 export const dexes = new Map<ID, LoadedDex>();
 const formatDexes = new Map<ID, ID>();
 const savedSnapshots = new Set<string>();
-const savedLayers = new Set<string>();
 const PRUNE_AGE = 24 * 60 * 60 * 1000;
 const refreshing = new Map<ID, Promise<LoadedDex | null>>();
 const unread = new Map<ID, string>();
@@ -130,35 +129,32 @@ export function entriesOf(loaded: Pick<LoadedDex, 'entries' | 'effects'>, table:
 
 const MULTIPLIERS = [1, 2, 0.5, 0];
 
-function liveOriginal(table: Table, entry: Entry): AnyObject | null {
+function originalData(table: Table, entry: Entry): AnyObject | null {
 	const layer = entry.trackdex ? currentDexes().get(entry.trackdex)?.data : undefined;
-	const id = entry.trackid!;
-	const sprites = layer?.sprites?.[table]?.[id] || {};
+	if (!layer) return null;
+	const id = 'speciesid' in entry ? entry.speciesid : entry.effectid;
+	const sprites = layer.sprites?.[table]?.[id] || {};
 	if (table === 'Pokedex') {
-		const species = layer?.Pokedex[id];
-		return species ? { species, learnset: layer!.Learnsets[id], tiers: layer!.FormatsData[id] || {}, sprites } : null;
+		const species = layer.Pokedex[id];
+		return species ? { species, learnset: layer.Learnsets[id], tiers: layer.FormatsData[id] || {}, sprites } : null;
 	}
 	if (table === 'TypeChart') {
-		const type = layer?.TypeChart?.[id];
+		const type = layer.TypeChart?.[id];
 		if (!type) return null;
 		const attacks: AnyObject = {};
-		for (const [other, data] of Object.entries(layer!.TypeChart!)) {
+		for (const [other, data] of Object.entries(layer.TypeChart!)) {
 			if (other !== id && data.damageTaken[entry.data.name] !== undefined) attacks[other] = MULTIPLIERS[data.damageTaken[entry.data.name]];
 		}
 		const damageTaken = Object.fromEntries(Object.entries(type.damageTaken).map(([key, code]) => [key, MULTIPLIERS[code]]));
 		return { data: { name: entry.data.name, damageTaken, attacks, ...((type as AnyObject).isNonstandard === 'Past' ? { removed: true } : {}) }, sprites };
 	}
-	const edit = layer?.effects?.[table as EffectTable]?.[id];
+	const edit = layer.effects?.[table as EffectTable]?.[id];
 	if (!edit) return null;
 	const slots: EffectEntry['slots'] = {};
 	for (const [path, edits] of Object.entries(edit.slots || {})) {
 		slots[path] = Object.fromEntries(Object.entries(edits).map(([index, [from, to]]) => [index, { from, to, nth: 0 }]));
 	}
 	return { inheritsfrom: edit.inherit || null, data: edit.data, slots, events: edit.events || {}, sprites };
-}
-
-function originalData(table: Table, entry: Entry) {
-	return entry.trackid ? liveOriginal(table, entry) : null;
 }
 
 export function originalOf(entry: SpeciesEntry): Original | null {
@@ -172,7 +168,7 @@ function originalEffect(table: Table, entry: Entry): Entry | null {
 }
 
 export function effectiveOf(table: Table, entry: Entry): Entry | null {
-	if (!entry.trackid) return entry;
+	if (!entry.trackdex) return entry;
 	if (table === 'Pokedex') {
 		const original = originalData(table, entry);
 		return original && { ...entry, sprites: { ...original.sprites, ...entry.sprites } };
@@ -520,7 +516,7 @@ function compile(
 	const listed = new Map(entries);
 	const originals = new Map<ID, Original>();
 	for (const [id, entry] of entries) {
-		if (!entry.trackid) continue;
+		if (!entry.trackdex) continue;
 		const original = originalOf(entry);
 		if (original) originals.set(id, original);
 		else fail(`${entry.data.name}'s original can't be found.`, () => listed.delete(id));
@@ -755,14 +751,13 @@ async function reload(dexid: ID, cascade = false) {
 		} as FormatData);
 	}
 	if (old) {
-		if (mutations.getStore()) releaseDex(old.dex);
+		if (active) releaseDex(old.dex);
 		else unregister(old);
 	}
 	if (loaded) {
 		currentDexes().set(dexid, loaded);
-		if (!mutations.getStore()) register(loaded);
+		if (!active) register(loaded);
 		if (loaded.row.official) {
-			const active = mutations.getStore();
 			if (active) active.snapshots.push(loaded);
 			else void saveSnapshots(loaded).catch(err => Monitor.crashlog(err, 'A dex snapshot'));
 		}
@@ -1047,13 +1042,10 @@ export function hiddenFormat(formatid: string) {
 }
 
 function saveLayer(data: { hash: string, sets?: PokemonSet[] }) {
-	if (savedLayers.has(data.hash)) return;
 	const path = FS(`${Config.dexdatapath || 'dex-data'}/${data.hash}.json`);
-	if (!path.existsSync()) {
-		path.parentDir().mkdirpSync();
-		path.writeSync(JSON.stringify(data));
-	}
-	savedLayers.add(data.hash);
+	if (path.existsSync()) return;
+	path.parentDir().mkdirpSync();
+	path.writeSync(JSON.stringify(data));
 }
 
 function usedSprites(loaded: LoadedDex, entrySprites: { [kind: string]: string }) {
@@ -1218,7 +1210,6 @@ export async function prune(age = PRUNE_AGE) {
 	const deleted = old.filter(([hash]) => !kept.has(hash));
 	for (const [hash, path] of deleted) {
 		savedSnapshots.delete(hash);
-		savedLayers.delete(hash);
 		await FS(path).unlinkIfExists();
 	}
 	await sprites.prune(before, shas);
@@ -1518,14 +1509,14 @@ function staticOf(loaded: LoadedDex, table: Table, entry: Entry): Entry {
 		stage(loaded.row.dexid).uploads.set(copy.uploadid, copy);
 		images[key] = copy.uploadid;
 	}
-	return { ...effective, sprites: images, trackdex: null, trackid: null } as Entry;
+	return { ...effective, sprites: images, trackdex: null } as Entry;
 }
 
 function pinFollowers(loaded: LoadedDex, table?: Table, ids?: ID[], deleted = false) {
 	for (const other of currentDexes().values()) {
 		for (const each of table ? [table] : TABLES) {
-			for (const entry of entriesOf(other, each).values()) {
-				const follows = entry.trackdex === loaded.row.dexid && (!ids || ids.includes(entry.trackid!));
+			for (const [id, entry] of entriesOf(other, each)) {
+				const follows = entry.trackdex === loaded.row.dexid && (!ids || ids.includes(id));
 				if (!follows && !(deleted && entry.origin?.dexid === loaded.row.dexid)) continue;
 				const kept = follows ? staticOf(other, each, entry) : entry;
 				writeEntry(other.row.dexid, each, deleted ? { ...kept, origin: { ...kept.origin!, dexid: null, dex: loaded.row.name } } : kept);
@@ -1609,7 +1600,7 @@ export const putEntries = mutation(async (loaded: LoadedDex, inputs: unknown[]) 
 	for (const input of inputs) {
 		if (!isObject(input)) throw new Chat.ErrorMessage(`Each Pokemon needs to be a JSON object, like {"name": "Pikachu"}.`);
 		const old = entries.get(toID(input.name));
-		const original = old?.trackid ? originalOf(old) || undefined : undefined;
+		const original = old?.trackdex ? originalOf(old) || undefined : undefined;
 		const from = entries.get(toID(input.inheritsFrom));
 		const source = from && copySpecies(base, effectiveOf('Pokedex', from) as SpeciesEntry || from, originalOf(from) || undefined);
 		const entry = named(input, () => validateEntry(input, base, entries, loaded.dex, original, source));
@@ -1626,7 +1617,7 @@ export const putEntries = mutation(async (loaded: LoadedDex, inputs: unknown[]) 
 		changed.set(entry.speciesid, entry);
 		for (const link of evolutionEdits(loaded, base, entries, input, entry)) {
 			const other = entries.get(toID(link.name));
-			const from = other?.trackid ? originalOf(other) || undefined : undefined;
+			const from = other?.trackdex ? originalOf(other) || undefined : undefined;
 			const linked = named(link, () => validateEntry(link, base, entries, loaded.dex, from));
 			entries.set(linked.speciesid, linked);
 			changed.set(linked.speciesid, linked);
@@ -1648,7 +1639,7 @@ function evolutionEdits(
 	const inDex = new Set(loaded.data.species);
 	const raw = (id: ID): AnyObject | undefined => {
 		const own = entries.get(id);
-		return own ? resolveSpecies(base, own, (own.trackid && originalOf(own)) || undefined) : base.data.Pokedex[id];
+		return own ? resolveSpecies(base, own, (own.trackdex && originalOf(own)) || undefined) : base.data.Pokedex[id];
 	};
 	const find = (name: string) => {
 		const id = entries.has(toID(name)) ? toID(name) : loaded.dex.species.get(name).id;
@@ -1700,7 +1691,7 @@ function speciesCondition(loaded: LoadedDex, entry: SpeciesEntry): EffectEntry |
 	return {
 		...copy, effecttable: 'Conditions', effectid: entry.speciesid, num: 0, data: { ...copy.data, name: entry.data.name },
 		inheritsfrom: own?.inheritsfrom || (official ? from : engine ? `${engine}:${from}` : null),
-		origin: null, trackdex: null, trackid: null,
+		origin: null, trackdex: null,
 	};
 }
 
@@ -1719,7 +1710,7 @@ function resets(loaded: LoadedDex, table: Table, ids: ID[]) {
 	const reset = new Map<ID, Entry>();
 	for (const id of ids) {
 		const entry = entriesOf(loaded, table).get(id)!;
-		if (entry.trackid) reset.set(id, cleared(table, entry));
+		if (entry.trackdex) reset.set(id, cleared(table, entry));
 	}
 	return reset;
 }
@@ -2037,7 +2028,7 @@ export const putEffects = mutation(async (loaded: LoadedDex, table: EffectTable,
 	const changed: EffectEntry[] = [];
 	for (const input of inputs) {
 		const old = effects[table].get(toID(input.name));
-		const original = old?.trackid ? originalEffect(table, old) as EffectEntry || undefined : undefined;
+		const original = old?.trackdex ? originalEffect(table, old) as EffectEntry || undefined : undefined;
 		const from = effects[table].get(toID(input.inheritsFrom));
 		const source = from && effectiveOf(table, from) as EffectEntry || undefined;
 		const entry = named(input, () => validateEffect(
@@ -2161,7 +2152,7 @@ export function dependencies(
 	const entry = effectiveOf(table, row) || row;
 	visit(entry.data);
 	if (table === 'Pokedex') {
-		const original = row.trackid ? originalOf(row as SpeciesEntry) : null;
+		const original = row.trackdex ? originalOf(row as SpeciesEntry) : null;
 		if (original) visit(original.species);
 		const learnset = { ...original?.learnset?.learnset, ...(row as SpeciesEntry).learnset };
 		visit(Object.keys(learnset).filter(move => learnset[move]));
@@ -2189,12 +2180,12 @@ async function copyInto(target: LoadedDex, keys: Fork[], frozen = false) {
 		const existing = into.get(id);
 		const what = `the ${tableName(table)} ${name}`;
 		if (engine && existing?.inheritsfrom === `${engine}:${id}`) continue;
-		if (existing?.trackdex === source.row.dexid && existing.trackid === id) continue;
+		if (existing?.trackdex === source.row.dexid) continue;
 		if (existing) {
 			throw new Chat.ErrorMessage(`${target.row.name} already has its own version of ${what}. Delete it first to add ${source.row.name}'s.`);
 		}
 		const official = isBase(base, table, id);
-		const effective = row && effectiveOf(table, { ...row, trackdex: source.row.dexid, trackid: id });
+		const effective = row && effectiveOf(table, { ...row, trackdex: source.row.dexid });
 		if (table !== 'Pokedex' && effective) {
 			if (official !== isBase(sourceBase, table, id)) {
 				throw new Chat.ErrorMessage(official ?
@@ -2210,7 +2201,7 @@ async function copyInto(target: LoadedDex, keys: Fork[], frozen = false) {
 		const copy = {
 			...(table === 'Pokedex' ? { speciesid: id, learnset: {} } : { effecttable: table, effectid: id, slots: {}, events: {} }),
 			num, inheritsfrom: engine ? `${engine}:${id}` : null, data: table === 'TypeChart' ? { ...data, damageTaken: {}, attacks: {} } : data,
-			sprites: {}, origin: row ? originOf(source, row) : null, trackdex: row ? source.row.dexid : null, trackid: row ? id : null,
+			sprites: {}, origin: row ? originOf(source, row) : null, trackdex: row ? source.row.dexid : null,
 		} as Entry;
 		const entry = row && frozen ? staticOf(target, table, copy) : copy;
 		if (row && !frozen) followed.push(source.row.dexid);

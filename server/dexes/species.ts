@@ -17,7 +17,6 @@ export interface SpeciesEntry {
 	sprites: { [kind: string]: string };
 	origin: Origin | null;
 	trackdex: ID | null;
-	trackid: ID | null;
 }
 
 export interface Original {
@@ -286,7 +285,7 @@ export function validateEntry(
 	const entry: SpeciesEntry = {
 		speciesid, num: old?.num || 0, inheritsfrom, data,
 		learnset: learnset(input.learnset, built, (old || source)?.learnset || {}), sprites: (old || source)?.sprites || {},
-		origin: old?.origin || null, trackdex: old?.trackdex || null, trackid: old?.trackid || null,
+		origin: old?.origin || null, trackdex: old?.trackdex || null,
 	};
 	const species = resolveSpecies(dex, entry, original);
 	for (const field of REQUIRED_FIELDS) {
@@ -315,7 +314,7 @@ export function staticSpecies(dex: ModdedDex, entry: SpeciesEntry, original: Ori
 	}
 	const moves: AnyObject = { ...original.learnset?.learnset, ...entry.learnset };
 	for (const move in dex.data.Pokedex[entry.speciesid] ? dex.data.Learnsets[entry.speciesid]?.learnset : {}) moves[move] ??= null;
-	return { ...entry, inheritsfrom: null, data, learnset: moves, trackdex: null, trackid: null };
+	return { ...entry, inheritsfrom: null, data, learnset: moves, trackdex: null };
 }
 
 export function resolveSpecies(dex: ModdedDex, entry: SpeciesEntry, original?: Original): AnyObject {

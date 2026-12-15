@@ -85,8 +85,7 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 		const entries: AnyObject = {};
 		for (const [id, entry] of [...entriesOf(loaded, table)].sort(([a], [b]) => a.localeCompare(b))) {
 			const slots: EffectEntry['slots'] = (entry as EffectEntry).slots || {};
-			if ((entry.trackid && (entry.trackid !== id || !entry.trackdex)) ||
-				['from', 'origin', 'inheritsFrom', 'events'].some(field => field in entry.data)) {
+			if (['from', 'origin', 'inheritsFrom', 'events'].some(field => field in entry.data)) {
 				throw new Error(`${row.name}'s ${table} entry ${id} can't be written as files.`);
 			}
 			const data: AnyObject = { ...(table === 'Pokedex' && entry.num ? { num: entry.num } : {}), ...entry.data };
@@ -236,7 +235,7 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 		entries.set(id, {
 			speciesid: id, num: num || 0, inheritsfrom: inheritsFrom || null, data: canonical({ ...data, ...tiers[id], ...events }),
 			learnset: canonical(learnset || {}), sprites: {}, origin: originOf(origin || from, data.name),
-			trackdex: from || null, trackid: from ? id : null,
+			trackdex: from || null,
 		});
 	}
 	const effects = Object.fromEntries([...EFFECT_TABLES, 'TypeChart'].map(table => [table, new Map()])) as Effects;
@@ -260,7 +259,7 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 			const entry = {
 				effecttable: table, effectid: id, num: data.num || 0, inheritsfrom: inheritsFrom || null, data, slots: {},
 				events: canonical(events || {}), sprites: {}, origin: originOf(origin || from, data.name),
-				trackdex: from || null, trackid: from ? id : null,
+				trackdex: from || null,
 			} as EffectEntry;
 			(effects[table] as Map<ID, AnyObject>).set(id, entry);
 			if (Object.keys(code).length) handlers.push([table as EffectTable, entry, code]);

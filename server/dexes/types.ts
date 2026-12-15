@@ -15,7 +15,6 @@ export interface TypeEntry {
 	sprites: { [kind: string]: string };
 	origin: Origin | null;
 	trackdex: ID | null;
-	trackid: ID | null;
 }
 
 const CODES: { [multiplier: string]: number } = { 1: 0, 2: 1, 0.5: 2, 0: 3 };
@@ -80,7 +79,7 @@ export function validateType(input: AnyObject, dex: ModdedDex, entries: Map<ID, 
 	}
 	return {
 		effecttable: 'TypeChart', effectid: id, num: 0, inheritsfrom: null, data, slots: {}, events: {},
-		sprites: { ...old?.sprites }, origin: old?.origin || null, trackdex: old?.trackdex || null, trackid: old?.trackid || null,
+		sprites: { ...old?.sprites }, origin: old?.origin || null, trackdex: old?.trackdex || null,
 	} as TypeEntry;
 }
 
