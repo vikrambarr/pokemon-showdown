@@ -196,6 +196,15 @@ function spritesOf(table: Table, entry: Entry) {
 	return images;
 }
 
+function missingSprites(table: Table, entry: Entry) {
+	const kept = spritesOf(table, entry);
+	return Object.keys(entry.sprites).filter(key => {
+		const [dexid, source] = refTarget(entry.sprites[key]);
+		const other = dexid && currentDexes().get(dexid);
+		return entry.sprites[key].includes('/') && !(key === '*' ? other && entriesOf(other, table).has(source) : kept[key]);
+	});
+}
+
 export function isEdited(table: Table, entry: Entry) {
 	const { name, num, ...data } = entry.data;
 	if (Object.values(data).some(value => !isObject(value) || Object.keys(value).length)) return true;
@@ -612,10 +621,8 @@ function compile(
 		for (const [id, entry] of sorted(from as Map<ID, Entry>)) {
 			const kept = spritesOf(table, entry);
 			if (Object.keys(kept).length) (images[table] ||= {})[id] = kept;
-			for (const [key, value] of Object.entries(entry.sprites)) {
-				const [dexid, source] = refTarget(value);
-				const other = dexid && currentDexes().get(dexid);
-				if (!value.includes('/') || (key === '*' ? other && entriesOf(other, table).has(source) : kept[key])) continue;
+			for (const key of missingSprites(table, entry)) {
+				const other = currentDexes().get(refTarget(entry.sprites[key])[0]!);
 				problems.push(`${entry.data.name}'s ${key === '*' ? 'sprites' : `${key} sprite`} from ${other ? other.row.name : 'a deleted dex'} ${key === '*' ? 'are' : 'is'} missing.`);
 			}
 		}
@@ -1141,6 +1148,12 @@ export function clientData(loaded: LoadedDex) {
 		const uploadid = usedSprites(loaded, spritesOf('TypeChart', entry)).type;
 		if (uploadid) typeSprites[id] = uploadid;
 	}
+	const missing: { [table: string]: string[] } = {};
+	for (const table of TABLES) {
+		for (const [id, entry] of entriesOf(loaded, table)) {
+			for (const key of missingSprites(table, entry)) (missing[table] ||= []).push(key.includes(':') ? key.split(':')[0] : id);
+		}
+	}
 	return {
 		...loaded.world, hash: loaded.world?.hash || hash,
 		dexid: loaded.row.dexid, name: loaded.row.name, mod, ...(parents ? { parents } : {}), species,
@@ -1148,6 +1161,7 @@ export function clientData(loaded: LoadedDex) {
 		sprites: speciesSprites, ...effects, ...(TypeChart ? { TypeChart } : {}),
 		...(Object.keys(itemSprites).length ? { itemSprites } : {}),
 		...(Object.keys(typeSprites).length ? { typeSprites } : {}),
+		...(Object.keys(missing).length ? { missingSprites: missing } : {}),
 		...(Object.keys(images).length ? { images } : {}),
 		...(Object.keys(origins).length ? { origins } : {}),
 	};
@@ -1522,7 +1536,7 @@ function pinFollowers(loaded: LoadedDex, table?: Table, ids?: ID[], deleted = fa
 			for (const [id, entry] of entriesOf(other, each)) {
 				const follows = entry.trackdex === loaded.row.dexid && (!ids || ids.includes(id));
 				if (!follows && !(deleted && entry.origin?.dexid === loaded.row.dexid)) continue;
-				const kept = follows ? staticOf(other, each, entry) : entry;
+				const kept = follows ? { ...staticOf(other, each, entry), sprites: entry.sprites } : entry;
 				writeEntry(other.row.dexid, each, deleted ? { ...kept, origin: { ...kept.origin!, dexid: null, dex: loaded.row.name } } : kept);
 				note(other.row.dexid, `keep ${entry.data.name} from ${loaded.row.name}`);
 			}
@@ -2009,11 +2023,12 @@ export const setSprite = mutation(async (
 	const entry = slot.table === 'Pokedex' ? getEntry(loaded, slot.name) : getEffect(loaded, slot.table, slot.name);
 	const entrySprites = { ...entry.sprites };
 	if (!decoded) {
-		if (!entrySprites[slot.key] && spritesOf(slot.table, entry)[slot.key]) {
+		const missing = missingSprites(slot.table, entry);
+		if (!entrySprites[slot.key] && !missing.length && spritesOf(slot.table, entry)[slot.key]) {
 			throw new Chat.ErrorMessage(`${name}'s ${kind} sprite comes from ${entry.origin ? originName(entry.origin) : 'its original'}. Upload your own to replace it.`);
 		}
-		if (!entrySprites[slot.key]) throw new Chat.ErrorMessage(`${name} has no ${kind} sprite.`);
-		delete entrySprites[slot.key];
+		if (!entrySprites[slot.key] && !missing.length) throw new Chat.ErrorMessage(`${name} has no ${kind} sprite.`);
+		for (const key of [slot.key, ...missing]) delete entrySprites[key];
 	} else {
 		const path = `${kind}/${slot.key.includes(':') ? slot.key.split(':')[0] : id}.${decoded.format}`;
 		const upload = await sprites.upload(decoded, kind, loaded.row.dexid, path, account, user.name, options);

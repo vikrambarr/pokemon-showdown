@@ -710,6 +710,10 @@ describe('Dexes', () => {
 		assert(front);
 		assert.equal(Dexes.clientData(kept).sprites.okmon?.front, undefined);
 		assert.deepEqual(kept.stale, ["Okmon's sprites from a deleted dex are missing."]);
+		assert.deepEqual(Dexes.clientData(kept).missingSprites, { Pokedex: ['okmon'] });
+		const cleared = await Dexes.setSprite(owner, kept, 'Okmon', 'front', null);
+		assert.deepEqual([cleared.stale, cleared.entries.get('okmon').sprites, Dexes.clientData(cleared).missingSprites], [[], {}, undefined]);
+		await assert.rejects(Dexes.setSprite(owner, cleared, 'Okmon', 'front', null), /has no front sprite/);
 	});
 
 	it('should not let dexes follow each other, or a dex set in them', async () => {
@@ -747,6 +751,24 @@ describe('Dexes', () => {
 		const loaded = await Dexes.setSprite(owner, byName('mochadex'), 'Voltlet', 'front', png(96, 96));
 		assert.equal(loaded.entries.get('voltlet').sprites.front, uploadid);
 		assert.deepEqual([front('copydex'), front('wholecopy')], [uploadid, uploadid]);
+		await Dexes.deletePokemon(byName('mochadex'), ['Voltlet']);
+		const pinned = byName('copydex').entries.get('voltlet');
+		assert.deepEqual([pinned.trackdex, pinned.sprites, byName('copydex').stale], [null, {}, []]);
+		assert.deepEqual(byName('wholecopy').stale, ["Voltlet's sprites from Mocha Dex are missing."]);
+		await Dexes.setSprite(editor, byName('wholecopy'), 'Voltlet', 'back', null);
+		assert.deepEqual([byName('wholecopy').entries.get('voltlet').sprites, byName('wholecopy').stale], [{}, []]);
+	});
+
+	it('should never read a deleted dex\'s name as a dex number', async () => {
+		let source = await Dexes.createDex(owner, 'remix-2', 'gen9');
+		({ loaded: source } = await Dexes.putEntry(source, { name: 'Remixmon', inheritsFrom: 'Pikachu' }));
+		const target = await Dexes.createDex(owner, 'Target Dex', 'gen9');
+		await Dexes.forkEntry(target, source, 'Pokedex', 'Remixmon', true);
+		await Dexes.deleteDex(byName('remix2'));
+		assert.match(fs.readFileSync(`${repoOf('targetdex')}/pokedex.ts`, 'utf8'), /origin: \{\s*dex: "remix-2",?\s*\}/);
+		const folder = Files.folderOf(byName('targetdex').row);
+		const stored = await Files.loadDex(byName('targetdex').row, `${folder}/repo`, async () => {});
+		assert.deepEqual(stored.entries.get('remixmon').origin, { dexid: null, dex: 'remix-2', name: 'Remixmon' });
 	});
 
 	it('should refer to sprites in other dexes by name and number, through chains, and warn when they go missing', async () => {
@@ -782,6 +804,9 @@ describe('Dexes', () => {
 		assert.equal(loaded.effects.Items.get('voltorb').sprites.item, undefined);
 		assert.equal(Dexes.clientData(byName('chaindex')).itemSprites?.voltorb, undefined);
 		assert.deepEqual(byName('chaindex').stale, ["Volt Orb's item sprite from Latte Dex is missing."]);
+		assert.deepEqual(Dexes.clientData(byName('chaindex')).missingSprites, { Items: ['voltorb'] });
+		await Dexes.setSprite(editor, byName('chaindex'), 'Volt Orb', 'item', null);
+		assert.deepEqual([byName('chaindex').effects.Items.get('voltorb').sprites, byName('chaindex').stale], [{}, []]);
 		const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'dexref-'));
 		fs.cpSync(`${folder}/repo`, scratch, { recursive: true });
 		fs.writeFileSync(`${scratch}/sprites.json`, JSON.stringify({ voltlet: 'mochadex/voltlet' }));

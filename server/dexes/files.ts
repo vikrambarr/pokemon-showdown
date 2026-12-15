@@ -135,7 +135,7 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 				}
 			}
 			if (entry.origin && (!entry.trackdex || entry.origin.dexid !== entry.trackdex)) {
-				own.origin = entry.origin.dexid ? refOf(entry.origin.dexid) : entry.origin.dex;
+				own.origin = entry.origin.dexid ? refOf(entry.origin.dexid) : { dex: entry.origin.dex };
 			}
 			if (entry.trackdex) own.from = refOf(entry.trackdex);
 			entries[id] = own;
@@ -242,9 +242,9 @@ export async function readDex(folder: string) {
 }
 
 export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => Promise<unknown>) {
-	const originOf = (value: string | undefined, name: string) => {
-		const [dexid] = refTarget(value || '');
-		return value ? { dexid, dex: dexid || value, name } : null;
+	const originOf = (value: string | { dex: string } | undefined, name: string) => {
+		const [dexid] = typeof value === 'string' ? refTarget(value) : [null];
+		return value ? { dexid, dex: dexid || (typeof value === 'string' ? value : value.dex), name } : null;
 	};
 	const tiers = read(folder, 'formats-data') || {};
 	const learnsets = read(folder, 'learnsets') || {};
