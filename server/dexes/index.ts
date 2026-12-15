@@ -1799,7 +1799,6 @@ export function sourceIds(loaded: LoadedDex, table: 'Pokedex' | ListTable, from:
 }
 
 async function setListed(loaded: LoadedDex, table: ListTable, ids: ID[]) {
-	const base = baseOf(loaded.row);
 	const lists = Utils.deepClone(loaded.row.effectlists || {});
 	const list = lists[table] ||= {};
 	list.removed = (list.removed || []).filter((id: ID) => !ids.includes(id));
