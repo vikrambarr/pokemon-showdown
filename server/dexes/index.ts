@@ -56,6 +56,11 @@ export interface DexRow {
 export type ListTable = 'Moves' | 'Abilities' | 'Items';
 export const LIST_TABLES: ListTable[] = ['Moves', 'Abilities', 'Items'];
 
+type Layer = DexLayer & {
+	dexid: ID, name: string, digest: string, images?: { [uploadid: string]: AnyObject },
+	origins?: { [speciesid: string]: string }, missingSprites?: { [table: string]: string[] },
+};
+
 export interface LoadedDex {
 	row: DexRow;
 	editors: Map<string, string>;
@@ -64,7 +69,7 @@ export interface LoadedDex {
 	effects: Effects;
 	uploads: Map<string, sprites.Upload>;
 	stale: string[];
-	data: DexLayer;
+	data: Layer;
 	dex: ModdedDex;
 	randbats: Randbats;
 	world?: AnyObject;
@@ -335,7 +340,7 @@ function formatsSize(loaded: LoadedDex) {
 		.reduce((total, [, data]) => total + Buffer.byteLength(JSON.stringify(data)), 0);
 }
 
-function layerSize(data: DexLayer, base: ModdedDex) {
+function layerSize({ dexid, name, digest, images, origins, missingSprites, ...data }: Layer, base: ModdedDex) {
 	const known: AnyObject = {};
 	const tables = { Pokedex: data.Pokedex, Learnsets: data.Learnsets, FormatsData: data.FormatsData, ...data.effects };
 	for (const [table, entries] of Object.entries(tables)) {
@@ -515,8 +520,9 @@ function effectiveEffects(effects: Effects, gone: (entry: Entry) => void = () =>
 }
 
 function compile(
-	row: DexRow, entries: Map<ID, SpeciesEntry>, effects: Effects, stale?: string[], limit = true
-): DexLayer {
+	row: DexRow, entries: Map<ID, SpeciesEntry>, effects: Effects, stale?: string[], limit = true,
+	uploads = new Map<string, sprites.Upload>()
+): Layer {
 	const base = baseOf(row);
 	const problems = stale || [];
 	const known = currentDexes().get(row.dexid)?.stale || [];
@@ -616,24 +622,41 @@ function compile(
 		if (added.size || removed.size) lists[table] = { added: [...added].sort(), removed: [...removed].sort() };
 	}
 	const images: NonNullable<DexLayer['sprites']> = {};
+	const files: NonNullable<Layer['images']> = {};
+	const missing: NonNullable<Layer['missingSprites']> = {};
 	for (const table of TABLES) {
 		const from = table === 'Pokedex' ? listed : shown[table];
 		for (const [id, entry] of sorted(from as Map<ID, Entry>)) {
 			const kept = spritesOf(table, entry);
 			if (Object.keys(kept).length) (images[table] ||= {})[id] = kept;
+			for (const image of Object.values(kept).map(uploadid => uploads.get(uploadid))) {
+				if (image) {
+					files[image.uploadid] = {
+						file: `${image.sha}.${image.format}`, width: image.width, height: image.height,
+						...(image.artist ? { artist: image.artist } : {}), ...image.display, pixelated: true,
+					};
+				}
+			}
 			for (const key of missingSprites(table, entry)) {
+				(missing[table] ||= []).push(key.includes(':') ? key.split(':')[0] : id);
 				const other = currentDexes().get(refTarget(entry.sprites[key])[0]!);
 				problems.push(`${entry.data.name}'s ${key === '*' ? 'sprites' : `${key} sprite`} from ${other ? other.row.name : 'a deleted dex'} ${key === '*' ? 'are' : 'is'} missing.`);
 			}
 		}
 	}
+	const origins = Object.fromEntries([...entries.values()].filter(entry => entry.origin)
+		.map(entry => [entry.speciesid, originName(entry.origin!)]));
 	const content = {
+		dexid: row.dexid, name: row.name, digest: engineDigest(row.mod),
 		mod: row.mod, ...(parents.length ? { parents: parents.map(parent => parent.hash) } : {}), species, ...resolved,
 		...(Object.keys(evolutions).length ? { evolutions } : {}),
 		...(Object.keys(TypeChart).length ? { TypeChart } : {}),
 		...(Object.keys(edits).length ? { effects: edits } : {}),
 		...(Object.keys(lists).length ? { lists } : {}),
 		...(Object.keys(images).length ? { sprites: images } : {}),
+		...(Object.keys(files).length ? { images: Files.canonical(files) } : {}),
+		...(Object.keys(origins).length ? { origins: Files.canonical(origins) } : {}),
+		...(Object.keys(missing).length ? { missingSprites: missing } : {}),
 	};
 	const hash = crypto.createHash('sha256').update(JSON.stringify(content)).digest('hex').slice(0, 20);
 	const data = { hash, ...content };
@@ -693,11 +716,7 @@ export function make(
 	effects: Effects, uploads: Map<string, sprites.Upload>, randbats: Randbats, limit = true
 ) {
 	const stale: string[] = [];
-	const data = compile(row, entries, effects, stale, limit);
-	data.hash = crypto.createHash('sha256').update(JSON.stringify(Files.canonical({
-		hash: data.hash, dexid: row.dexid, name: row.name, engine: engineDigest(row.mod),
-		images: imagesOf(uploads), origins: originsOf(entries),
-	}))).digest('hex').slice(0, 20);
+	const data = compile(row, entries, effects, stale, limit, uploads);
 	check(data);
 	return { row, editors, entries, formats, effects, uploads, randbats, stale, data, dex: buildDex(data, Dex) };
 }
@@ -1065,10 +1084,6 @@ function saveLayer(data: { hash: string, sets?: PokemonSet[] }) {
 	path.writeSync(JSON.stringify(data));
 }
 
-function usedSprites(loaded: LoadedDex, entrySprites: { [kind: string]: string }) {
-	return Object.fromEntries(Object.entries(entrySprites).filter(([, uploadid]) => loaded.uploads.has(uploadid)));
-}
-
 export function gameOf(mod: string) {
 	let game = Dex.mod(mod);
 	while (!game.isBase && !/^gen\d+$/.test(game.currentMod)) game = Dex.mod(game.parentMod);
@@ -1101,69 +1116,37 @@ function engineDigest(mod: string) {
 	return engineDigests.get(dex)!;
 }
 
-function imagesOf(uploads: Map<string, sprites.Upload>) {
-	const images: { [uploadid: string]: AnyObject } = {};
-	for (const image of uploads.values()) {
-		images[image.uploadid] = {
-			file: `${image.sha}.${image.format}`, width: image.width, height: image.height,
-			...(image.artist ? { artist: image.artist } : {}), ...image.display, pixelated: true,
-		};
-	}
-	return images;
-}
-
-function originsOf(entries: Map<ID, SpeciesEntry>) {
-	const origins: { [speciesid: string]: string } = {};
-	for (const entry of entries.values()) {
-		if (entry.origin) origins[entry.speciesid] = originName(entry.origin);
-	}
-	return origins;
-}
-
 export function clientData(loaded: LoadedDex) {
+	const { hash, dexid, name, mod, parents, species, Pokedex, Learnsets, FormatsData, evolutions, sprites: kept = {}, images } = loaded.data;
+	const used = (table: Table) => Object.entries(kept[table] || {}).flatMap(([id, keys]) => (
+		Object.entries(keys).filter(([, uploadid]) => images?.[uploadid]).map(([key, uploadid]) => [id, key, uploadid])
+	));
 	const speciesSprites: { [speciesid: string]: { [kind: string]: string } } = {};
-	const images = imagesOf(loaded.uploads);
-	const origins = originsOf(loaded.entries);
-	for (const entry of loaded.entries.values()) {
-		for (const [key, uploadid] of Object.entries(usedSprites(loaded, spritesOf('Pokedex', entry)))) {
-			const [speciesid, kind] = key.includes(':') ? key.split(':') : [entry.speciesid, key];
-			(speciesSprites[speciesid] ||= {})[kind] = uploadid;
-		}
+	for (const [id, key, uploadid] of used('Pokedex')) {
+		const [speciesid, kind] = key.includes(':') ? key.split(':') : [id, key];
+		(speciesSprites[speciesid] ||= {})[kind] = uploadid;
 	}
-	const { hash, mod, parents, species, Pokedex, Learnsets, FormatsData, evolutions } = loaded.data;
 	const { TypeChart: engineTypes, ...effects } = engineData(mod);
 	const TypeChart = engineTypes || loaded.data.TypeChart ? { ...engineTypes, ...loaded.data.TypeChart } : undefined;
-	const itemSprites: { [itemid: string]: string } = {};
 	for (const table of EFFECT_TABLES) {
-		for (const [id, entry] of loaded.effects[table]) {
+		for (const [id, edit] of Object.entries(loaded.data.effects?.[table] || {})) {
 			const effect = JSON.parse(JSON.stringify(loaded.dex.data[table][id]));
-			const edit = loaded.data.effects![table]![id];
-			(effects[table] ||= {})[id] = { ...effect, ...describeText(baseOf(loaded.row), table, edit, id) };
-			const uploadid = usedSprites(loaded, spritesOf(table, entry)).item;
-			if (uploadid) itemSprites[id] = uploadid;
+			(effects[table] ||= {})[id] = { ...effect, ...describeText(baseOf(loaded.row), table, edit, id as ID) };
 		}
 	}
-	const typeSprites: { [typeid: string]: string } = {};
-	for (const [id, entry] of loaded.effects.TypeChart) {
-		const uploadid = usedSprites(loaded, spritesOf('TypeChart', entry)).type;
-		if (uploadid) typeSprites[id] = uploadid;
-	}
-	const missing: { [table: string]: string[] } = {};
-	for (const table of TABLES) {
-		for (const [id, entry] of entriesOf(loaded, table)) {
-			for (const key of missingSprites(table, entry)) (missing[table] ||= []).push(key.includes(':') ? key.split(':')[0] : id);
-		}
-	}
+	const itemSprites = Object.fromEntries(EFFECT_TABLES.flatMap(used).filter(([, key]) => key === 'item').map(([id, , uploadid]) => [id, uploadid]));
+	const typeSprites = Object.fromEntries(used('TypeChart').filter(([, key]) => key === 'type').map(([id, , uploadid]) => [id, uploadid]));
+	const { origins, missingSprites: missing } = loaded.data;
 	return {
 		...loaded.world, hash: loaded.world?.hash || hash,
-		dexid: loaded.row.dexid, name: loaded.row.name, mod, ...(parents ? { parents } : {}), species,
+		dexid, name, mod, ...(parents ? { parents } : {}), species,
 		Pokedex, Learnsets, FormatsData, ...(evolutions ? { evolutions } : {}),
 		sprites: speciesSprites, ...effects, ...(TypeChart ? { TypeChart } : {}),
 		...(Object.keys(itemSprites).length ? { itemSprites } : {}),
 		...(Object.keys(typeSprites).length ? { typeSprites } : {}),
-		...(Object.keys(missing).length ? { missingSprites: missing } : {}),
-		...(Object.keys(images).length ? { images } : {}),
-		...(Object.keys(origins).length ? { origins } : {}),
+		...(missing ? { missingSprites: missing } : {}),
+		...(images ? { images } : {}),
+		...(origins ? { origins } : {}),
 	};
 }
 
