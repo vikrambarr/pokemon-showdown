@@ -131,7 +131,7 @@ const MULTIPLIERS = [1, 2, 0.5, 0];
 
 export const refOf = (dexid: ID) => `${toID(currentDexes().get(dexid)?.row.name)}-${dexid.slice(1)}`;
 export const refTarget = (ref: string) => {
-	const [, num, id] = /(?:^d|-)(\d+)(?:\/(.*))?$/.exec(ref) || [];
+	const [, num, id] = /^(?:d|[a-z0-9]*-)(\d+)(?:\/(.*))?$/.exec(ref) || [];
 	return [num ? `d${num}` as ID : null, id as ID] as const;
 };
 

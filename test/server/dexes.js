@@ -753,6 +753,7 @@ describe('Dexes', () => {
 		await fixture({ sprites: true, effects: true, copies: true });
 		const mocha = byName('mochadex').row.dexid;
 		const ref = `mochadex-${mocha.slice(1)}/voltlet`;
+		assert.deepEqual([Dexes.refTarget(ref), Dexes.refTarget('d17'), Dexes.refTarget('Remix-2')], [[mocha, 'voltlet'], ['d17', undefined], [null, undefined]]);
 		let loaded = await Dexes.setSprite(owner, byName('mochadex'), 'Volt Orb', 'item', png(24, 24));
 		const orb = loaded.effects.Items.get('voltorb').sprites.item;
 		await Dexes.freeze(byName('wholecopy'), 'Pokedex', ['Voltlet']);
