@@ -723,7 +723,7 @@ async function readDex(dexid: ID): Promise<Stored | null> {
 	for (const parent of row.parents) {
 		if (!currentDexes().has(parent)) await refresh(parent);
 	}
-	return { row, editors, ...await Files.loadDex(row, `${folder}/repo`, async source => {
+	return { row, editors, ...await Files.loadDex(row, `${Files.folderOf(row)}/repo`, async source => {
 		if (!currentDexes().has(source) && !refreshing.has(source)) await refresh(source);
 	}) };
 }

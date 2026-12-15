@@ -8,6 +8,7 @@ import type { PokemonSet } from '../../sim/teams';
 import { lookupTables, resolveEdits, type EffectEntry, type SlotEdit } from './effects';
 import { TIER_FIELDS, type SpeciesEntry } from './species';
 import type { Upload } from './sprites';
+import type { ModdedDex } from '../../sim/dex';
 import {
 	baseOf, effectiveOf, entriesOf, formatID, LOCKED_FORMAT, RANDBATS_GAME_TYPES,
 	type DexRow, type Effects, type LoadedDex, type Randbats, type Table,
@@ -33,6 +34,22 @@ const git = (folder: string, ...args: string[]) => ProcessManager.exec(['git', '
 
 export const folderOf = (row: DexRow) => `${root()}/${toID(row.name)}${row.official ? '' : `-${row.dexid.slice(1)}`}`;
 export const uploadID = (dexid: ID, path: string) => crypto.createHash('sha256').update(`${dexid}/${path}`).digest('hex').slice(0, 24);
+
+function formeOwner(base: ModdedDex, entries: Map<ID, SpeciesEntry>, id: ID) {
+	const species = base.species.get(id);
+	return [...entries.values()].find(entry => entry.data.cosmeticFormes?.some((forme: string) => toID(forme) === id))?.speciesid ||
+		(species.isCosmeticForme ? toID(species.baseSpecies) : undefined);
+}
+
+const tree = (src: string) => {
+	let node;
+	try {
+		node = parse(`(${src})`, { ecmaVersion: 'latest' });
+	} catch {
+		node = parse(`({${src}})`, { ecmaVersion: 'latest' });
+	}
+	return JSON.stringify(node, (key, value) => (['start', 'end', 'raw'].includes(key) ? undefined : value));
+};
 
 function js(value: any, indent: string): string {
 	if (Array.isArray(value)) {
@@ -119,9 +136,11 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 				if (!upload || upload.dexid !== row.dexid) throw new Error(`${row.name}'s ${id} ${key} sprite is missing.`);
 				images.set(upload.path, upload);
 				const { artist, credits, display } = upload;
+				const file = toID(upload.path.slice(upload.path.indexOf('/') + 1, upload.path.lastIndexOf('.')));
 				const image = {
 					...(artist ? { artist } : {}), ...display,
 					...(credits ? { credits: credits.map(credit => (credit.account ? credit : credit.name)) } : {}),
+					...(table === 'Pokedex' && file !== id && formeOwner(base, loaded.entries, file) !== id ? { species: id } : {}),
 				};
 				if (Object.keys(image).length) settings[upload.path] = image;
 			}
@@ -188,6 +207,12 @@ export function folders() {
 }
 
 export async function readDex(folder: string) {
+	const changes = (await git(folder, 'status', '--porcelain')).stdout;
+	if (changes) {
+		Monitor.warn(`Discarding unsaved changes in ${folder}:\n${changes}`);
+		await git(folder, 'reset', '-q', '--hard');
+		await git(folder, 'clean', '-qfd');
+	}
 	const settings = JSON.parse(FS(`${folder}/settings.json`).readSync());
 	const { stdout } = await git(folder, 'log', '-1', '--format=%ct');
 	const row: DexRow = {
@@ -195,6 +220,7 @@ export async function readDex(folder: string) {
 		official: settings.official, unlimited: settings.unlimited, visibility: settings.visibility, password: settings.password,
 		created: settings.created, updated: Number(stdout) * 1000, ...canonical(JSON.parse(FS(`${folder}/repo/dex.json`).readSync())),
 	};
+	if (folderOf(row) !== folder) FS(folder).renameSync(folderOf(row));
 	return { row, editors: new Map<string, string>(Object.entries(settings.editors)) };
 }
 
@@ -267,7 +293,7 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 				slots[index] = { from: slot.value, to, nth };
 				src = src.slice(0, slot.start) + render(slot, to) + src.slice(slot.end);
 			}
-			if (src.replace(/^[ \t]+/gm, '') !== text.replace(/^[ \t]+/gm, '')) {
+			if (tree(src) !== tree(text)) {
 				throw new Error(`${entry.data.name}: ${path} changes more than its values.`);
 			}
 			if (Object.keys(slots).length) entry.slots[path] = canonical(slots);
@@ -280,15 +306,14 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 			const path = `${kind}/${file}`;
 			const id = toID(file.slice(0, file.lastIndexOf('.')));
 			const table: Table = kind === 'item' ? 'Items' : kind === 'type' ? 'TypeChart' : 'Pokedex';
-			const owner = table !== 'Pokedex' || entries.has(id) ? id :
-				[...entries.keys()].filter(key => id.startsWith(key)).sort((a, b) => b.length - a.length)[0];
+			const owner = table !== 'Pokedex' || entries.has(id) ? id : images[path]?.species || formeOwner(base, entries, id);
 			const entry = owner && entriesOf({ entries, effects }, table).get(owner);
 			if (!entry) throw new Error(`${row.name}'s sprite ${path} has no entry.`);
 			const uploadid = uploadID(row.dexid, path);
 			entry.sprites[owner === id ? kind : `${id}:${kind}`] = uploadid;
 			const bytes = FS(`${folder}/sprites/${path}`).readBufferSync();
 			const { width, height } = require('probe-image-size').sync(bytes);
-			const { artist, credits, ...display } = images[path] || {};
+			const { artist, credits, species, ...display } = images[path] || {};
 			const upload: Upload = {
 				uploadid, sha: crypto.createHash('sha256').update(bytes).digest('hex'), kind, dexid: row.dexid, path,
 				artist: artist || null, display: canonical(display),
@@ -344,15 +369,16 @@ export async function commit(changes: { before?: LoadedDex, after?: LoadedDex, m
 				undo.push(() => FS(to).rmdir(true));
 				await git(to, 'init', '-q');
 			}
+			await exportDex(after, `${to}/repo`, before);
+			await git(to, 'add', '-A');
+			if ((await git(to, 'status', '--porcelain')).stdout) {
+				await git(to, '-c', 'user.name=Pokemon Showdown', '-c', 'user.email=server', 'commit', '-q', `--author=${author}`, '-m', message);
+			}
 			FS(`${to}/settings.json`).safeWriteSync(JSON.stringify({
 				number: Number(after.row.dexid.slice(1)), owner: { id: after.row.ownerid, name: after.row.ownername },
 				editors: Object.fromEntries(after.editors), official: after.row.official, unlimited: after.row.unlimited,
 				visibility: after.row.visibility, password: after.row.password || null, created: after.row.created,
 			}, null, '\t') + '\n');
-			await exportDex(after, `${to}/repo`, before);
-			await git(to, 'add', '-A');
-			if (!(await git(to, 'status', '--porcelain')).stdout) continue;
-			await git(to, '-c', 'user.name=Pokemon Showdown', '-c', 'user.email=server', 'commit', '-q', `--author=${author}`, '-m', message);
 		}
 	} catch (err) {
 		for (const step of undo.reverse()) await step().catch(e => Monitor.crashlog(e, 'Undoing a dex edit'));
