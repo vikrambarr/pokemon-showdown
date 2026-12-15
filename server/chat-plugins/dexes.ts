@@ -551,6 +551,9 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 	dexworlds() {
 		return Dexes.worlds();
 	},
+	battledata(target) {
+		return Dexes.battleData(target) || null;
+	},
 	async dexsearch(target, user) {
 		return { dexes: Dexes.search(target, await Dexes.accountOf(user).catch(() => null)).map(summary) };
 	},

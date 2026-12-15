@@ -404,6 +404,7 @@ export function compileHandler(handler: Handler, replacements: { start: number, 
 	for (const { start, end, text } of [...replacements].sort((a, b) => b.start - a.start)) {
 		src = src.slice(0, start) + text + src.slice(end);
 	}
-	if (handler.name === null) return vm.runInThisContext(`'use strict'; (${src});`) as Function;
-	return vm.runInThisContext(`'use strict'; ({${src}});`)[handler.name] as Function;
+	const compiled: Function = handler.name === null ? vm.runInThisContext(`'use strict'; (${src});`) :
+		vm.runInThisContext(`'use strict'; ({${src}});`)[handler.name];
+	return Object.defineProperty(compiled, 'source', { value: handler.src });
 }

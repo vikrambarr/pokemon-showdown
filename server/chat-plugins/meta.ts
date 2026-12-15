@@ -3,6 +3,35 @@ import { Utils } from '../../lib';
 import { commands as infoCommands } from '../chat-commands/info';
 
 let challengeOnlyWords: string[] | null = null;
+const botInfo = new WeakMap<Rooms.RoomBattle, { [slot: string]: AnyObject }>();
+
+const botKey = (owner: ID) => crypto.createHmac('sha256', Config.challengeonlysecret).update(`key,${owner}`).digest('hex').slice(0, 32);
+
+function challengeOnlyRename(user: User, seed: string, connection: Connection, owner?: ID) {
+	challengeOnlyWords ||= [
+		...Dex.species.all(), ...Dex.items.all(), ...Dex.moves.all(), ...Dex.abilities.all(),
+	].filter(effect => !effect.isNonstandard && /^[A-Za-z ]{1,15}$/.test(effect.name) && effect.id.length <= 14)
+		.map(effect => effect.name);
+	for (let attempt = 0; attempt < 10; attempt++) {
+		const hash = crypto.createHmac('sha256', Config.challengeonlysecret).update(`${seed},${attempt}`).digest();
+		const word = challengeOnlyWords[hash.readUInt32BE(0) % challengeOnlyWords.length];
+		const name = `${owner ? 'Poke\u0301athlete' : word} ${`${hash.readUInt32BE(4) % 10000}`.padStart(4, '0')}`;
+		const userid = toID(name);
+		if (!owner && Chat.namefilter(name, user) !== name) continue;
+		const conflictUser = Users.getExact(userid);
+		if (conflictUser && conflictUser !== user && (
+			conflictUser.connected || !conflictUser.challengeOnly || conflictUser.latestIp !== user.latestIp
+		)) continue;
+
+		if (!user.handleRename(name, userid, false, '1')) return false;
+		const renamed = Users.getExact(userid)!;
+		renamed.challengeOnly = owner || true;
+		void Punishments.checkIp(renamed, connection);
+		return;
+	}
+	user.send(`|nametaken||There are no challenge-only names available right now.`);
+	return false;
+}
 
 export async function discordWhois(context: Chat.CommandContext, userid: string) {
 	const [discord] = await LoginServer.request('discord/names', { userid });
@@ -27,33 +56,44 @@ export const commands: Chat.ChatCommands = {
 		target = target.trim();
 		if (!target) return this.parse('/help challengeonly');
 
-		challengeOnlyWords ||= [
-			...Dex.species.all(), ...Dex.items.all(), ...Dex.moves.all(), ...Dex.abilities.all(),
-		].filter(effect => !effect.isNonstandard && /^[A-Za-z ]{1,15}$/.test(effect.name) && effect.id.length <= 14)
-			.map(effect => effect.name);
-		for (let attempt = 0; attempt < 10; attempt++) {
-			const hash = crypto.createHmac('sha256', Config.challengeonlysecret).update(`${target},${attempt}`).digest();
-			const word = challengeOnlyWords[hash.readUInt32BE(0) % challengeOnlyWords.length];
-			const name = `${word} ${`${hash.readUInt32BE(4) % 10000}`.padStart(4, '0')}`;
-			const userid = toID(name);
-			if (Chat.namefilter(name, user) !== name) continue;
-			const conflictUser = Users.getExact(userid);
-			if (conflictUser && conflictUser !== user && (
-				conflictUser.connected || !conflictUser.challengeOnly || conflictUser.latestIp !== user.latestIp
-			)) continue;
-
-			if (!user.handleRename(name, userid, false, '1')) return false;
-			const renamed = Users.getExact(userid)!;
-			renamed.challengeOnly = true;
-			void Punishments.checkIp(renamed, connection);
-			return;
-		}
-		user.send(`|nametaken||There are no challenge-only names available right now.`);
-		return false;
+		return challengeOnlyRename(user, target, connection);
 	},
 	challengeonlyhelp: [
 		`/challengeonly [seed] - Gives you a challenge-only name generated from [seed].`,
 	],
+
+	pokeathlete(target, room, user, connection) {
+		if (!Config.challengeonlysecret) throw new Chat.ErrorMessage(`Challenge-only accounts are disabled on this server.`);
+		if (user.named) throw new Chat.ErrorMessage(`You already have a name.`);
+		const [owner, key] = target.split(',').map(toID);
+		if (!owner || !key) return this.parse('/help pokeathlete');
+		if (key !== botKey(owner)) throw new Chat.ErrorMessage(`That key doesn't belong to ${owner}.`);
+
+		return challengeOnlyRename(user, `pokeathlete,${owner}`, connection, owner);
+	},
+	pokeathletehelp: [
+		`/pokeathlete [owner], [key] - Gives you [owner]'s Pok\u00e9athlete bot name, with the key [owner] gets from /crq pokeathlete.`,
+	],
+
+	botinfo(target, room, user) {
+		room = this.requireRoom();
+		const battle = room.battle;
+		const slot = battle?.playerTable[user.id]?.slot;
+		if (!battle || !slot || battle.ended || typeof user.challengeOnly !== 'string' || target.length > 10000) return false;
+		let data: AnyObject;
+		try {
+			data = JSON.parse(target);
+		} catch {
+			return false;
+		}
+		if (!data || typeof data !== 'object') return false;
+		let info = botInfo.get(battle);
+		if (!info) botInfo.set(battle, info = {});
+		const entry = info[slot] ||= { decisions: [] };
+		const { decision, ...rest } = data;
+		Object.assign(entry, rest, { decisions: entry.decisions });
+		if (decision && entry.decisions.length < 1000) entry.decisions.push(decision);
+	},
 
 	whois(target, room, user, connection, cmd, message) {
 		const result = (infoCommands.whois as Chat.ChatHandler).call(this, target, room, user, connection, cmd, message);
@@ -70,6 +110,15 @@ export const commands: Chat.ChatCommands = {
 		return result;
 	},
 };
+
+export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
+	pokeathlete(target, user, trustable) {
+		if (!trustable || !user.named || typeof user.challengeOnly === 'string' || !Config.challengeonlysecret) return false;
+		return botKey(user.id);
+	},
+};
+
+export const namefilter: Chat.NameFilter = name => (toID(name).startsWith('pokeathlete') ? '' : name);
 
 export const chatfilter: Chat.ChatFilter = (message, user, room) => {
 	if (user.challengeOnly && !room?.battle?.playerTable[user.id]) {
@@ -89,6 +138,14 @@ export function hostfilter(host: string, user: User, connection: Connection, hos
 }
 
 export const handlers: Chat.Handlers = {
+	onBattleStart(user, room) {
+		if (typeof user.challengeOnly === 'string') room.add(`|raw|${Utils.escapeHTML(user.name)} is a bot run by ${Utils.escapeHTML(Users.get(user.challengeOnly)?.name || user.challengeOnly)}.`).update();
+	},
+	onBattleEnd(battle) {
+		const info = botInfo.get(battle);
+		if (!info || !battle.logData) return;
+		for (const [slot, entry] of Object.entries(info)) battle.logData[`${slot}bot`] = entry;
+	},
 	onBattleRanked(battle, winnerid) {
 		const winner = Users.get(winnerid);
 		if (!winner?.s1) return;
@@ -133,6 +190,6 @@ export const punishmentfilter: Chat.PunishmentFilter = (user, punishment) => {
 
 declare module '../users' {
 	interface User {
-		challengeOnly?: boolean;
+		challengeOnly?: boolean | ID;
 	}
 }
