@@ -12,7 +12,7 @@ export function start() {
 }
 
 function checkEnabled(user: User) {
-	if (!Config.usepostgres || Config.dexes === undefined || Config.dexes === false) {
+	if (Config.dexes === undefined || Config.dexes === false) {
 		throw new Chat.ErrorMessage(`Dexes are turned off on this server.`);
 	}
 	if (!Users.globalAuth.atLeast(user, Config.dexes)) {
@@ -340,7 +340,7 @@ function dexEntries(loaded: Dexes.LoadedDex) {
 	]));
 	entries.copies = Object.fromEntries((['Pokedex', 'Moves', 'Abilities', 'Items', 'Conditions', 'TypeChart'] as const)
 		.map(table => [table, Object.fromEntries([...Dexes.entriesOf(loaded, table)].filter(([, entry]) => entry.origin)
-			.map(([id, entry]) => [id, { dex: Dexes.originName(entry.origin!), follows: !!entry.trackdex && !entry.pinned, edited: !!entry.trackid && Dexes.isEdited(table, entry) }]))]));
+			.map(([id, entry]) => [id, { dex: Dexes.originName(entry.origin!), follows: !!entry.trackdex, edited: !!entry.trackid && Dexes.isEdited(table, entry) }]))]));
 	entriesCache.set(loaded, entries);
 	return entries;
 }
@@ -509,12 +509,8 @@ export const commands: Chat.ChatCommands = {
 			checkEnabled(user);
 			const [dexName, name, kind] = Utils.splitFirst(target, ',', 2).map(part => part.trim());
 			if (!kind) return this.parse('/help dexes');
-			const loaded = Dexes.getDex(dexName);
-			const slot = Dexes.spriteSlot(loaded, name, toKind(kind));
-			const entry = slot.table === 'Pokedex' ? Dexes.getEntry(loaded, slot.name) : Dexes.getEffect(loaded, slot.table, slot.name);
-			if (!entry.sprites[slot.key]) throw new Chat.ErrorMessage(`${name} has no ${toKind(kind)} sprite.`);
-			const { image, uses } = await Dexes.deleteSprite(user, entry.sprites[slot.key]);
-			this.sendReply(`Deleted ${image.uploadername}'s ${image.kind} sprite from everywhere it was used (${uses}).`);
+			const loaded = await Dexes.setSprite(user, await Dexes.editable(user, dexName), name, toKind(kind), null);
+			this.sendReply(`Deleted ${name}'s ${toKind(kind)} sprite from ${loaded.row.name} and the dexes that follow it.`);
 		},
 		async rebuildfiles(target, room, user) {
 			this.checkCan('bypassall');
@@ -525,7 +521,7 @@ export const commands: Chat.ChatCommands = {
 	dexeshelp: [
 		`/dexes official [dex], [on|off] - Official dexes, like a fangame's, have no limits: on their size, editors, description or sprites. Requires: ~`,
 		`/dexes unlimited [dex], [on|off] - Gives a dex official dexes' limits without making it official. Requires: ~`,
-		`/dexes deletesprite [dex], [pokemon, item or type], [kind] - Deletes a sprite you uploaded, everywhere it was forked to.`,
+		`/dexes deletesprite [dex], [pokemon, item or type], [kind] - Deletes a sprite from a dex you edit and the dexes that follow it.`,
 		`/dexes rebuildfiles - Rewrites missing snapshot files from the database. Requires: ~`,
 	],
 };
@@ -608,20 +604,22 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 	async dexcreditsearch(target, user) {
 		const [dexid, query] = Utils.splitFirst(target, ',').map(part => part.trim());
 		const loaded = await readable(user, dexid);
-		return { profiles: await Credits.suggestions(user, loaded?.row.dexid || '', query) };
+		return { profiles: await Credits.suggestions(loaded?.row.dexid || '', query) };
 	},
 	async dexfork(target, user) {
-		return { html: await forkHTML(user, target) };
+		return { html: await Dexes.transaction(user, () => forkHTML(user, target)) };
 	},
 	async dexforkline(target, user) {
-		return { html: await forkLineHTML(user, target) };
+		return { html: await Dexes.transaction(user, () => forkLineHTML(user, target)) };
 	},
 	async dexcreate(target, user) {
 		checkEnabled(user);
 		const input = parseJSON(target);
 		await checkBase(user, `${input.base || 'gen9'}`);
-		let loaded = await Dexes.createDex(user, `${input.name || ''}`, `${input.base || 'gen9'}`);
-		if (input.visibility === 'private') loaded = await Dexes.setVisibility(loaded, 'private');
+		const loaded = await Dexes.transaction(user, async () => {
+			const created = await Dexes.createDex(user, `${input.name || ''}`, `${input.base || 'gen9'}`);
+			return input.visibility === 'private' ? Dexes.setVisibility(created, 'private') : created;
+		});
 		return { id: loaded.row.dexid };
 	},
 	dexpart(target, user) {
@@ -640,7 +638,7 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 		const parts = dexParts.get(user) || '';
 		dexParts.delete(user);
 		const edit = parseJSON(parts + input);
-		const result: AnyObject = await Dexes.transaction(() => applyEdit(user, dexid, edit));
+		const result: AnyObject = await Dexes.transaction(user, () => applyEdit(user, dexid, edit));
 		const loaded = result.id && Dexes.findDex(result.id);
 		if (loaded) {
 			result.hash = loaded.data.hash;
@@ -668,7 +666,9 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 		const parts = dexParts.get(user) || '';
 		dexParts.delete(user);
 		const edit = parseJSON(parts + input);
-		const loaded = await Dexes.putRandbats(await Dexes.editable(user, dexid), `${edit.gameType}`, edit.sets);
+		const loaded = await Dexes.transaction(
+			user, async () => Dexes.putRandbats(await Dexes.editable(user, dexid), `${edit.gameType}`, edit.sets)
+		);
 		const own = [...loaded.randbats[edit.gameType as Dexes.RandbatsGameType].keys()];
 		return { dexid: loaded.row.dexid, gameType: edit.gameType, own };
 	},

@@ -19,7 +19,6 @@ export interface SpeciesEntry {
 	origin: Origin | null;
 	trackdex: ID | null;
 	trackid: ID | null;
-	pinned: AnyObject | null;
 }
 
 export interface Original {
@@ -289,7 +288,6 @@ export function validateEntry(
 		speciesid, num: old?.num || 0, inheritsfrom, data,
 		learnset: learnset(input.learnset, built, (old || source)?.learnset || {}), sprites: (old || source)?.sprites || {},
 		origin: old?.origin || null, trackdex: old?.trackdex || null, trackid: old?.trackid || null,
-		pinned: old?.pinned || null,
 	};
 	const species = resolveSpecies(dex, entry, original);
 	for (const field of REQUIRED_FIELDS) {
@@ -307,6 +305,18 @@ export function copySpecies(dex: ModdedDex, entry: SpeciesEntry, original?: Orig
 		...entry, data, learnset: { ...original?.learnset?.learnset, ...entry.learnset },
 		inheritsfrom: original ? null : dex.data.Pokedex[entry.speciesid] ? entry.speciesid : entry.inheritsfrom,
 	};
+}
+
+export function staticSpecies(dex: ModdedDex, entry: SpeciesEntry, original: Original): SpeciesEntry {
+	const data = resolveSpecies(dex, entry, original);
+	delete data.num;
+	for (const field of [...TIER_FIELDS.keys(), ...LEARNSET_FIELDS, 'sameNumberAs']) {
+		const value = entry.data[field] ?? (LEARNSET_FIELDS.includes(field) ? original.learnset?.[field] : original.tiers[field]);
+		if (value !== undefined) data[field] = value;
+	}
+	const moves: AnyObject = { ...original.learnset?.learnset, ...entry.learnset };
+	for (const move in dex.data.Pokedex[entry.speciesid] ? dex.data.Learnsets[entry.speciesid]?.learnset : {}) moves[move] ??= null;
+	return { ...entry, inheritsfrom: null, data, learnset: moves, trackdex: null, trackid: null };
 }
 
 export function resolveSpecies(dex: ModdedDex, entry: SpeciesEntry, original?: Original): AnyObject {

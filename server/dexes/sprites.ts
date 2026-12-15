@@ -1,7 +1,7 @@
 import * as crypto from 'crypto';
+import * as fs from 'fs';
 import { FS } from '../../lib';
-import { SQL } from '../../lib/database';
-import { database } from './index';
+import { canonical, uploadID } from './files';
 
 const BATTLE_SPRITE = { width: 96, height: 96, max: 192 };
 const ICON_SPRITE = { width: 40, height: 30, max: 40 };
@@ -40,13 +40,11 @@ export interface Upload {
 	uploadid: string;
 	sha: string;
 	kind: string;
-	accountid: string;
-	uploadername: string;
-	dexid: ID | null;
-	dexname: string;
+	dexid: ID;
+	path: string;
 	artist: string | null;
 	display: AnyObject;
-	created: number;
+	credits?: { account?: string, name: string }[];
 	format: string;
 	width: number;
 	height: number;
@@ -117,72 +115,22 @@ async function writeFile(sha: string, format: string, data: Buffer) {
 	return true;
 }
 
-export async function save(image: ReturnType<typeof decode>) {
-	await database().query(SQL`INSERT INTO dex_sprites (${{
-		sha: image.sha, width: image.width, height: image.height, format: image.format,
-		bytes: image.data.length, created: Date.now(),
-	}}) ON CONFLICT (sha) DO NOTHING`);
-	await writeFile(image.sha, image.format, image.data);
-}
-
 export async function upload(
-	image: ReturnType<typeof decode>, kind: string, accountid: string, name: string,
-	dex: { dexid: ID, name: string }, settings: ReturnType<typeof toSettings>
-) {
-	await save(image);
-	const uploadid = crypto.randomBytes(12).toString('hex');
-	await database().query(SQL`INSERT INTO dex_sprite_uploads (${{
-		uploadid, sha: image.sha, kind, accountid, uploadername: name, dexid: dex.dexid, dexname: dex.name,
-		artist: kind === 'type' ? null : settings.artist, display: JSON.stringify(settings.display), created: Date.now(),
-	}})`);
-	if (!settings.artist && kind !== 'type') {
-		await database().query(SQL`INSERT INTO dex_credits (${{
-			uploadid, position: 0, accountid, name, addedby: accountid, added: Date.now(),
-		}})`);
-		await database().query(SQL`UPDATE dex_sprite_uploads SET credited = true WHERE uploadid = ${uploadid}`);
+	image: ReturnType<typeof decode>, kind: string, dexid: ID, path: string, account: string, name: string,
+	settings: ReturnType<typeof toSettings>
+): Promise<Upload> {
+	await writeFile(image.sha, image.format, image.data);
+	return canonical({
+		uploadid: uploadID(dexid, path), sha: image.sha, kind, dexid, path, artist: kind === 'type' ? null : settings.artist,
+		display: settings.display, ...(!settings.artist && kind !== 'type' ? { credits: [{ account, name }] } : {}),
+		format: image.format, width: image.width, height: image.height, bytes: image.data.length,
+	});
+}
+
+export async function prune(before: number, used: Set<string>) {
+	const folder = Config.dexspritepath || 'dex-sprites';
+	for (const file of await FS(folder).readdirIfExists()) {
+		if (used.has(file.slice(0, file.indexOf('.'))) || (await fs.promises.stat(`${folder}/${file}`)).mtimeMs > before) continue;
+		await FS(`${folder}/${file}`).unlinkIfExists();
 	}
-	return uploadid;
-}
-
-export async function getUploads(ids: string[]) {
-	if (!ids.length) return new Map<string, Upload>();
-	const rows = await database().query<Upload>(SQL`
-		SELECT uploads.*, images.format, images.width, images.height, images.bytes
-		FROM dex_sprite_uploads AS uploads JOIN dex_sprites AS images ON images.sha = uploads.sha
-		WHERE uploads.uploadid IN (${ids})`);
-	return new Map(rows.map(row => [row.uploadid, { ...row, created: Number(row.created) }]));
-}
-
-export async function remove(image: Upload, afterCommit?: (remove: () => Promise<void>) => void) {
-	await database().query(SQL`DELETE FROM dex_sprite_uploads WHERE uploadid = ${image.uploadid}`);
-	const others = await database().queryOne<{ count: string }>(SQL`SELECT (
-		SELECT count(*) FROM dex_sprite_uploads WHERE sha = ${image.sha}
-	) + (
-		SELECT count(*) FROM dex_snapshot_sprites WHERE sha = ${image.sha}
-	) AS count`);
-	if (Number(others?.count)) return;
-	await database().query(SQL`DELETE FROM dex_sprites WHERE sha = ${image.sha}`);
-	const unlink = () => FS(spritePath(image.sha, image.format)).unlinkIfExists();
-	if (afterCommit) afterCommit(unlink);
-	else await unlink();
-}
-
-export async function sweep(ids: string[], afterCommit?: (remove: () => Promise<void>) => void) {
-	if (!ids.length) return;
-	const unused = await database().query<Upload>(SQL`WITH used AS (
-		SELECT sprite.value FROM dex_species, jsonb_each_text(
-			sprites || CASE WHEN jsonb_typeof(pinned->'sprites') = 'object' THEN pinned->'sprites' ELSE '{}' END
-		) AS sprite UNION SELECT sprite.value FROM dex_effects, jsonb_each_text(
-			sprites || CASE WHEN jsonb_typeof(pinned->'sprites') = 'object' THEN pinned->'sprites' ELSE '{}' END
-		) AS sprite
-	) SELECT uploads.*, images.format FROM dex_sprite_uploads AS uploads JOIN dex_sprites AS images ON images.sha = uploads.sha
-		WHERE uploads.uploadid IN (${ids}) AND uploads.uploadid NOT IN (SELECT value FROM used)`);
-	for (const image of unused) await remove(image, afterCommit);
-}
-
-export async function prune(before: number) {
-	const unused = await database().query<{ sha: string, format: string }>(SQL`DELETE FROM dex_sprites AS images
-		WHERE created <= ${before} AND NOT EXISTS (SELECT 1 FROM dex_sprite_uploads WHERE sha = images.sha)
-		AND NOT EXISTS (SELECT 1 FROM dex_snapshot_sprites WHERE sha = images.sha) RETURNING sha, format`);
-	for (const image of unused) await FS(spritePath(image.sha, image.format)).unlinkIfExists();
 }

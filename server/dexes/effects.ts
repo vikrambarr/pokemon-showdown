@@ -26,7 +26,6 @@ export interface EffectEntry {
 	origin: Origin | null;
 	trackdex: ID | null;
 	trackid: ID | null;
-	pinned: AnyObject | null;
 }
 
 export const EFFECT_NAMES: { [table in EffectTable]: string } = {
@@ -398,7 +397,6 @@ function checkEffect(
 		data: { ...combine(start, checkFields(fields, base, FIELDS[table], '', data)), name: official ? official.name : name },
 		slots: Utils.deepClone(from?.slots || {}), events: { ...from?.events },
 		sprites: (old || source)?.sprites || {}, origin: old?.origin || null, trackdex: old?.trackdex || null, trackid: old?.trackid || null,
-		pinned: old?.pinned || null,
 	};
 	if (input.spriteFrom !== undefined) {
 		const item = table === 'Items' ? dex.items.get(`${input.spriteFrom}`) : null;

@@ -1,6 +1,6 @@
-import { SQL } from '../../lib/database';
 import { isObject } from '../../sim/dex-custom';
-import { accountOf, ancestorsOf, database, dexes, findDex } from './index';
+import { accountOf, ancestorsOf, dexes, findDex, setCredits as saveCredits } from './index';
+import type { Upload } from './sprites';
 
 export interface Credit {
 	account?: string;
@@ -44,22 +44,29 @@ function shown(profile: Profile): Credit {
 
 const keyOf = (credit: { account?: string | null, name: string }) => (credit.account ? `a:${credit.account}` : `n:${toID(credit.name)}`);
 
+function uploadOf(uploadid: string) {
+	for (const loaded of dexes.values()) {
+		const upload = loaded.uploads.get(uploadid);
+		if (upload) return upload;
+	}
+	return undefined;
+}
+
+const accountsOf = (upload: Upload) => upload.credits?.flatMap(credit => (credit.account ? [credit.account] : [])) || [];
+
 export async function creditsOf(uploadids: string[]) {
 	const result: { [uploadid: string]: Credit[] } = {};
 	if (!uploadids.length) return result;
-	const uploads = await database().query<{ uploadid: string, artist: string | null, credited: boolean }>(SQL`
-		SELECT uploadid, artist, credited FROM dex_sprite_uploads WHERE uploadid IN (${uploadids})`);
-	const rows = await database().query<{ uploadid: string, accountid: string | null, name: string }>(SQL`
-		SELECT uploadid, accountid, name FROM dex_credits WHERE uploadid IN (${uploadids}) ORDER BY position`);
-	const found = await profiles(rows.flatMap(row => (row.accountid ? [row.accountid] : [])));
+	const uploads = uploadids.map(uploadOf).filter(upload => upload) as Upload[];
+	const found = await profiles(uploads.flatMap(accountsOf));
 	for (const upload of uploads) {
-		if (!upload.credited) {
+		if (!upload.credits) {
 			result[upload.uploadid] = upload.artist ? [{ name: upload.artist }] : [];
 			continue;
 		}
-		result[upload.uploadid] = rows.filter(row => row.uploadid === upload.uploadid).map(row => {
-			const profile = row.accountid && found.get(row.accountid);
-			return profile ? shown(profile) : row.accountid ? { account: row.accountid, name: row.name } : { name: row.name };
+		result[upload.uploadid] = upload.credits.map(credit => {
+			const profile = credit.account && found.get(credit.account);
+			return profile ? shown(profile) : credit.account ? { account: credit.account, name: credit.name } : { name: credit.name };
 		});
 	}
 	return result;
@@ -69,19 +76,17 @@ export async function editable(user: User, uploadids: string[]) {
 	const account = user.registered ? await accountOf(user).catch(() => null) : null;
 	const result: { [uploadid: string]: boolean } = {};
 	if (!account || !uploadids.length) return { account, editable: result };
-	const uploads = await database().query<{ uploadid: string, accountid: string, dexid: ID }>(SQL`
-		SELECT uploadid, accountid, dexid FROM dex_sprite_uploads WHERE uploadid IN (${uploadids})`);
-	for (const upload of uploads) {
-		result[upload.uploadid] = upload.accountid === account || dexes.get(upload.dexid!)?.row.ownerid === account ||
-			user.can('bypassall');
+	for (const uploadid of uploadids) {
+		const upload = uploadOf(uploadid);
+		const loaded = upload && dexes.get(upload.dexid);
+		if (loaded) result[uploadid] = loaded.row.ownerid === account || loaded.editors.has(account) || user.can('bypassall');
 	}
 	return { account, editable: result };
 }
 
 export async function setCredits(user: User, uploadid: string, input: unknown) {
 	const account = await accountOf(user);
-	const upload = await database().queryOne<{ accountid: string, dexid: ID, kind: string }>(SQL`
-		SELECT accountid, dexid, kind FROM dex_sprite_uploads WHERE uploadid = ${uploadid}`);
+	const upload = uploadOf(uploadid);
 	if (!upload) throw new Chat.ErrorMessage(`That sprite doesn't exist anymore.`);
 	if (upload.kind === 'type') throw new Chat.ErrorMessage(`Type icons don't have credits.`);
 	if (!Array.isArray(input) || input.length > MAX_CREDITS) {
@@ -96,11 +101,11 @@ export async function setCredits(user: User, uploadid: string, input: unknown) {
 		return { name };
 	}).filter((credit, i, all) => all.findIndex(other => keyOf(other) === keyOf(credit)) === i);
 	const current = (await creditsOf([uploadid]))[uploadid];
-	const owner = dexes.get(upload.dexid!)?.row.ownerid;
-	if (upload.accountid !== account && owner !== account && !user.can('bypassall')) {
+	const loaded = dexes.get(upload.dexid)!;
+	if (loaded.row.ownerid !== account && !loaded.editors.has(account) && !user.can('bypassall')) {
 		const rest = current.filter(credit => credit.account !== account).map(keyOf);
 		if (rest.length === current.length || rest.join() !== credits.map(keyOf).join()) {
-			throw new Chat.ErrorMessage(`Only the uploader and the dex's owner can change these credits, but you can take yourself off them.`);
+			throw new Chat.ErrorMessage(`Only editors of ${loaded.row.name} can change these credits, but you can take yourself off them.`);
 		}
 	}
 	const accounts = credits.flatMap(credit => (credit.account ? [credit.account] : []));
@@ -111,14 +116,7 @@ export async function setCredits(user: User, uploadid: string, input: unknown) {
 		if (!profile) throw new Chat.ErrorMessage(`One of those accounts doesn't exist.`);
 		credit.name = profile.name;
 	}
-	const db = database();
-	await db.query(SQL`DELETE FROM dex_credits WHERE uploadid = ${uploadid}`);
-	for (const [position, credit] of credits.entries()) {
-		await db.query(SQL`INSERT INTO dex_credits (${{
-			uploadid, position, accountid: credit.account || null, name: credit.name, addedby: account, added: Date.now(),
-		}})`);
-	}
-	await db.query(SQL`UPDATE dex_sprite_uploads SET credited = true WHERE uploadid = ${uploadid}`);
+	await saveCredits(user, loaded, uploadid, credits);
 	return (await creditsOf([uploadid]))[uploadid];
 }
 
@@ -133,28 +131,20 @@ export async function people(dexid: string) {
 	});
 }
 
-export async function suggestions(user: User, dexid: string, query: string) {
+export async function suggestions(dexid: string, query: string) {
 	if (toID(query)) {
 		const [result] = await LoginServer.request('discord/search', { query: query.slice(0, 32) });
 		const found: Profile[] = result?.profiles || [];
 		remember(found);
 		return found.map(shown);
 	}
-	const db = database();
 	const ids: string[] = [];
 	const loaded = findDex(dexid);
 	if (loaded) {
 		ids.push(loaded.row.ownerid, ...loaded.editors.keys());
-		const rows = await db.query<{ accountid: string }>(SQL`SELECT accountid FROM dex_sprite_uploads
-			WHERE dexid IN (${ancestorsOf(loaded).map(layer => layer.row.dexid)})
-			GROUP BY accountid ORDER BY max(created) DESC LIMIT 20`);
-		ids.push(...rows.map(row => row.accountid));
-	}
-	if (user.registered) {
-		const account = await accountOf(user);
-		const rows = await db.query<{ accountid: string }>(SQL`SELECT accountid FROM dex_credits
-			WHERE addedby = ${account} AND accountid IS NOT NULL GROUP BY accountid ORDER BY max(added) DESC LIMIT 20`);
-		ids.push(...rows.map(row => row.accountid));
+		for (const layer of ancestorsOf(loaded)) {
+			for (const upload of layer.uploads.values()) ids.push(...accountsOf(upload));
+		}
 	}
 	const unique = [...new Set(ids)].slice(0, 40);
 	const found = await profiles(unique);
