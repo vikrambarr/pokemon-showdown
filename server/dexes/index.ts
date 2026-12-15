@@ -616,7 +616,7 @@ function compile(
 				const [dexid, source] = refTarget(value);
 				const other = dexid && currentDexes().get(dexid);
 				if (!value.includes('/') || (key === '*' ? other && entriesOf(other, table).has(source) : kept[key])) continue;
-				problems.push(`${entry.data.name}'s ${key === '*' ? '' : `${key} `}sprites from ${other ? other.row.name : 'a deleted dex'} are missing.`);
+				problems.push(`${entry.data.name}'s ${key === '*' ? 'sprites' : `${key} sprite`} from ${other ? other.row.name : 'a deleted dex'} ${key === '*' ? 'are' : 'is'} missing.`);
 			}
 		}
 	}

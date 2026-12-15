@@ -780,7 +780,7 @@ describe('Dexes', () => {
 		loaded = await Dexes.setSprite(owner, byName('lattedex'), 'Volt Orb', 'item', null);
 		assert.equal(loaded.effects.Items.get('voltorb').sprites.item, undefined);
 		assert.equal(Dexes.clientData(byName('chaindex')).itemSprites?.voltorb, undefined);
-		assert.deepEqual(byName('chaindex').stale, ["Volt Orb's item sprites from Latte Dex are missing."]);
+		assert.deepEqual(byName('chaindex').stale, ["Volt Orb's item sprite from Latte Dex is missing."]);
 		const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'dexref-'));
 		fs.cpSync(`${folder}/repo`, scratch, { recursive: true });
 		fs.writeFileSync(`${scratch}/sprites.json`, JSON.stringify({ voltlet: 'mochadex/voltlet' }));
