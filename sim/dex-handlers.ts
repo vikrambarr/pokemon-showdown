@@ -225,7 +225,7 @@ export function classify(value: string, comparedTo: string, data: AnyObject): Pa
 	return { kind: 'ref', tables: tables.includes(table) ? [table] : tables, form: value === id ? 'id' : 'name' };
 }
 
-function find(src: string, data: AnyObject): Handler | null {
+export function find(src: string, data: AnyObject): Handler | null {
 	let ast: AnyObject;
 	let offset = 2;
 	try {

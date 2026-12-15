@@ -69,7 +69,7 @@ export interface LoadedDex {
 	world?: AnyObject;
 }
 
-const LOCKED_FORMAT = 'Custom Game';
+export const LOCKED_FORMAT = 'Custom Game';
 export const MAX_SPRITE_STORAGE = 10 * 1024 * 1024;
 export const MAX_DATA_STORAGE = 1024 * 1024;
 export const MAX_DEPTH = 8;
@@ -121,7 +121,7 @@ export function database() {
 	return (db ||= new PGDatabase(Config.usepostgres));
 }
 
-const formatID = (row: DexRow, name: string) => `${toID(row.name)}${toID(name)}${row.official ? '' : row.dexid}` as ID;
+export const formatID = (row: DexRow, name: string) => `${toID(row.name)}${toID(name)}${row.official ? '' : row.dexid}` as ID;
 const tableName = (table: Table) => (
 	table === 'Pokedex' ? 'Pokemon' : table === 'TypeChart' ? 'type' : EFFECT_NAMES[table]
 );
@@ -475,7 +475,7 @@ function releaseEngines(loaded: LoadedDex) {
 	engineDexes.delete(loaded);
 }
 
-function register(loaded: LoadedDex) {
+export function register(loaded: LoadedDex) {
 	for (const [formatid, data] of loaded.formats) {
 		Dex.formats.rulesetCache.set(formatid, buildFormat(formatDex(loaded, data), formatData(loaded, data, formatid)));
 		formatDexes.set(formatid, loaded.row.dexid);
@@ -677,7 +677,7 @@ function checkEvolutions(dex: ModdedDex) {
 	}
 }
 
-function make(
+export function make(
 	row: DexRow, editors: Map<string, string>, entries: Map<ID, SpeciesEntry>, formats: Map<ID, FormatData>,
 	effects: Effects, uploads: Map<string, sprites.Upload>, randbats: Randbats, limit = true
 ) {
