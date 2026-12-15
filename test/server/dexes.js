@@ -39,7 +39,7 @@ const byName = name => {
 const id = name => byName(name).row.dexid;
 const repoOf = name => `${Files.folderOf(byName(name).row)}/repo`;
 const git = (name, ...args) => execFileSync('git', ['-C', repoOf(name), ...args], { encoding: 'utf8' }).trim();
-const SETTINGS = ['dexes', 'usepostgres', 'nofswriting', 'dexpath', 'dexspritepath', 'dexsnapshotpath', 'dexdatapath'];
+const SETTINGS = ['dexes', 'nofswriting', 'logchallenges', 'logsdir', 'dexpath', 'dexspritepath', 'dexsnapshotpath', 'dexdatapath'];
 const formatOf = (dex, name) => [...byName(dex).formats].find(([, data]) => toID(data.name) === toID(name))[0];
 const slotsOf = (loaded, table, name, from, to) => Object.fromEntries(Dexes.effectEditor(loaded, table, name).handlers.flatMap(
 	handler => handler.slots.filter(slot => slot.value === from).map(slot => [`${handler.path}:${slot.index}`, to])
@@ -57,8 +57,9 @@ describe('Dexes', () => {
 		request = LoginServer.request;
 		saved = Object.fromEntries(SETTINGS.map(key => [key, Config[key]]));
 		root = fs.mkdtempSync(path.join(os.tmpdir(), 'dexes-'));
+		fs.mkdirSync(`${root}/logs`);
 		Object.assign(Config, {
-			dexes: ' ', usepostgres: null, nofswriting: false, dexpath: `${root}/dexes`,
+			dexes: ' ', nofswriting: false, logchallenges: true, logsdir: `${root}/logs`, dexpath: `${root}/dexes`,
 			dexspritepath: `${root}/sprites`, dexsnapshotpath: `${root}/snapshots`, dexdatapath: `${root}/data`,
 		});
 		owner = makeUser('Dex Owner');
@@ -541,22 +542,26 @@ describe('Dexes', () => {
 		assert.equal(Dex.formats.get(ou).searchShow, true);
 	});
 
-	it('should count battles by format, listing the popular ones a viewer can see', async function () {
-		if (!Config.usepostgres) return this.skip();
+	it('should count saved battle logs by format, leaving out private dexes', async () => {
 		await fixture({ editorAccess: true });
 		let loaded = byName('mochadex');
 		const ou = formatOf('Mocha Dex', 'OU');
-		await Dexes.countBattle(ou);
-		await Dexes.countBattle(ou);
-		await Dexes.countBattle('gen9ou');
-		await Dexes.countBattle('gen9ou@@@!teampreview');
-		const popular = await Dexes.popularFormats(null);
+		const logBattle = (format, days, battle) => {
+			const day = Chat.toTimestamp(new Date(Date.now() - days * 24 * 60 * 60 * 1000)).split(' ')[0];
+			const folder = Monitor.logPath(`${day.slice(0, 7)}/${Dex.formats.get(format).id}/${day}`).path;
+			fs.mkdirSync(folder, { recursive: true });
+			fs.writeFileSync(`${folder}/${battle}.log.json`, '{}');
+		};
+		logBattle(ou, 0, 'battle-1');
+		logBattle(ou, 13, 'battle-2');
+		logBattle(ou, 14, 'battle-3');
+		logBattle('gen9ou', 1, 'battle-4');
+		logBattle('gen9ou@@@!teampreview', 2, 'battle-5');
+		const popular = await Dexes.popularFormats();
 		assert.deepEqual(popular.find(format => format.id === ou), { id: ou, name: '[Mocha Dex] OU', battles: 2, dexid: id('Mocha Dex'), dex: 'Mocha Dex', ladder: true });
-		assert.deepEqual(popular.find(format => format.id === 'gen9ou'), { id: 'gen9ou', name: '[Gen 9] OU', battles: 1 });
-		assert(popular.findIndex(format => format.id === ou) < popular.findIndex(format => format.id === 'gen9ou'));
+		assert.deepEqual(popular.find(format => format.id === 'gen9ou'), { id: 'gen9ou', name: '[Gen 9] OU', battles: 2 });
 		loaded = await Dexes.setVisibility(loaded, 'private');
-		await Dexes.countBattle(ou);
-		assert(!(await Dexes.popularFormats(null)).some(format => format.id === ou));
+		assert(!(await Dexes.popularFormats()).some(format => format.id === ou));
 		await Dexes.setVisibility(loaded, 'public');
 	});
 

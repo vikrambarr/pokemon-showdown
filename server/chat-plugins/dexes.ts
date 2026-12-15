@@ -512,17 +512,11 @@ export const commands: Chat.ChatCommands = {
 			const loaded = await Dexes.setSprite(user, await Dexes.editable(user, dexName), name, toKind(kind), null);
 			this.sendReply(`Deleted ${name}'s ${toKind(kind)} sprite from ${loaded.row.name} and the dexes that follow it.`);
 		},
-		async rebuildfiles(target, room, user) {
-			this.checkCan('bypassall');
-			const { snapshots, written } = await Dexes.rebuildFiles();
-			this.sendReply(`Rewrote ${written} of ${snapshots} dex snapshots; the rest were already there.`);
-		},
 	},
 	dexeshelp: [
 		`/dexes official [dex], [on|off] - Official dexes, like a fangame's, have no limits: on their size, editors, description or sprites. Requires: ~`,
 		`/dexes unlimited [dex], [on|off] - Gives a dex official dexes' limits without making it official. Requires: ~`,
 		`/dexes deletesprite [dex], [pokemon, item or type], [kind] - Deletes a sprite from a dex you edit and the dexes that follow it.`,
-		`/dexes rebuildfiles - Rewrites missing snapshot files from the database. Requires: ~`,
 	],
 };
 
@@ -554,8 +548,7 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 		return { dexes: Dexes.search(target, await Dexes.accountOf(user).catch(() => null)).map(summary) };
 	},
 	async dexhome(target, user) {
-		const account = await Dexes.accountOf(user).catch(() => null);
-		const formats = await Dexes.popularFormats(account);
+		const formats = await Dexes.popularFormats();
 		const battles = new Map<ID, number>();
 		for (const format of formats) {
 			if (format.dexid) battles.set(format.dexid, (battles.get(format.dexid) || 0) + format.battles);
@@ -724,6 +717,5 @@ for (const [name, handler] of Object.entries(crqHandlers)) {
 export const handlers: Chat.Handlers = {
 	onBattleCreate(battle) {
 		void Dexes.saveSnapshot(battle.format).catch(err => Monitor.crashlog(err, 'A dex snapshot'));
-		void Dexes.countBattle(battle.format).catch(err => Monitor.crashlog(err, 'A battle count'));
 	},
 };

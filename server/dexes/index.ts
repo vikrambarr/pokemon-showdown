@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import * as crypto from 'crypto';
+import * as fs from 'fs';
 import * as zlib from 'zlib';
 import { FS, Utils } from '../../lib';
-import { SQL, PGDatabase } from '../../lib/database';
 import {
 	baseEffect, buildBase, buildDex, buildFormat, canStack, EFFECT_TABLES, fusedEngine, isBuiltDex, isObject, releaseDex,
 	type DexLayer,
@@ -16,7 +16,7 @@ import { Teams, type PokemonSet } from '../../sim/teams';
 import { Tags } from '../../data/tags';
 import * as sprites from './sprites';
 import * as Files from './files';
-import { Replays } from '../replays';
+import { Replays, replays } from '../replays';
 import {
 	copySpecies, linkEvolutions, resolveEntries, resolveSpecies, staticSpecies, TIER_FIELDS, validateEntry, validateName,
 	type Origin, type Original, type SpeciesEntry,
@@ -85,7 +85,7 @@ export const VISIBILITIES = ['public', 'private'];
 const MAX_SEARCH_RESULTS = 50;
 const MAX_POPULAR_FORMATS = 200;
 const POPULAR_DAYS = 14;
-const POPULAR_CACHE_TIME = 60 * 1000;
+const POPULAR_CACHE_TIME = 60 * 60 * 1000;
 
 const GAME_TYPES = ['singles', 'doubles', 'triples', 'multi', 'freeforall'];
 const FORMAT_LISTS = ['ruleset', 'banlist', 'unbanlist', 'restricted'];
@@ -106,7 +106,6 @@ const refreshing = new Map<ID, Promise<LoadedDex | null>>();
 const unread = new Map<ID, string>();
 const accounts = new Map<ID, string>();
 const bases = new Map<string, ModdedDex>();
-let db: PGDatabase | null = null;
 let registeredOn: typeof Dex | null = null;
 let loading: Promise<void> | null = null;
 const mutations = new AsyncLocalStorage<{
@@ -117,11 +116,6 @@ let writing: Promise<unknown> = Promise.resolve();
 
 function currentDexes() {
 	return mutations.getStore()?.dexes || dexes;
-}
-
-export function database() {
-	if (!Config.usepostgres) throw new Chat.ErrorMessage(`Dexes need a Postgres database.`);
-	return (db ||= new PGDatabase(Config.usepostgres));
 }
 
 export const formatID = (row: DexRow, name: string) => `${toID(row.name)}${toID(name)}${row.official ? '' : row.dexid}` as ID;
@@ -332,7 +326,7 @@ function layerSize(data: DexLayer, base: ModdedDex) {
 			if (entry) (known[table] ||= {})[id] = entry;
 		}
 	}
-	return zlib.zstdCompressSync(JSON.stringify(data), {
+	return zlib.zstdCompressSync(JSON.stringify({ ...data, hash: '' }), {
 		dictionary: Buffer.from(JSON.stringify(known)), params: { [zlib.constants.ZSTD_c_compressionLevel]: 9 },
 	}).byteLength;
 }
@@ -687,6 +681,10 @@ export function make(
 ) {
 	const stale: string[] = [];
 	const data = compile(row, entries, effects, stale, limit);
+	data.hash = crypto.createHash('sha256').update(JSON.stringify(Files.canonical({
+		hash: data.hash, dexid: row.dexid, name: row.name, engine: engineDigest(row.mod),
+		images: imagesOf(uploads), origins: originsOf(entries),
+	}))).digest('hex').slice(0, 20);
 	check(data);
 	return { row, editors, entries, formats, effects, uploads, randbats, stale, data, dex: buildDex(data, Dex) };
 }
@@ -695,9 +693,11 @@ const noRandbats = (): Randbats => ({ singles: new Map(), doubles: new Map() });
 
 export function refresh(dexid: ID, cascade = false): Promise<LoadedDex | null> {
 	const next = (refreshing.get(dexid) || Promise.resolve(null)).catch(() => null).then(async () => {
+		const name = currentDexes().get(dexid)?.row.name;
 		const loaded = await reload(dexid, cascade);
 		for (const other of [...currentDexes().values()]) {
-			if (other.row.parents.includes(dexid) || followsOf(other).has(dexid)) await refresh(other.row.dexid, true);
+			if (other.row.parents.includes(dexid) || followsOf(other).has(dexid) || (loaded?.row.name !== name &&
+				[...other.entries.values()].some(entry => entry.origin?.dexid === dexid))) await refresh(other.row.dexid, true);
 		}
 		return loaded;
 	});
@@ -834,11 +834,6 @@ async function saveWorlds() {
 			if (savedSnapshots.has(hash)) continue;
 			const data = worldTables(hash as ID);
 			if (!data) continue;
-			if (Config.usepostgres) {
-				await database().query(SQL`INSERT INTO dex_snapshots (${{
-					hash, dexid: loaded.row.dexid, data: JSON.stringify(data), created: Date.now(),
-				}}) ON CONFLICT (hash) DO NOTHING`);
-			}
 			await writeSnapshot(hash, data);
 			savedSnapshots.add(hash);
 		}
@@ -1022,7 +1017,7 @@ export function battleData(formatid: string) {
 	const loaded = currentDexes().get(formatDexes.get(toID(formatid))!);
 	const data = loaded?.formats.get(toID(formatid));
 	if (!loaded || !data) return undefined;
-	for (const layer of ancestorsOf(loaded)) saveLayer(layer.row.dexid, layer.data);
+	for (const layer of ancestorsOf(loaded)) saveLayer(layer.data);
 	const mod = modOf(loaded, data.mod);
 	const sets = data.team === 'random' ? randbatsFile(loaded, data.gameType === 'doubles' ? 'doubles' : 'singles') : '';
 	return {
@@ -1043,7 +1038,7 @@ export function resolvedRandbats(loaded: LoadedDex, gameType: RandbatsGameType):
 function randbatsFile(loaded: LoadedDex, gameType: RandbatsGameType) {
 	const sets = [...resolvedRandbats(loaded, gameType).values()].flat();
 	const hash = crypto.createHash('sha256').update(JSON.stringify(sets)).digest('hex').slice(0, 20);
-	saveLayer(loaded.row.dexid, { hash, sets });
+	saveLayer({ hash, sets });
 	return hash;
 }
 
@@ -1051,7 +1046,7 @@ export function hiddenFormat(formatid: string) {
 	return currentDexes().get(formatDexes.get(toID(formatid))!)?.row.visibility === 'private';
 }
 
-function saveLayer(dexid: ID, data: { hash: string, sets?: PokemonSet[] }) {
+function saveLayer(data: { hash: string, sets?: PokemonSet[] }) {
 	if (savedLayers.has(data.hash)) return;
 	const path = FS(`${Config.dexdatapath || 'dex-data'}/${data.hash}.json`);
 	if (!path.existsSync()) {
@@ -1059,10 +1054,6 @@ function saveLayer(dexid: ID, data: { hash: string, sets?: PokemonSet[] }) {
 		path.writeSync(JSON.stringify(data));
 	}
 	savedLayers.add(data.hash);
-	if (!Config.usepostgres) return;
-	void database().query(SQL`INSERT INTO dex_layers (${{
-		hash: data.hash, dexid, data: JSON.stringify(data), created: Date.now(),
-	}}) ON CONFLICT (hash) DO NOTHING`).catch(err => Monitor.crashlog(err, 'Saving a dex version'));
 }
 
 function usedSprites(loaded: LoadedDex, entrySprites: { [kind: string]: string }) {
@@ -1088,18 +1079,43 @@ function engineData(mod: string) {
 	return tables;
 }
 
-export function clientData(loaded: LoadedDex) {
-	const speciesSprites: { [speciesid: string]: { [kind: string]: string } } = {};
+const engineDigests = new WeakMap<ModdedDex, string>();
+
+function engineDigest(mod: string) {
+	const dex = Dex.mod(mod).includeData();
+	if (!engineDigests.has(dex)) {
+		const text = dex.loadTextData();
+		engineDigests.set(dex, crypto.createHash('sha256').update(JSON.stringify([
+			engineData(mod), ...EFFECT_TABLES.map(table => dex.data[table]), text.Moves, text.Abilities, text.Items,
+		])).digest('hex'));
+	}
+	return engineDigests.get(dex)!;
+}
+
+function imagesOf(uploads: Map<string, sprites.Upload>) {
 	const images: { [uploadid: string]: AnyObject } = {};
-	for (const image of loaded.uploads.values()) {
+	for (const image of uploads.values()) {
 		images[image.uploadid] = {
 			file: `${image.sha}.${image.format}`, width: image.width, height: image.height,
 			...(image.artist ? { artist: image.artist } : {}), ...image.display, pixelated: true,
 		};
 	}
+	return images;
+}
+
+function originsOf(entries: Map<ID, SpeciesEntry>) {
 	const origins: { [speciesid: string]: string } = {};
-	for (const entry of loaded.entries.values()) {
+	for (const entry of entries.values()) {
 		if (entry.origin) origins[entry.speciesid] = originName(entry.origin);
+	}
+	return origins;
+}
+
+export function clientData(loaded: LoadedDex) {
+	const speciesSprites: { [speciesid: string]: { [kind: string]: string } } = {};
+	const images = imagesOf(loaded.uploads);
+	const origins = originsOf(loaded.entries);
+	for (const entry of loaded.entries.values()) {
 		for (const [key, uploadid] of Object.entries(usedSprites(loaded, spritesOf('Pokedex', entry)))) {
 			const [speciesid, kind] = key.includes(':') ? key.split(':') : [entry.speciesid, key];
 			(speciesSprites[speciesid] ||= {})[kind] = uploadid;
@@ -1143,16 +1159,6 @@ async function saveSnapshots(used?: LoadedDex) {
 	for (const loaded of used ? ancestorsOf(used) : []) {
 		if (savedSnapshots.has(loaded.world?.hash || loaded.data.hash)) continue;
 		const data = clientData(loaded);
-		if (Config.usepostgres) {
-			await database().query(SQL`INSERT INTO dex_snapshots (${{
-				hash: data.hash, dexid: data.dexid, data: JSON.stringify(data), created: Date.now(),
-			}}) ON CONFLICT (hash) DO NOTHING`);
-			await database().query(SQL`INSERT INTO dex_snapshot_sprites (hash, sha)
-				SELECT DISTINCT dex_snapshots.hash, split_part(image.value->>'file', '.', 1)
-				FROM dex_snapshots, jsonb_each(dex_snapshots.data->'images') AS image
-				WHERE dex_snapshots.hash = ${data.hash} AND jsonb_typeof(dex_snapshots.data->'images') = 'object'
-				ON CONFLICT DO NOTHING`);
-		}
 		await writeSnapshot(data.hash, data);
 		savedSnapshots.add(data.hash);
 	}
@@ -1160,76 +1166,63 @@ async function saveSnapshots(used?: LoadedDex) {
 
 const writingSnapshots = new Set<string>();
 
-async function writeSnapshot(hash: string, data: AnyObject, folder = Config.dexsnapshotpath || 'dex-snapshots') {
-	const path = FS(`${folder}/${hash}.json`);
-	if (path.existsSync() || writingSnapshots.has(path.path)) return false;
+async function writeSnapshot(hash: string, data: AnyObject) {
+	const path = FS(`${Config.dexsnapshotpath || 'dex-snapshots'}/${hash}.json`);
+	if (path.existsSync() || writingSnapshots.has(path.path)) return;
 	writingSnapshots.add(path.path);
 	try {
 		await path.parentDir().mkdirp();
 		const text = JSON.stringify(data);
 		await path.write(text);
-		if (folder === (Config.dexsnapshotpath || 'dex-snapshots')) {
-			zlib.brotliCompress(text, (err, compressed) => {
-				if (err) return Monitor.crashlog(err, 'Compressing a dex snapshot');
-				void FS(`${path.path}.br`).safeWrite(compressed).catch(e => Monitor.crashlog(e, 'Compressing a dex snapshot'));
-			});
-		}
+		zlib.brotliCompress(text, (err, compressed) => {
+			if (err) return Monitor.crashlog(err, 'Compressing a dex snapshot');
+			void FS(`${path.path}.br`).safeWrite(compressed).catch(e => Monitor.crashlog(e, 'Compressing a dex snapshot'));
+		});
 	} finally {
 		writingSnapshots.delete(path.path);
 	}
-	return true;
-}
-
-export async function rebuildFiles() {
-	let written = 0;
-	const hashes = await database().query<{ hash: string }>(SQL`SELECT hash FROM dex_snapshots`);
-	for (const { hash } of hashes) {
-		const row = await database().queryOne<{ data: AnyObject }>(SQL`SELECT data FROM dex_snapshots WHERE hash = ${hash}`);
-		if (row && await writeSnapshot(hash, row.data)) written++;
-	}
-	const layers = await database().query<{ hash: string }>(SQL`SELECT hash FROM dex_layers`);
-	for (const { hash } of layers) {
-		const row = await database().queryOne<{ data: AnyObject }>(SQL`SELECT data FROM dex_layers WHERE hash = ${hash}`);
-		if (row && await writeSnapshot(hash, row.data, Config.dexdatapath || 'dex-data')) written++;
-	}
-	return { snapshots: hashes.length + layers.length, written };
 }
 
 export async function prune(age = PRUNE_AGE) {
-	if (!Config.usepostgres) return;
 	const before = Date.now() - age;
-	const current = [...currentDexes().values()].map(loaded => loaded.data.hash);
-	const worldHashes = [...genDexes.values()].flatMap(loaded => (
-		loaded.world ? [loaded.world.hash, ...Object.values(loaded.world.parts) as string[]] : []
-	));
+	const folders = [Config.dexsnapshotpath || 'dex-snapshots', Config.dexdatapath || 'dex-data'];
 	const battles = [...Rooms.rooms.values()].map(room => (
 		room.battle && room.log.log.find(line => line.startsWith('|dex|'))?.slice(5)
 	));
-	const replays = await (Replays.db as PGDatabase | null)?.query<{ hash: string }>(SQL`
-		SELECT DISTINCT substring(log from '[|]dex[|]([0-9a-f]{20})') AS hash FROM replays WHERE log LIKE '%|dex|%'`) || [];
-	const used = ['', ...current, ...worldHashes, ...battles, ...replays.map(replay => replay.hash)].filter(hash => typeof hash === 'string');
-	const snapshots = await database().query<{ hash: string }>(SQL`WITH RECURSIVE kept AS (
-		SELECT hash FROM dex_snapshots WHERE created > ${before} OR hash IN (${used})
-		UNION SELECT parent.value FROM kept JOIN dex_snapshots USING (hash), jsonb_array_elements_text(
-			CASE WHEN jsonb_typeof(dex_snapshots.data->'parents') = 'array' THEN dex_snapshots.data->'parents' ELSE '[]' END
-		) AS parent
-	) DELETE FROM dex_snapshots WHERE hash NOT IN (SELECT hash FROM kept) RETURNING hash`);
-	for (const { hash } of snapshots) {
+	const replayed = replays ? await replays.query<{ hash: string }>()`
+		SELECT DISTINCT substring(log from '[|]dex[|]([0-9a-f]{20})') AS hash FROM replays WHERE log LIKE '%|dex|%'` : [];
+	const kept = new Set<string>([
+		...[...currentDexes().values()].map(loaded => loaded.data.hash),
+		...[...genDexes.values()].flatMap(loaded => (loaded.world ? [loaded.world.hash, ...Object.values(loaded.world.parts) as string[]] : [])),
+		...battles, ...replayed.map(replay => replay.hash),
+	].filter(hash => typeof hash === 'string'));
+	const old: [string, string][] = [];
+	for (const folder of folders) {
+		for (const file of await FS(folder).readdirIfExists()) {
+			const hash = file.slice(0, file.indexOf('.'));
+			const stat = await fs.promises.stat(`${folder}/${file}`).catch(() => null);
+			if (!stat || stat.mtimeMs > before) kept.add(hash);
+			else old.push([hash, `${folder}/${file}`]);
+		}
+	}
+	const shas = new Set([...currentDexes().values()].flatMap(loaded => [...loaded.uploads.values()].map(image => image.sha)));
+	for (const hash of kept) {
+		for (const folder of folders) {
+			const data = JSON.parse(await FS(`${folder}/${hash}.json`).readIfExists() || '{}');
+			for (const part of [...data.parents || [], ...Object.values(data.parts || {}), data.world]) {
+				if (typeof part === 'string') kept.add(part);
+			}
+			for (const image of Object.values<AnyObject>(data.images || {})) shas.add(image.file.slice(0, image.file.indexOf('.')));
+		}
+	}
+	const deleted = old.filter(([hash]) => !kept.has(hash));
+	for (const [hash, path] of deleted) {
 		savedSnapshots.delete(hash);
-		await FS(`${Config.dexsnapshotpath || 'dex-snapshots'}/${hash}.json`).unlinkIfExists();
-		await FS(`${Config.dexsnapshotpath || 'dex-snapshots'}/${hash}.json.br`).unlinkIfExists();
-	}
-	const layers = await database().query<{ hash: string }>(SQL`DELETE FROM dex_layers
-		WHERE created <= ${before} AND hash NOT IN (${['', ...current]}) RETURNING hash`);
-	for (const { hash } of layers) {
 		savedLayers.delete(hash);
-		await FS(`${Config.dexdatapath || 'dex-data'}/${hash}.json`).unlinkIfExists();
+		await FS(path).unlinkIfExists();
 	}
-	const shas = await database().query<{ sha: string }>(SQL`SELECT DISTINCT sha FROM dex_snapshot_sprites`);
-	await sprites.prune(before, new Set([
-		...shas.map(row => row.sha), ...[...currentDexes().values()].flatMap(loaded => [...loaded.uploads.values()].map(image => image.sha)),
-	]));
-	return { snapshots: snapshots.length, layers: layers.length };
+	await sprites.prune(before, shas);
+	return deleted.map(([, path]) => path);
 }
 
 export async function accountOf(user: User) {
@@ -1275,32 +1268,31 @@ export function iconOf(layers: LoadedDex[], speciesid: ID) {
 	return undefined;
 }
 
-function battleDay() {
-	return Math.floor(Date.now() / (24 * 60 * 60 * 1000));
-}
+let battleCounts: { time: number, rows: { formatid: ID, battles: number }[] } | null = null;
 
-let battleCounts: { day: number, time: number, rows: { formatid: ID, battles: number }[] } | null = null;
-
-export async function countBattle(formatid: string) {
-	if (!Config.usepostgres || formatid.includes('@@@') || hiddenFormat(formatid)) return;
-	await database().query(SQL`INSERT INTO dex_battles (formatid, day, battles) VALUES (${toID(formatid)}, ${battleDay()}, 1)
-		ON CONFLICT (formatid, day) DO UPDATE SET battles = dex_battles.battles + 1`);
-}
-
-export async function popularFormats(account: string | null) {
-	const day = battleDay();
-	if (!battleCounts || battleCounts.day !== day || Date.now() - battleCounts.time > POPULAR_CACHE_TIME) {
-		if (battleCounts?.day !== day) await database().query(SQL`DELETE FROM dex_battles WHERE day <= ${day - POPULAR_DAYS}`);
-		const rows = await database().query<{ formatid: ID, battles: string }>(SQL`SELECT formatid, SUM(battles) AS battles FROM dex_battles
-			WHERE day > ${day - POPULAR_DAYS} GROUP BY formatid ORDER BY SUM(battles) DESC, formatid LIMIT ${MAX_POPULAR_FORMATS}`);
-		battleCounts = { day, time: Date.now(), rows: rows.map(row => ({ formatid: row.formatid, battles: Number(row.battles) })) };
+export async function popularFormats() {
+	if (!battleCounts || Date.now() - battleCounts.time > POPULAR_CACHE_TIME) {
+		const counts = new Map<ID, number>();
+		for (let days = 0; days < POPULAR_DAYS; days++) {
+			const day = Chat.toTimestamp(new Date(Date.now() - days * 24 * 60 * 60 * 1000)).split(' ')[0];
+			const month = day.split('-', 2).join('-');
+			for (const formatid of await Monitor.logPath(month).readdirIfExists() as ID[]) {
+				const battles = (await Monitor.logPath(`${month}/${formatid}/${day}`).readdirIfExists()).length;
+				if (battles) counts.set(formatid, (counts.get(formatid) || 0) + battles);
+			}
+		}
+		battleCounts = {
+			time: Date.now(),
+			rows: Utils.sortBy([...counts], ([formatid, battles]) => [-battles, formatid])
+				.slice(0, MAX_POPULAR_FORMATS).map(([formatid, battles]) => ({ formatid, battles })),
+		};
 	}
 	const found = [];
 	for (const { formatid, battles } of battleCounts.rows) {
 		const loaded = currentDexes().get(formatDexes.get(formatid)!);
 		const data = loaded?.formats.get(formatid);
 		const format = Dex.formats.get(formatid);
-		if (loaded ? !data || !listed(loaded, account) : !format.exists || format.effectType !== 'Format') continue;
+		if (loaded ? !data || loaded.row.visibility === 'private' : !format.exists || format.effectType !== 'Format') continue;
 		found.push({
 			id: formatid, name: format.name, battles,
 			...(loaded ? { dexid: loaded.row.dexid, dex: loaded.row.name } : {}),
