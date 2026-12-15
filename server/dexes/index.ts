@@ -1092,10 +1092,9 @@ export function clientData(loaded: LoadedDex) {
 	const speciesSprites: { [speciesid: string]: { [kind: string]: string } } = {};
 	const images: { [uploadid: string]: AnyObject } = {};
 	for (const image of loaded.uploads.values()) {
-		const home = currentDexes().get(image.dexid)?.row;
 		images[image.uploadid] = {
 			file: `${image.sha}.${image.format}`, width: image.width, height: image.height,
-			uploader: home?.ownername, dex: home?.name, ...(image.artist ? { artist: image.artist } : {}), ...image.display, pixelated: true,
+			...(image.artist ? { artist: image.artist } : {}), ...image.display, pixelated: true,
 		};
 	}
 	const origins: { [speciesid: string]: string } = {};
@@ -2113,7 +2112,7 @@ export const resetEntries = mutation(async (loaded: LoadedDex, table: Table, nam
 });
 
 function originOf(source: LoadedDex, entry: Entry): Origin {
-	return entry.origin || { dexid: source.row.dexid, dex: source.row.name, owner: source.row.ownername, name: entry.data.name };
+	return entry.origin || { dexid: source.row.dexid, dex: source.row.dexid, name: entry.data.name };
 }
 
 type Fork = [Table, ID, LoadedDex, (string | null)?];
@@ -2214,7 +2213,7 @@ async function copyInto(target: LoadedDex, keys: Fork[], frozen = false) {
 				throw new Chat.ErrorMessage(`${what} copies ${effective.inheritsfrom}, which ${baseName(target.row)} doesn't have.`);
 			}
 		}
-		const num = official ? 0 : newNum(table, into.values());
+		const num = official || table === 'TypeChart' ? 0 : newNum(table, into.values());
 		const data: AnyObject = { name, ...(table !== 'Pokedex' && table !== 'TypeChart' && !official ? { num } : {}) };
 		const copy = {
 			...(table === 'Pokedex' ? { speciesid: id, learnset: {} } : { effecttable: table, effectid: id, slots: {}, events: {} }),

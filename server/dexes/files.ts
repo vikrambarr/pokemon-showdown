@@ -111,7 +111,7 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 					target[last] = { [CODE]: handler.name === null ? `${last}: ${src}` : src };
 				}
 			}
-			if (entry.origin && entry.origin.dexid !== entry.trackdex) own.origin = entry.origin.dexid || entry.origin.dex;
+			if (entry.origin && (!entry.trackdex || entry.origin.dexid !== entry.trackdex)) own.origin = entry.origin.dexid || entry.origin.dex;
 			if (entry.trackdex) own.from = entry.trackdex;
 			entries[id] = own;
 			for (const [key, uploadid] of Object.entries(entry.sprites)) {
@@ -181,7 +181,7 @@ function read(folder: string, file: string) {
 export function folders() {
 	const found = new Map<ID, string>();
 	for (const name of FS(root()).readdirIfExistsSync()) {
-		const settings = name !== 'next-id' && FS(`${root()}/${name}/settings.json`).readIfExistsSync();
+		const settings = FS(`${root()}/${name}`).isDirectorySync() && FS(`${root()}/${name}/settings.json`).readIfExistsSync();
 		if (settings) found.set(`d${JSON.parse(settings).number}` as ID, `${root()}/${name}`);
 	}
 	return found;
@@ -200,7 +200,7 @@ export async function readDex(folder: string) {
 
 export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => Promise<unknown>) {
 	const originOf = (value: string | undefined, name: string) => (
-		value ? { dexid: /^d\d+$/.test(value) ? value as ID : null, dex: value, owner: '', name } : null
+		value ? { dexid: /^d\d+$/.test(value) ? value as ID : null, dex: value, name } : null
 	);
 	const tiers = read(folder, 'formats-data') || {};
 	const learnsets = read(folder, 'learnsets') || {};

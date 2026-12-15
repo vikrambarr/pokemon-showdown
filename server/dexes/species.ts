@@ -5,7 +5,6 @@ import type { LearnsetData, SpeciesData, SpeciesFormatsData } from '../../sim/de
 export interface Origin {
 	dexid: ID | null;
 	dex: string;
-	owner: string;
 	name: string;
 }
 
