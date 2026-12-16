@@ -982,7 +982,7 @@ describe('Rejuvenation fields', () => {
 				[{ species: 'Pichu', moves: ['rockthrow'] }],
 				[{ species: 'Venusaur', moves: ['sleeptalk'] }, { species: 'Umbreon', moves: ['sleeptalk'] }],
 			], { forceRandomChance: true });
-			const types = record('ModifyMove', move => move.crystalType);
+			const types = record('ModifyMove', move => move.rolledType);
 			const venusaur = battle.p2.active[0];
 			battle.makeChoices('move rockthrow', 'move sleeptalk');
 			assert(battle.log.some(line => line.startsWith('|-supereffective|p2a: Venusaur')));
@@ -1441,7 +1441,7 @@ describe('Rejuvenation fields', () => {
 				[{ species: 'Mew', moves: ['sunnyday', 'rockthrow', 'softboiled'] }],
 				[{ species: 'Blissey', moves: ['softboiled'] }],
 			], { forceRandomChance: true });
-			const types = record('ModifyMove', move => move.crystalType);
+			const types = record('ModifyMove', move => move.rolledType);
 			battle.makeChoices('move sunnyday', 'move softboiled');
 			battle.makeChoices('move rockthrow', 'move softboiled');
 			for (let turn = 3; turn <= 5; turn++) battle.makeChoices('move softboiled', 'move softboiled');
@@ -1483,6 +1483,166 @@ describe('Rejuvenation fields', () => {
 				battle.makeChoices('move secretpower', 'move softboiled');
 			}
 			assert(['brn', 'frz', 'slp'].includes(blissey.status) || blissey.volatiles['confusion']);
+		});
+	});
+
+	describe('Rainbow Field', () => {
+		it('should appear when sun and rain swap, last as long as the weather and end with its own message', () => {
+			createBattle([], [
+				[{ species: 'Blissey', moves: ['sunnyday', 'raindance', 'softboiled'] }],
+				[{ species: 'Chansey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move sunnyday', 'move softboiled');
+			assert.deepEqual(fields(), []);
+			battle.makeChoices('move raindance', 'move softboiled');
+			assert(messages().includes('The weather created a rainbow!'));
+			assert.deepEqual(fields(), ['rainbowfield']);
+			assert.equal(battle.field.pseudoWeather['rainbowfield'].temp, 4);
+			battle.makeChoices('move sunnyday', 'move softboiled');
+			assert(messages().includes('The weather refreshed the rainbow!'));
+			for (let turn = 4; turn <= 6; turn++) battle.makeChoices('move softboiled', 'move softboiled');
+			assert.deepEqual(fields(), ['rainbowfield']);
+			battle.makeChoices('move softboiled', 'move softboiled');
+			assert.deepEqual(fields(), []);
+			assert(messages().includes('The rainbow disappeared.'));
+		});
+
+		it('should not refresh a permanent rainbow, and break in a sandstorm back to the field under it', () => {
+			createBattle(['Initial Field = Mountain'], [
+				[{ species: 'Blissey', moves: ['sunnyday', 'raindance', 'sandstorm'] }],
+				[{ species: 'Chansey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move sunnyday', 'move softboiled');
+			battle.makeChoices('move raindance', 'move softboiled');
+			assert.deepEqual(fields(), ['rainbowfield']);
+			battle.makeChoices('move sandstorm', 'move softboiled');
+			assert(messages().includes('The weather blocked out the rainbow!'));
+			assert.deepEqual(fields(), ['mountain']);
+			battle.destroy();
+			createBattle(['Initial Field = Rainbow Field'], [
+				[{ species: 'Blissey', moves: ['sunnyday', 'raindance', 'sandstorm'] }],
+				[{ species: 'Chansey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move sunnyday', 'move softboiled');
+			battle.makeChoices('move raindance', 'move softboiled');
+			assert(!messages().includes('The weather refreshed the rainbow!'));
+			battle.makeChoices('move sandstorm', 'move softboiled');
+			assert.deepEqual(fields(), []);
+		});
+
+		it('should double secondary chances, stacking with Serene Grace except on flinching moves', () => {
+			const chances = (ability, item, move) => {
+				createBattle(['Initial Field = Rainbow Field'], [
+					[{ species: 'Togekiss', ability, item, moves: [move] }],
+					[{ species: 'Blissey', moves: ['softboiled'] }],
+				]);
+				const seen = record('ModifyMove', used => used.secondaries?.map(secondary => secondary.chance));
+				battle.makeChoices('move ' + move, 'move softboiled');
+				battle.destroy();
+				return seen[0];
+			};
+			assert.deepEqual(chances('hustle', '', 'secretpower'), [60]);
+			assert.deepEqual(chances('hustle', '', 'airslash'), [60]);
+			assert.deepEqual(chances('serenegrace', '', 'airslash'), [60]);
+			assert.deepEqual(chances('serenegrace', '', 'flamethrower'), [40]);
+			assert.deepEqual(chances('hustle', 'kingsrock', 'flamethrower'), [20, 20]);
+			assert.deepEqual(chances('serenegrace', 'kingsrock', 'flamethrower'), [40, 20]);
+			assert.deepEqual(chances('serenegrace', '', 'firefang'), [20, 20]);
+			createBattle([], [[{ species: 'Blissey', moves: ['softboiled'] }], [{ species: 'Chansey', moves: ['softboiled'] }]]);
+		});
+
+		it('should give special Normal moves a random second type and 1.5x', () => {
+			createBattle(['Initial Field = Rainbow Field'], [
+				[{ species: 'Blissey', moves: ['hypervoice', 'bodyslam', 'flamethrower'] }],
+				[{ species: 'Chansey', moves: ['softboiled'] }],
+			]);
+			const types = record('ModifyMove', move => move.rolledType);
+			const power = record('BasePower');
+			for (let turn = 0; turn < 6; turn++) battle.makeChoices('move hypervoice', 'move softboiled');
+			battle.makeChoices('move bodyslam', 'move softboiled');
+			battle.makeChoices('move flamethrower', 'move softboiled');
+			assert.equal(types.filter(Boolean).length, 6);
+			assert(types.slice(0, 12).filter(Boolean).every(type => !['Normal', 'Stellar'].includes(type)));
+			assert(new Set(types.filter(Boolean)).size > 1);
+			close(power[0], 1.5);
+			close(power.at(-2), 1);
+			assert(messages().includes('The rainbow energized the attack!'));
+		});
+
+		it('should heal sleepers, stop Nightmare and Bad Dreams, and boost Cloud Nine each turn', () => {
+			createBattle(['Initial Field = Rainbow Field'], [
+				[{ species: 'Darkrai', ability: 'baddreams', moves: ['nightmare', 'sleeptalk'] }],
+				[{ species: 'Golduck', ability: 'cloudnine', moves: ['sleeptalk'] }],
+			]);
+			const golduck = battle.p2.active[0];
+			golduck.setStatus('slp');
+			golduck.statusState.time = 5;
+			golduck.hp = 1;
+			battle.makeChoices('move nightmare', 'move sleeptalk');
+			assert(golduck.volatiles['nightmare']);
+			assert.equal(golduck.hp, 1 + Math.floor(golduck.maxhp / 16));
+			assert(messages().includes('Golduck recovered health in its peaceful sleep!'));
+			assert.equal(Object.values(golduck.boosts).reduce((a, b) => a + b, 0), 1);
+		});
+
+		it('should change Wonder Skin, Marvel Scale, Soul-Heart, Pastel Veil and Prism Armor', () => {
+			createBattle(['Initial Field = Rainbow Field'], [
+				[
+					{ species: 'Magearna', ability: 'soulheart', moves: ['thunderwave', 'sludgebomb', 'tackle'] },
+					{ species: 'Pichu', moves: ['sleeptalk'] },
+				],
+				[
+					{ species: 'Sigilyph', ability: 'wonderskin', moves: ['sleeptalk'] },
+					{ species: 'Milotic', ability: 'marvelscale', moves: ['sleeptalk'] },
+					{ species: 'Ponyta-Galar', ability: 'pastelveil', moves: ['sleeptalk'] },
+				],
+			], { exact: true });
+			const magearna = battle.p1.active[0];
+			battle.makeChoices('move thunderwave', 'move sleeptalk');
+			assert.equal(battle.p2.active[0].status, '');
+			battle.makeChoices('move tackle', 'switch 2');
+			const def = record('ModifyDef');
+			const damage = record('ModifyDamage');
+			battle.makeChoices('move tackle', 'move sleeptalk');
+			close(def[0], 1.5);
+			battle.makeChoices('move tackle', 'switch 3');
+			battle.p2.active[0].hp = 1;
+			battle.makeChoices('move sludgebomb', 'move sleeptalk');
+			close(damage.pop(), 0.5);
+			assert.statStage(magearna, 'spa', 1);
+			assert.statStage(magearna, 'spd', 1);
+		});
+
+		it('should change Meditate, Cosmic Power, Sonic Boom, Weather Ball, Solar Beam, Wish and Life Dew', () => {
+			createBattle(['Initial Field = Rainbow Field'], [
+				[{ species: 'Mew', moves: ['meditate', 'cosmicpower', 'sonicboom', 'weatherball', 'solarbeam', 'wish', 'lifedew'] }],
+				[{ species: 'Goodra', moves: ['sleeptalk'] }],
+			]);
+			const mew = battle.p1.active[0];
+			const goodra = battle.p2.active[0];
+			const power = record('BasePower', basePower => basePower);
+			battle.makeChoices('move meditate', 'move sleeptalk');
+			battle.makeChoices('move cosmicpower', 'move sleeptalk');
+			assert.statStage(mew, 'atk', 3);
+			assert.statStage(mew, 'def', 2);
+			assert.statStage(mew, 'spd', 2);
+			battle.makeChoices('move sonicboom', 'move sleeptalk');
+			assert.equal(goodra.hp, goodra.maxhp - 140);
+			assert(messages().includes('It\'s a Sonic Rainboom!'));
+			full(goodra);
+			battle.makeChoices('move weatherball', 'move sleeptalk');
+			assert.equal(power[0], 100);
+			full(goodra);
+			battle.makeChoices('move solarbeam', 'move sleeptalk');
+			assert(!mew.volatiles['twoturnmove']);
+			assert.equal(power.length, 2);
+			mew.hp = 1;
+			battle.makeChoices('move wish', 'move sleeptalk');
+			battle.makeChoices('move meditate', 'move sleeptalk');
+			assert.equal(mew.hp, 1 + Math.floor(mew.maxhp * 0.75));
+			mew.hp = 1;
+			battle.makeChoices('move lifedew', 'move sleeptalk');
+			assert.equal(mew.hp, 1 + 2 * Math.round(mew.maxhp / 4));
 		});
 	});
 });

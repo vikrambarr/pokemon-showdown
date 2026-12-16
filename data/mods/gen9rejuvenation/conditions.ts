@@ -12,6 +12,7 @@ declare module '../../../sim/dex-conditions' {
 	interface Condition {
 		mimicry?: string;
 		introMessage?: string;
+		endMessage?: string;
 		naturePower?: string;
 		secretPower?: SecondaryEffect;
 		damageMods?: { [multiplier: string]: string[] };
@@ -39,7 +40,7 @@ declare module '../../../sim/dex-conditions' {
 declare module '../../../sim/dex-moves' {
 	interface ActiveMove {
 		fieldMessages?: string[];
-		crystalType?: string;
+		rolledType?: string;
 	}
 }
 
@@ -506,18 +507,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (move.category !== 'Status' && (move.type === 'Rock' || this.dex.countsAs('Moves', move.id, [
 				'judgment', 'rockclimb', 'strength', 'multiattack', 'prismaticlaser', 'terablast', 'terastarstorm',
 			]))) {
-				move.crystalType = CRYSTAL_ROLLS[this.formatData.roll];
+				move.rolledType = CRYSTAL_ROLLS[this.formatData.roll];
 				this.formatData.roll = (this.formatData.roll + 1) % CRYSTAL_ROLLS.length;
 			}
-		},
-		onTryHit(target, source, move) {
-			if (move.crystalType && !this.dex.getImmunity(move.crystalType, target)) {
-				this.add('-immune', target);
-				return null;
-			}
-		},
-		onEffectiveness(typeMod, target, type, move) {
-			if (move.crystalType) return typeMod + this.dex.getEffectiveness(move.crystalType, type);
 		},
 		onModifyDamage(damage, source, target, move) {
 			if (target.hasAbility('terashell') && target.abilityState.resisted) return this.chainModify(0.5);
@@ -1444,6 +1436,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		name: "Rainbow Field",
 		mimicry: 'Dragon',
 		introMessage: "What does it mean?",
+		endMessage: "The rainbow disappeared.",
 		naturePower: 'aurorabeam',
 		secretPower: {
 			chance: 30,
@@ -1481,7 +1474,84 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The rainbow was consumed!": ['lightthatburnsthesky'],
 			"The sandstorm blocked out the rainbow!": ['sandsearstorm'],
 		},
-		isNonstandard: 'Unobtainable',
+		onWeather(target) {
+			if (!this.field.isWeather(['sandstorm', 'hail', 'snowscape'])) return;
+			this.add('-message', "The weather blocked out the rainbow!");
+			const rule = this.dex.conditions.get('rejuvenationfields');
+			this.singleEvent('BreakField', rule, this.field.pseudoWeather[rule.id], target);
+		},
+		onResidual(pokemon) {
+			if (pokemon.hasAbility('cloudnine')) {
+				const stats = [...OMNI_STATS, 'accuracy', 'evasion'].filter(stat => pokemon.boosts[stat as BoostID] < 6);
+				if (stats.length) this.boost({ [this.sample(stats)]: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if ((pokemon.status === 'slp' || pokemon.hasAbility('comatose')) && this.heal(pokemon.baseMaxhp / 16, pokemon)) {
+				this.add('-message', `${pokemon.name} recovered health in its peaceful sleep!`);
+			}
+		},
+		onDamage(damage, target, source, effect) {
+			if (['nightmare', 'baddreams'].includes(effect?.id)) return false;
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (effect?.id === 'soulheart') boost.spd = 1;
+		},
+		onModifyDef(def, target) {
+			if (target.hasAbility('prismarmor')) this.chainModify(1.33);
+			if (target.hasAbility('marvelscale') && !target.status) this.chainModify(1.5);
+		},
+		onModifySpD(spd, target) {
+			if (target.hasAbility('prismarmor')) this.chainModify(1.33);
+		},
+		onAccuracy(accuracy, target, source, move) {
+			if (move.category === 'Status' && typeof accuracy === 'number' && target.hasAbility('wonderskin')) return false;
+		},
+		onModifyDamage(damage, source, target, move) {
+			if (move.type === 'Poison' && target.alliesAndSelf().some(ally => ally.hasAbility('pastelveil'))) {
+				return this.chainModify(0.5);
+			}
+		},
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, ['solarbeam', 'solarblade'])) {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
+		},
+		onModifyMovePriority: -3,
+		onModifyMove(move, pokemon) {
+			if (this.dex.countsAs('Moves', move.id, 'auroraveil')) move.onTry = undefined;
+			if (this.dex.countsAs('Moves', move.id, 'meditate')) move.boosts = { atk: 3 };
+			if (this.dex.countsAs('Moves', move.id, 'cosmicpower')) move.boosts = { def: 2, spd: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'sonicboom')) move.damage = 140;
+			if (this.dex.countsAs('Moves', move.id, 'weatherball') && move.basePower === this.dex.moves.get(move.id).basePower) {
+				move.basePower *= 2;
+			}
+			if (move.type === 'Normal' && move.category === 'Special') {
+				move.rolledType = this.sample(this.dex.types.names().filter(type => !['Normal', 'Stellar'].includes(type)));
+			}
+			const flinches = this.dex.moves.get(move.id).secondaries?.some(secondary => secondary.volatileStatus === 'flinch');
+			const grace = pokemon.hasAbility('serenegrace');
+			if (grace && flinches) return;
+			for (const secondary of move.secondaries || []) {
+				if (secondary.volatileStatus === 'flinch' && !flinches && (grace || pokemon.hasAbility('stench'))) continue;
+				if (secondary.chance) secondary.chance *= 2;
+			}
+			if (move.self?.chance) move.self.chance *= 2;
+		},
+		onPrepareHit(source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'sonicboom')) this.add('-message', "It's a Sonic Rainboom!");
+		},
+		onHit(target, source, move) {
+			const wish = source.side.slotConditions[source.position]['wish'];
+			if (this.dex.countsAs('Moves', move.id, 'wish') && wish?.startingTurn === this.getOverflowedTurnCount()) {
+				wish.hp = source.maxhp * 0.75;
+			}
+		},
+		onTryHealPriority: 1,
+		onTryHeal(damage, target, source, effect) {
+			if (target === source && this.dex.countsAs('Moves', effect?.id, 'lifedew')) return damage * 2;
+		},
 	},
 	corrosivefield: {
 		name: "Corrosive Field",

@@ -4,6 +4,7 @@ declare module '../../../sim/dex-formats' {
 	interface FormatData extends FieldEventMethods {
 		onPseudoWeatherChangePriority?: number;
 		onTerrainChangePriority?: number;
+		onBreakField?: (this: Battle, source: Pokemon, target: null, effect?: Effect) => void;
 	}
 }
 
@@ -70,20 +71,41 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			}
 			return false;
 		},
+		onWeatherChange(pokemon) {
+			const weather = this.field.weather.replace('desolateland', 'sunnyday').replace('primordialsea', 'raindance');
+			const previous = this.effectState.weather;
+			this.effectState.weather = weather;
+			if (![weather + previous, previous + weather].includes('sunnydayraindance')) return;
+			const state = this.field.pseudoWeather['rainbowfield'];
+			const duration = this.field.weatherState.duration ||
+				(this.field.weatherState.source?.hasItem(weather === 'sunnyday' ? 'heatrock' : 'damprock') ? 8 : 5);
+			if (!state) {
+				this.add('-message', "The weather created a rainbow!");
+				this.effectState.temp = duration;
+				this.field.addPseudoWeather('rainbowfield', pokemon);
+			} else if (state.temp) {
+				this.add('-message', "The weather refreshed the rainbow!");
+				state.temp = Math.max(state.temp, duration);
+			}
+		},
+		onBreakField(source, target, effect) {
+			if (this.effectState.backup) {
+				this.field.addPseudoWeather(this.effectState.backup, source, effect);
+			} else {
+				const field = this.dex.conditions.get(this.effectState.field);
+				this.effectState.field = '';
+				this.add('-fieldend', field.name, '[silent]');
+				this.field.removePseudoWeather(field.id);
+				this.eachEvent('TerrainChange');
+			}
+		},
 		onFieldResidualOrder: 27,
 		onFieldResidualSubOrder: 6,
 		onFieldResidual() {
 			const state = this.field.pseudoWeather[this.effectState.field];
 			if (!state?.temp || --state.temp) return;
-			this.add('-message', "The terrain returned to normal.");
-			if (this.effectState.backup) {
-				this.field.addPseudoWeather(this.effectState.backup, state.source);
-			} else {
-				this.effectState.field = '';
-				this.add('-fieldend', this.dex.conditions.get(state.id).name, '[silent]');
-				this.field.removePseudoWeather(state.id);
-				this.eachEvent('TerrainChange');
-			}
+			this.add('-message', this.dex.conditions.get(state.id).endMessage || "The terrain returned to normal.");
+			this.singleEvent('BreakField', this.effect, this.effectState, state.source);
 		},
 		onTryMove(source, target, move) {
 			const field = this.dex.conditions.get(this.effectState.field);
@@ -135,7 +157,7 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 		onEffectiveness(typeMod, target, type, move) {
 			if (move.category === 'Status') return;
 			const field = this.dex.conditions.get(this.effectState.field);
-			let types = Object.keys(field.typeMods || {})
+			let types = move.rolledType ? [move.rolledType] : Object.keys(field.typeMods || {})
 				.filter(key => this.dex.countsAs('Moves', move.id, field.typeMods![key]));
 			if (!types.length) {
 				types = Object.keys(field.typeAddOns || {}).filter(key => field.typeAddOns![key].includes(move.type));
@@ -166,6 +188,10 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 		},
 		onTryHit(target, source, move) {
 			const field = this.dex.conditions.get(this.effectState.field);
+			if (move.rolledType && !this.dex.getImmunity(move.rolledType, target)) {
+				this.add('-immune', target);
+				return null;
+			}
 			if (move.category !== 'Status' || target === source || !field.statusShields?.some(id => target.volatiles[id])) return;
 			if (this.checkMoveBypassesProtect(move, source, target)) return;
 			this.add('-activate', target, 'move: Protect');
@@ -211,13 +237,8 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			if (message) this.add('-message', message);
 			if (change !== 'none') {
 				this.field.addPseudoWeather(change, source, move);
-			} else if (this.effectState.backup) {
-				this.field.addPseudoWeather(this.effectState.backup, source, move);
 			} else {
-				this.effectState.field = '';
-				this.add('-fieldend', field.name, '[silent]');
-				this.field.removePseudoWeather(field.id);
-				this.eachEvent('TerrainChange');
+				this.singleEvent('BreakField', this.effect, this.effectState, source, null, move);
 			}
 		},
 		onAfterMoveSecondarySelf(source, target, move) {
