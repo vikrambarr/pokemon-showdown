@@ -187,10 +187,13 @@ export function tooltipValues(q: TooltipQuery, format: Format): TooltipResult {
 	const result: TooltipResult = { rqid: q.rqid, moves: {}, stats: {}, speed: {} };
 	const built = attempt(() => build(q, format));
 	if (!built) return result;
+	const mine = built.battle.sides.find((side, i) => q.sides[i].mine)!;
 	for (const [ident, [pokemon, mon]] of built.mons) {
-		if (pokemon.side.id === built.battle.sides.find((side, i) => q.sides[i].mine)!.id) {
-			const stats = attempt(() => Object.fromEntries(STATS.map(stat => [stat, pokemon.getStat(stat)])));
-			if (stats) result.stats[ident] = stats;
+		if (pokemon.side === mine) {
+			for (const stat of STATS) {
+				const value = attempt(() => pokemon.getStat(stat));
+				if (value !== undefined) (result.stats[ident] ||= {})[stat] = value;
+			}
 		} else if (mon.speeds && pokemon.isActive) {
 			const speeds = attempt(() => Object.fromEntries(Object.entries(mon.speeds!).map(([range, speed]) => {
 				pokemon.storedStats.spe = speed;
@@ -200,7 +203,7 @@ export function tooltipValues(q: TooltipQuery, format: Format): TooltipResult {
 		}
 	}
 	for (const [ident, [pokemon, mon]] of built.mons) {
-		if (!pokemon.isActive || !result.stats[ident]) continue;
+		if (!pokemon.isActive || pokemon.side !== mine) continue;
 		for (const moveid of mon.moves) {
 			const values = attempt(() => {
 				const { battle, mons } = build(q, format);
