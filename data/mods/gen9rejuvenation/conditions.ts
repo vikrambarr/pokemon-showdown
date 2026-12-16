@@ -1624,9 +1624,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (pokemon.hasAbility(['lightningrod', 'electromorphosis'])) {
 				this.boost({ spa: 1 }, pokemon, pokemon, pokemon.getAbility());
 			}
-			if (pokemon.hasItem('cellbattery') && pokemon.useItem()) {
-				this.boost({ atk: 1 }, pokemon, pokemon, this.dex.items.get('cellbattery'));
-			}
+			if (pokemon.hasItem('cellbattery')) pokemon.useItem();
 		},
 		onNegateImmunity(pokemon, type) {
 			if (type === 'Electric' && this.activePokemon?.hasAbility('teravolt') && this.activeMove?.type === 'Electric') {
