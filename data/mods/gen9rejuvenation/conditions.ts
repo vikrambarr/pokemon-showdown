@@ -2155,7 +2155,47 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		typeMods: { Rock: ['rockclimb', 'earthquake', 'magnitude', 'strength', 'bulldoze'] },
 		typeBoosts: { 1.5: ['Rock'] },
 		typeMessages: { "The field strengthened the attack!": ['Rock'] },
-		isNonstandard: 'Unobtainable',
+		onTryHit(target, source, move) {
+			if (move.flags['bullet'] && target !== source && (target.volatiles['substitute'] || target.boosts.def > 0)) {
+				this.add('-message', `${target.name} hid behind a rock to dodge the attack!`);
+				return null;
+			}
+		},
+		onTryAddVolatile(status, target) {
+			if (status.id === 'flinch' && target.boosts.def >= 1) return null;
+		},
+		onBeforeMovePriority: 9,
+		onBeforeMove(pokemon) {
+			if (pokemon.volatiles['flinch'] && !pokemon.hasAbility(['steadfast', 'sturdy', 'magicguard'])) {
+				this.add('-message', `${pokemon.name} was knocked into a rock!`);
+				this.damage(pokemon.baseMaxhp / 4, pokemon);
+			}
+		},
+		onModifyAccuracy(accuracy, target, source) {
+			if (typeof accuracy === 'number' && source.hasAbility('longreach')) return this.chainModify(0.9);
+		},
+		onModifyAtk(atk, source, target, move) {
+			if (source.hasAbility('rockypayload') && move.type === 'Rock') return this.chainModify(4, 3);
+		},
+		onModifySpA(spa, source, target, move) {
+			if (source.hasAbility('rockypayload') && move.type === 'Rock') return this.chainModify(4, 3);
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'rockpolish')) move.boosts = { spe: 3 };
+			if (move.category !== 'Physical' || !move.flags['contact']) return;
+			const onMoveFail = move.onMoveFail;
+			move.onMoveFail = function (target, source, failed) {
+				if (onMoveFail) onMoveFail.call(this, target, source, failed);
+				if (source.hasAbility('rockhead') || !this.checkMoveMakesContact(failed, source, target)) return;
+				this.add('-message', `${source.name} hit a rock instead!`);
+				if (!source.hasAbility('magicguard')) {
+					this.damage(source.baseMaxhp / (source.hasAbility('gorillatactics') ? 4 : 8), source, source);
+				}
+			};
+		},
+		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'stealthrock') return damage * 2;
+		},
 	},
 	forestfield: {
 		name: "Forest Field",
@@ -2196,7 +2236,90 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		counterIncreases: { 1: ['surf'], 2: ['muddywater'] },
 		counterMessages: { "The ground became waterlogged...": ['surf', 'muddywater'] },
 		statusShields: ['silktrap'],
-		isNonstandard: 'Unobtainable',
+		onModifyDef(def, target) {
+			if (target.hasAbility('grasspelt') && !this.field.isTerrain('grassyterrain')) return this.chainModify(1.5);
+		},
+		onModifyAtk(atk, source, target, move) {
+			if (source.hp > source.maxhp / 3 && ((source.hasAbility('overgrow') && move.type === 'Grass') ||
+				(source.hasAbility('swarm') && move.type === 'Bug'))) {
+				return this.chainModify(1.5);
+			}
+		},
+		onModifySpA(spa, source, target, move) {
+			if (source.hp > source.maxhp / 3 && ((source.hasAbility('overgrow') && move.type === 'Grass') ||
+				(source.hasAbility('swarm') && move.type === 'Bug'))) {
+				return this.chainModify(1.5);
+			}
+		},
+		onSetStatus(status, target, source, effect) {
+			if (!target.hasAbility('leafguard') || this.activeMove?.ignoreAbility ||
+				['sunnyday', 'desolateland'].includes(target.effectiveWeather())) {
+				return;
+			}
+			if ((effect as Move)?.status) this.add('-immune', target, '[from] ability: Leaf Guard');
+			return false;
+		},
+		onTryAddVolatile(status, target) {
+			if (status.id === 'yawn' && target.hasAbility('leafguard') && !this.activeMove?.ignoreAbility) {
+				this.add('-immune', target, '[from] ability: Leaf Guard');
+				return null;
+			}
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (effect?.id === 'stickyweb' && boost.spe) boost.spe = -2;
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'growth')) move.boosts = { atk: 2, spa: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'defendorder')) move.boosts = { def: 2, spd: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'healorder')) move.heal = [33, 50];
+			if (this.dex.countsAs('Moves', move.id, 'naturesmadness')) {
+				move.damageCallback = function (pokemon, target) {
+					return this.clampIntRange(Math.floor(target.getUndynamaxedHP() * 0.75), 1);
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'junglehealing')) {
+				move.onHit = function (pokemon) {
+					const success = !!this.heal(this.modify(pokemon.maxhp, 0.33));
+					return pokemon.cureStatus() || success;
+				};
+			}
+		},
+		onAfterMove(source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'forestscurse') && this.lastSuccessfulMoveThisTurn === move.id &&
+				target?.hp && !target.volatiles['curse']) {
+				target.addVolatile('curse', source, move);
+				this.add('-message', `${source.name} put a curse on ${target.name}!`);
+			}
+		},
+		onDamagingHit(damage, target, source, move) {
+			if (target.hasAbility('effectspore') && this.checkMoveMakesContact(move, source, target) && !source.status &&
+				source.runStatusImmunity('powder') && this.randomChance(3, 7)) {
+				const roll = this.random(30);
+				source.setStatus(roll < 11 ? 'slp' : roll < 21 ? 'par' : 'psn', target, target.getAbility());
+			}
+		},
+		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'recoil' && this.activeMove && this.dex.countsAs('Moves', this.activeMove.id, 'chloroblast')) {
+				return Math.round(target.maxhp / 4);
+			}
+			const trap = target.volatiles['partiallytrapped'];
+			if (effect?.id === 'partiallytrapped' && this.dex.countsAs('Moves', trap.sourceEffect.id, 'infestation')) {
+				return target.baseMaxhp / (trap.boundDivisor === 8 ? 6 : 4);
+			}
+		},
+		onTryHealPriority: 1,
+		onTryHeal(damage, target, source, effect) {
+			if (effect?.id === 'ingrain') return damage * 2;
+			if (effect?.id === 'strengthsap') return Math.round(damage * 1.3);
+		},
+		onResidualOrder: 29,
+		onResidualSubOrder: 9,
+		onResidual(pokemon) {
+			if (pokemon.hasAbility('sapsipper') && pokemon.hp < pokemon.maxhp) {
+				this.add('-message', `${pokemon.name} drank tree sap to recover!`);
+				this.heal(pokemon.baseMaxhp / 16, pokemon, pokemon, pokemon.getAbility());
+			}
+		},
 	},
 	factoryfield: {
 		name: "Factory Field",
@@ -2391,7 +2514,76 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"...And with focus...!": ['psychic'],
 		},
 		typeMods: { Psychic: ['strength'] },
-		isNonstandard: 'Unobtainable',
+		onWeatherChange() {
+			if (this.field.isWeather('sandstorm') && this.field.weatherState.duration === 5) this.field.weatherState.duration = 8;
+		},
+		onTryAddVolatile(status, target) {
+			if (status.id === 'confusion' && (target.hasType('Fighting') || target.hasAbility('innerfocus'))) return null;
+		},
+		onModifySpe(spe, pokemon) {
+			if (pokemon.hasAbility('sandrush') && !this.field.isWeather('sandstorm')) return this.chainModify(2);
+		},
+		onModifyAccuracy(accuracy, target) {
+			if (typeof accuracy === 'number' && target.hasAbility('sandveil') && !this.suppressingAbility(target) &&
+				!this.field.isWeather('sandstorm')) {
+				return this.chainModify([3277, 4096]);
+			}
+		},
+		onBasePower(basePower, source, target, move) {
+			if (source.hasAbility('sandforce') && !this.field.isWeather('sandstorm') &&
+				['Rock', 'Ground', 'Steel'].includes(move.type)) {
+				return this.chainModify([5325, 4096]);
+			}
+		},
+		onModifyCritRatio(critRatio, source) {
+			if (source.volatiles['focusenergy']) return critRatio + 1;
+		},
+		onModifyType(move) {
+			if (this.dex.countsAs('Moves', move.id, 'strength')) move.type = 'Fighting';
+		},
+		onModifyMove(move, pokemon, target) {
+			if (pokemon.hasAbility(['owntempo', 'innerfocus', 'purepower', 'sandveil', 'stalwart', 'steadfast']) &&
+				!target?.hasAbility(['unnerve', 'asoneglastrier', 'asonespectrier'])) {
+				move.ignoreEvasion = true;
+				move.ignoreAccuracy = true;
+			}
+			if (this.dex.countsAs('Moves', move.id, 'calmmind')) move.boosts = { spa: 2, spd: 2 };
+			if (this.dex.countsAs('Moves', move.id, ['kinesis', 'sandattack'])) move.boosts = { accuracy: -2 };
+			if (this.dex.countsAs('Moves', move.id, 'meditate')) move.boosts = { atk: 3 };
+			if (this.dex.countsAs('Moves', move.id, 'shoreup')) {
+				move.onHit = function (source) {
+					if (!this.heal(source.maxhp)) {
+						this.add('-fail', source, 'heal');
+						return this.NOT_FAIL;
+					}
+				};
+			}
+		},
+		onDamagingHit(damage, target, source, move) {
+			if (target.hasAbility('sandspit') && source.hp) this.boost({ accuracy: -1 }, source, target, target.getAbility());
+			if (target.hasAbility('watercompaction') && move.type === 'Water' && target.hp) {
+				this.boost({ spd: 2 }, target, target, target.getAbility());
+			}
+		},
+		onAfterMoveSecondarySelf(source, target, move) {
+			if (source.hasItem('shellbell') && move.totalDamage && !source.forceSwitchFlag) {
+				this.heal(move.totalDamage / 8, source, source, source.getItem());
+			}
+		},
+		onAfterMove(source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'psychup') && this.lastSuccessfulMoveThisTurn === move.id) source.cureStatus();
+			if (!move.flags['wind'] && !this.dex.countsAs('Moves', move.id, ['airslash', 'firespin', 'leaftornado'])) return;
+			this.add('-message', "The sand was stirred up from the ground!");
+			for (const pokemon of this.getAllActive()) {
+				if (!pokemon.isSemiInvulnerable() && !pokemon.volatiles['commanding']) this.boost({ accuracy: -1 }, pokemon);
+			}
+		},
+		onResidualOrder: 29,
+		onResidualSubOrder: 9,
+		onResidual(pokemon) {
+			const trap = pokemon.volatiles['partiallytrapped'];
+			if (trap && this.dex.countsAs('Moves', trap.sourceEffect.id, 'sandtomb')) this.boost({ accuracy: -1 }, pokemon);
+		},
 	},
 	watersurface: {
 		name: "Water Surface",
