@@ -2734,6 +2734,7 @@ export class Battle {
 				action.speed = action.pokemon.getActionSpeed();
 			}
 		}
+		if (action.choice === 'switch') action.order = this.runEvent('SwitchOrder', action.pokemon, null, null, action.order);
 	}
 
 	runAction(action: Action) {

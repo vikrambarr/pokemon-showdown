@@ -59,6 +59,9 @@ declare module '../sim/dex-conditions' {
 		onConvertStatus?: StatusHook;
 		onFoeCureStatus?: StatusHook;
 		onGroundedImmunity?: PokemonHook;
+		onAirborne?: PokemonHook;
+		onSwitchOrder?: (this: Battle, order: number, pokemon: Pokemon) => number | void;
+		onDamageRoll?: (this: Battle, relayVar: boolean, pokemon: Pokemon, target: Pokemon, move: ActiveMove) => boolean | void;
 		onTryTerrain?: (this: Battle, target: Pokemon | Side | Battle) => boolean | void;
 	}
 }

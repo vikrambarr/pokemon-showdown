@@ -1332,6 +1332,20 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The earth empowered the attack!": ['Rock'],
 		},
 		isNonstandard: 'Unobtainable',
+		onFieldStart(field, source) {
+			if (source?.side) this.field.addPseudoWeather('gravity', source);
+			if (this.field.pseudoWeather['gravity']) this.field.pseudoWeather['gravity'].duration = 0;
+		},
+		onSwitchIn(pokemon) {
+			if (this.field.addPseudoWeather('gravity', pokemon)) this.field.pseudoWeather['gravity'].duration = 0;
+		},
+		onFieldEnd() {
+			if (this.field.pseudoWeather['gravity']?.duration === 0) this.field.removePseudoWeather('gravity');
+		},
+		onAirborne(relayVar, pokemon) {
+			if (pokemon.volatiles['ingrain'] || pokemon.volatiles['smackdown']) return;
+			if (pokemon.hasAbility(['magnetpull', 'contrary', 'unaware', 'oblivious'])) return true;
+		},
 	},
 	fairytalefield: {
 		name: "Fairy Tale Field",
@@ -1973,6 +1987,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			],
 		},
 		isNonstandard: 'Unobtainable',
+		onSwitchOrder() {
+			return 200;
+		},
 	},
 	infernalfield: {
 		name: "Infernal Field",
@@ -2062,6 +2079,12 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The audience cheers for the explosive finish!!": ['selfdestruct', 'explosion'],
 		},
 		isNonstandard: 'Unobtainable',
+		onDamageRoll() {
+			return false;
+		},
+		onModifyDamage() {
+			return this.chainModify(0.85);
+		},
 	},
 	concertvenue2: {
 		name: "Concert Venue 2",
@@ -2207,6 +2230,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The audience is not a fan of this friendly touchy-feely stuff...": ['playnice', 'babydolleyes', 'tickle'],
 		},
 		isNonstandard: 'Unobtainable',
+		onDamageRoll() {
+			return false;
+		},
 	},
 	backalley: {
 		name: "Back Alley",

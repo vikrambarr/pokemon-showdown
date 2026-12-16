@@ -313,7 +313,7 @@ export const Scripts: ModdedBattleScriptsData = {
 			}
 
 			// random factor - also not a modifier
-			baseDamage = this.battle.randomizer(baseDamage);
+			if (this.battle.runEvent('DamageRoll', pokemon, target, move, true)) baseDamage = this.battle.randomizer(baseDamage);
 
 			// STAB
 			// The "???" type never gets STAB

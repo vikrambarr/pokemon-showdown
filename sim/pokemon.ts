@@ -2185,6 +2185,7 @@ export class Pokemon {
 	}
 
 	isGrounded(negateImmunity = false) {
+		if (this.battle.runEvent('Airborne', this, null, null, false)) return false;
 		if ('gravity' in this.battle.field.pseudoWeather) return true;
 		if ('ingrain' in this.volatiles && this.battle.gen >= 4) return true;
 		if ('smackdown' in this.volatiles) return true;

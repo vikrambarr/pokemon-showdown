@@ -150,6 +150,63 @@ describe('Rejuvenation fields', () => {
 		});
 	});
 
+	describe('hook events', () => {
+		for (const [field, target] of [['Colosseum', 'Snorlax'], ['Mountain', 'Chansey']]) {
+			it(`should ${field === 'Colosseum' ? '' : 'not '}let switches wait for their speed among moves on ${field}`, () => {
+				createBattle([`Initial Field = ${field}`], [
+					[{ species: 'Snorlax', moves: ['rest'] }, { species: 'Chansey', moves: ['softboiled'] }],
+					[{ species: 'Jolteon', level: 5, moves: ['tackle'] }],
+				]);
+				battle.makeChoices('switch 2', 'move tackle');
+				assert(battle.log.includes(`|move|p2a: Jolteon|Tackle|p1a: ${target}`));
+			});
+		}
+
+		for (const [field, rolls, modifier] of [['Concert Venue 1', 0, 0.85], ['Concert Venue 4', 0, 1], ['Mountain', 1, 1]]) {
+			it(`should roll damage ${rolls} times with a ${modifier}x modifier on ${field}`, () => {
+				createBattle([`Initial Field = ${field}`], [
+					[{ species: 'Alakazam', moves: ['swift'] }],
+					[{ species: 'Snorlax', moves: ['rest'] }],
+				]);
+				const randomizer = battle.randomizer;
+				let rolled = 0;
+				battle.randomizer = function (damage) {
+					rolled++;
+					return randomizer.call(this, damage);
+				};
+				const damage = record('ModifyDamage');
+				battle.makeChoices('move swift', 'move rest');
+				assert.equal(rolled, rolls);
+				close(damage.reduce((product, value) => product * value, 1), modifier);
+			});
+		}
+
+		it('should float the Deep Earth abilities through its permanent gravity', () => {
+			createBattle(['Initial Field = Deep Earth'], [
+				[{ species: 'Spinda', ability: 'contrary', moves: ['rest'] }, { species: 'Pidgeot', moves: ['roost'] }],
+				[{ species: 'Golem', level: 5, moves: ['earthquake'] }],
+			]);
+			assert.equal(battle.field.pseudoWeather['gravity'].duration, 0);
+			battle.makeChoices('move rest', 'move earthquake');
+			assert(battle.log.includes('|-immune|p1a: Spinda'));
+			battle.makeChoices('switch 2', 'move earthquake');
+			assert(battle.p1.active[0].hp < battle.p1.active[0].maxhp);
+			battle.makeChoices('move roost', 'move earthquake');
+			assert(battle.field.pseudoWeather['gravity']);
+		});
+
+		it('should bring Deep Earth\'s gravity in and out with the field', () => {
+			createBattle(['Initial Field = Sky Field'], [
+				[{ species: 'Pichu', moves: ['gravity', 'softboiled'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			battle.field.addPseudoWeather('deepearth', battle.p1.active[0]);
+			assert.equal(battle.field.pseudoWeather['gravity'].duration, 0);
+			battle.field.addPseudoWeather('mountain', battle.p1.active[0]);
+			assert.false(battle.field.pseudoWeather['gravity']);
+		});
+	});
+
 	describe('Chess Board', () => {
 		it('should assign pieces at battle start', () => {
 			createBattle([], [[
