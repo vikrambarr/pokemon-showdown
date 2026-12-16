@@ -2005,6 +2005,28 @@ describe('Rejuvenation fields', () => {
 			assert.equal(battle.field.terrain, 'electricterrain');
 		});
 
+		it('should run the overlay effects with the terrain, and let Ion Deluge make a 3-turn terrain', () => {
+			createBattle(['Initial Field = Forest Field'], [
+				[{ species: 'Raichu', moves: ['iondeluge', 'grassyterrain', 'sleeptalk'] }],
+				[{ species: 'Blissey', moves: ['sleeptalk'] }],
+			]);
+			battle.makeChoices('move iondeluge', 'move sleeptalk');
+			assert.equal(battle.field.terrain, 'electricterrain');
+			assert(battle.field.pseudoWeather['electricterrainoverlay']);
+			battle.makeChoices('move grassyterrain', 'move sleeptalk');
+			assert(!battle.field.pseudoWeather['electricterrainoverlay']);
+			assert(battle.field.pseudoWeather['grassyterrainoverlay']);
+			battle.destroy();
+			createBattle(['Initial Field = Forest Field'], [
+				[{ species: 'Raichu', moves: ['iondeluge', 'sleeptalk'] }],
+				[{ species: 'Blissey', moves: ['sleeptalk'] }],
+			]);
+			battle.makeChoices('move iondeluge', 'move sleeptalk');
+			for (let i = 0; i < 2; i++) battle.makeChoices('move sleeptalk', 'move sleeptalk');
+			assert.equal(battle.field.terrain, '');
+			assert(!battle.field.pseudoWeather['electricterrainoverlay']);
+		});
+
 		it('should keep a terrain field\'s own terrain up and restore it after an overlay', () => {
 			createBattle(['Initial Field = Electric Terrain Field'], [
 				[{ species: 'Raichu', moves: ['grassyterrain', 'sleeptalk'] }],

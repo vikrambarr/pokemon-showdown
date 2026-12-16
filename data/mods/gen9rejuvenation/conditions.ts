@@ -6440,6 +6440,11 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.field.weather === 'raindance' ? "The rain evaporated!" : "The snow melted away!");
 			this.field.clearWeather();
 		},
+		onFieldEnd() {
+			for (const pokemon of this.getAllActive()) {
+				if (pokemon.status !== 'slp' && !pokemon.hasAbility('comatose')) pokemon.removeVolatile('nightmare');
+			}
+		},
 		onSetWeather(target, source, weather) {
 			if (!['hail', 'snowscape', 'raindance'].includes(weather.id)) return;
 			this.add('-message', weather.id === 'hail' ? "The hail melted away." :
@@ -7111,9 +7116,10 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			let stat: BoostID;
 			for (stat in boost) boost[stat]! *= 2;
 		},
-		onModifyMove(move, pokemon) {
-			if (this.dex.countsAs('Moves', move.id, ['judgment', 'multiattack', 'technoblast']) &&
-				pokemon.getStat('atk', false, true) > pokemon.getStat('spa', false, true)) {
+		onModifyMove(move, pokemon, defender) {
+			if (this.dex.countsAs('Moves', move.id, ['judgment', 'multiattack', 'technoblast']) && defender &&
+				pokemon.getStat('atk', false, true) - defender.getStat('def', false, true) >
+				pokemon.getStat('spa', false, true) - defender.getStat('spd', false, true)) {
 				move.category = 'Physical';
 			}
 			if (this.dex.countsAs('Moves', move.id, 'scaleshot')) move.selfBoost = { boosts: { spe: 1 } };

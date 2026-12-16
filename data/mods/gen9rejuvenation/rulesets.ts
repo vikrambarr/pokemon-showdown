@@ -52,6 +52,7 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			}
 			this.effectState.field = status.id;
 			this.add('-fieldstart', status.name, '[silent]');
+			if (status.id === 'rainbowfield' || status.fixedMessage) delete this.field.pseudoWeather['rainbowoverlay'];
 			const terrain = old && this.dex.conditions.get(old.id).terrain;
 			if (terrain && this.field.isTerrain(terrain) && !this.field.terrainState.duration) this.field.clearTerrain();
 			if (status.terrain) {
