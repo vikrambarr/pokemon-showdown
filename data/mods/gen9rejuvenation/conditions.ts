@@ -72,11 +72,10 @@ const CHESS_MOVES = [
 const FLOWER_GARDEN: import('../../../sim/dex-conditions').ModdedConditionData = {
 	onEntry(pokemon) {
 		const stage = Number(this.effect.id.slice(-1));
-		if (stage === 5 || pokemon.m.garden === pokemon.previouslySwitchedIn ||
+		if (stage === 5 ||
 			!pokemon.hasAbility(['flowergift', 'flowerveil', 'drought', 'drizzle', 'orichalcumpulse', 'grassysurge'])) {
 			return;
 		}
-		pokemon.m.garden = pokemon.previouslySwitchedIn;
 		this.add('-ability', pokemon, pokemon.getAbility());
 		this.add('-message', `${pokemon.name} grew the garden!`);
 		this.field.addPseudoWeather(`flowergarden${Math.min(5, stage + (pokemon.hasAbility('ripen') ? 2 : 1))}`, pokemon);
@@ -219,6 +218,115 @@ const FLOWER_GARDEN: import('../../../sim/dex-conditions').ModdedConditionData =
 			pokemon.setItem(pokemon.lastItem);
 			pokemon.lastItem = '';
 			this.add('-item', pokemon, pokemon.getItem(), '[from] ability: Harvest');
+		}
+	},
+};
+
+const CONCERT_POWERS: { [id: string]: number } = {
+	return: 102, frustration: 102, eruption: 150, waterspout: 150, dragonenergy: 150, wringout: 120, crushgrip: 120,
+	hardpress: 100, gyroball: 150, magnitude: 150, naturalgift: 100, trumpcard: 200, flail: 200, reversal: 200,
+	electroball: 150, lowkick: 120, grassknot: 120, heavyslam: 120, heatcrash: 120, fling: 130, spitup: 300,
+};
+const CONCERT_VENUE: import('../../../sim/dex-conditions').ModdedConditionData = {
+	onFieldStart() {
+		if (Number(this.effect.id.slice(-1)) < 3) return;
+		for (const pokemon of this.getAllActive()) {
+			if (pokemon.status !== 'slp') continue;
+			pokemon.cureStatus();
+			this.damage(pokemon.baseMaxhp / 4, pokemon);
+			this.add('-message', "The Concert's noise could wake up even the dead!");
+		}
+	},
+	onEntry(pokemon) {
+		const stage = Number(this.effect.id.slice(-1));
+		if (stage >= 3 && pokemon.status === 'slp') {
+			pokemon.cureStatus();
+			this.damage(pokemon.baseMaxhp / 4, pokemon);
+			this.add('-message', "The Concert's noise could wake up even the dead!");
+		}
+		if (pokemon.hasAbility(['soundproof', 'punkrock', 'heavymetal', 'solidrock', 'rockhead'])) {
+			this.add('-message', `${pokemon.name} is accustomed to the music!`);
+			this.boost({ def: 1 }, pokemon, pokemon, pokemon.getAbility());
+		}
+		if ((pokemon.hasAbility(['runaway', 'emergencyexit']) && stage >= 2) || (pokemon.hasAbility('rattled') && stage >= 3)) {
+			this.add('-message', `${pokemon.name} wants to get away from the noise!`);
+			this.boost({ spe: pokemon.hasAbility('rattled') ? 2 : 1 }, pokemon, pokemon, pokemon.getAbility());
+		}
+		if (pokemon.hasAbility(['plus', 'galvanize', 'heavymetal', 'solidrock', 'punkrock']) && stage < 4) {
+			this.add('-ability', pokemon, pokemon.getAbility());
+			this.add('-message', `${pokemon.name} is getting the crowd hyped!`);
+			this.field.addPseudoWeather(`concertvenue${stage + 1}`, pokemon);
+		}
+		if (pokemon.hasAbility(['minus', 'klutz']) && stage > 1) {
+			this.add('-ability', pokemon, pokemon.getAbility());
+			this.add('-message', "The crowd is booing!");
+			this.field.addPseudoWeather(`concertvenue${stage - 1}`, pokemon);
+		}
+	},
+	onSetStatus(status, target, source, effect) {
+		if (status.id !== 'slp' || Number(this.effect.id.slice(-1)) < 3) return;
+		if ((effect as Move)?.status) this.add('-fail', target);
+		return false;
+	},
+	onTryAddVolatile(status, target) {
+		if (status.id === 'yawn' && Number(this.effect.id.slice(-1)) >= 3) return null;
+	},
+	onBasePowerPriority: 30,
+	onBasePower(basePower, source, target, move) {
+		const stage = Number(this.effect.id.slice(-1));
+		const fixed = stage === 4 ? CONCERT_POWERS[Object.keys(CONCERT_POWERS)
+			.find(id => this.dex.countsAs('Moves', move.id, id))!] :
+			stage === 1 && this.dex.countsAs('Moves', move.id, 'magnitude') ? 10 : undefined;
+		const modified = this.modify(fixed || basePower, this.event.modifier);
+		if (source.hasAbility('technician') && modified > 60 && modified <= 80) this.chainModify(1.5);
+		return fixed;
+	},
+	onModifyDamage(damage, source, target, move) {
+		if (Number(this.effect.id.slice(-1)) === 4 && source.m.hype) return this.chainModify(1 + 0.2 * source.m.hype);
+	},
+	onModifyMove(move, pokemon) {
+		pokemon.m.hype = pokemon.m.hypeMove === move.id && pokemon.moveLastTurnResult ?
+			Math.min(5, (pokemon.m.hype || 0) + 1) : 0;
+		pokemon.m.hypeMove = move.id;
+		if (this.dex.countsAs('Moves', move.id, 'howl')) move.boosts = { atk: 2 };
+		if (this.dex.countsAs('Moves', move.id, 'workup')) move.boosts = { atk: 2, spa: 2 };
+		if (this.dex.countsAs('Moves', move.id, 'acidarmor')) move.boosts = { def: 3 };
+		if (this.dex.countsAs('Moves', move.id, 'growl')) move.boosts = { atk: -2 };
+		if (this.dex.countsAs('Moves', move.id, 'screech')) move.boosts = { def: -3 };
+		if (this.dex.countsAs('Moves', move.id, 'metalsound')) move.boosts = { spd: -3 };
+		if (this.dex.countsAs('Moves', move.id, 'roar')) move.self = { boosts: { atk: 2 } };
+		if (this.dex.countsAs('Moves', move.id, 'partingshot')) {
+			move.onHit = function (target, source) {
+				if (!this.boost({ atk: -2, spa: -2 }, target, source) && !target.hasAbility('mirrorarmor')) {
+					delete move.selfSwitch;
+				}
+			};
+		}
+		if (this.dex.countsAs('Moves', move.id, 'clangoroussoul')) {
+			move.boosts = { atk: 2, def: 2, spa: 2, spd: 2, spe: 2 };
+			move.onTry = function (source) {
+				if (source.hp <= Math.floor(source.maxhp / 2) || source.maxhp === 1) return false;
+			};
+			move.onHit = function (source) {
+				this.directDamage(Math.floor(source.maxhp / 2));
+			};
+		}
+	},
+	onAfterMoveSecondary(target, source, move) {
+		const stage = Number(this.effect.id.slice(-1));
+		if (stage === 4 || !target.getMoveHitData(move).crit) return;
+		this.add('-message', "The critical hit is getting the crowd hyped!");
+		this.field.addPseudoWeather(`concertvenue${stage + 1}`, source);
+	},
+	onAfterMove(source, target, move) {
+		const stage = Number(this.effect.id.slice(-1));
+		if (this.dex.countsAs('Moves', move.id, 'encore') && target?.volatiles['encore'] &&
+			this.lastSuccessfulMoveThisTurn === move.id) {
+			target.volatiles['encore'].duration = 6;
+		}
+		if (stage > 1 && this.field.pseudoWeather[this.effect.id] && this.log[this.lastMoveLine]?.includes('[miss]')) {
+			this.add('-message', "The crowd is booing!");
+			this.field.addPseudoWeather(`concertvenue${stage - 1}`, source);
 		}
 	},
 };
@@ -5978,7 +6086,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			],
 			"The audience cheers for the explosive finish!!": ['selfdestruct', 'explosion'],
 		},
-		isNonstandard: 'Unobtainable',
+		...CONCERT_VENUE,
 		onDamageRoll() {
 			return false;
 		},
@@ -6039,7 +6147,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			],
 			"The audience cheers for the explosive finish!!": ['selfdestruct', 'explosion'],
 		},
-		isNonstandard: 'Unobtainable',
+		...CONCERT_VENUE,
 	},
 	concertvenue3: {
 		name: "Concert Venue 3",
@@ -6096,7 +6204,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			],
 			"The audience cheers for the explosive finish!!": ['selfdestruct', 'explosion'],
 		},
-		isNonstandard: 'Unobtainable',
+		...CONCERT_VENUE,
 	},
 	concertvenue4: {
 		name: "Concert Venue 4",
@@ -6129,7 +6237,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The crowd is booing, they want action!": ['quash', 'slackoff', 'yawn'],
 			"The audience is not a fan of this friendly touchy-feely stuff...": ['playnice', 'babydolleyes', 'tickle'],
 		},
-		isNonstandard: 'Unobtainable',
+		...CONCERT_VENUE,
 		onDamageRoll() {
 			return false;
 		},

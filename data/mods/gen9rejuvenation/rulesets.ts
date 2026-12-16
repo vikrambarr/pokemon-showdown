@@ -52,7 +52,9 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			}
 			this.effectState.field = status.id;
 			this.add('-fieldstart', status.name, '[silent]');
-			for (const pokemon of this.getAllActive()) this.singleEvent('Entry', status, state, pokemon);
+			if (old?.id.replace(/\d$/, '') !== status.id.replace(/\d$/, '')) {
+				for (const pokemon of this.getAllActive()) this.singleEvent('Entry', status, state, pokemon);
+			}
 			this.eachEvent('TerrainChange');
 		},
 		onSwitchInPriority: -2,
