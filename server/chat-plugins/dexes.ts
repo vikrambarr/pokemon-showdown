@@ -421,6 +421,7 @@ function summary(loaded: Dexes.LoadedDex) {
 		formats: [...loaded.formats].map(([formatid, data]) => ({
 			id: formatid, name: Dex.formats.get(formatid).name, ...(data.mod ? { mod: data.mod } : {}),
 			...(data.team ? { team: data.team } : {}), ...(Dexes.laddered(loaded, data) ? { ladder: true } : {}),
+			...((Dex.mod(loaded.row.mod).data.Scripts as AnyObject).engineSkips?.includes('statModify') ? { evs: true } : {}),
 		})),
 	};
 }
