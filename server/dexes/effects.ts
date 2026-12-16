@@ -74,13 +74,13 @@ const bool: Check = (value, field) => {
 	if (typeof value !== 'boolean') fail(field, `must be true or false.`);
 	return value;
 };
-const int = (min: number, max: number): Check => (value, field) => {
+const int = (min = -MAX_NUMBER, max = MAX_NUMBER): Check => (value, field) => {
 	if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
 		fail(field, `must be a whole number from ${min} to ${max}.`);
 	}
 	return value;
 };
-const num = (min: number, max: number): Check => (value, field) => {
+const num = (min = -MAX_NUMBER, max = MAX_NUMBER): Check => (value, field) => {
 	if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
 		fail(field, `must be a number from ${min} to ${max}.`);
 	}
@@ -118,7 +118,7 @@ const either = (...checks: Check[]): Check => (value, field, data, old) => {
 	}
 	throw error;
 };
-const list = (check: Check, max: number): Check => (value, field, data) => {
+const list = (check: Check, max = MAX_NUMBER): Check => (value, field, data) => {
 	if (!Array.isArray(value) || !value.length || value.length > max) fail(field, `must be a list of 1 to ${max} entries.`);
 	return value.map((entry, i) => check(entry, `${field}.${i}`, data, undefined));
 };
@@ -136,19 +136,15 @@ const object = (fields: Fields): Check => (value, field, data, old) => {
 	return checkFields(value, isObject(old) ? old : undefined, fields, `${field}.`, data);
 };
 
-const type: Check = (value, field, data, old) => {
-	const name = slot('type')(value, field, data, old) as string;
-	if (data.TypeChart[toID(name)]?.isNonstandard === 'Future') fail(field, `${name} isn't a type in this generation.`);
-	return name;
-};
+const type = slot('type');
 const category = slot('category');
 const stat = slot('stat', { value: 'atk' });
 const status = slot('status');
 const condition = slot('ref', { tables: ['Conditions', 'Moves', 'Abilities', 'Items'], form: 'id' });
 const move = slot('ref', { tables: ['Moves'], form: 'name' });
 const species = slot('ref', { tables: ['Pokedex'], form: 'name' });
-const boosts = record(slot('stat', { value: 'atk', key: true }), int(-6, 6));
-const fraction = list(int(1, 100), 2);
+const boosts = record(slot('stat', { value: 'atk', key: true }), int());
+const fraction = list(int(), 2);
 const animation: Check = (value, field) => {
 	if (typeof value !== 'string' || !(Dex.data.Moves as AnyObject)[value]) fail(field, `must be a move ID.`);
 	return value;
@@ -156,7 +152,7 @@ const animation: Check = (value, field) => {
 const desc = (short: number) => ({ desc: text(1024), shortDesc: text(short) });
 const nonstandard = oneOf(...used('Moves', entry => entry.isNonstandard), 'Custom');
 const secondaryFields: Fields = {
-	chance: int(1, 100), boosts, status, volatileStatus: condition, sideCondition: condition, pseudoWeather: condition,
+	chance: int(), boosts, status, volatileStatus: condition, sideCondition: condition, pseudoWeather: condition,
 };
 const secondary = object({ ...secondaryFields, self: object(secondaryFields) });
 const MOVE_BOOLEANS = [
@@ -187,45 +183,45 @@ export const EDITABLE: { [table in EffectTable]: string[] } = {
 
 const FIELDS: { [table in EffectTable]: Fields } = {
 	Moves: {
-		accuracy: either(oneOf(true), int(0, 100)), basePower: int(0, 1000), category, pp: int(0, 64), priority: int(-7, 7),
-		type, target: oneOf(...used('Moves', entry => entry.target)), critRatio: int(0, 6),
+		accuracy: either(oneOf(true), int()), basePower: int(), category, pp: int(), priority: int(),
+		type, target: oneOf(...used('Moves', entry => entry.target)), critRatio: int(),
 		flags: record(oneOf(...used('Moves', entry => Object.keys(entry.flags))), oneOf(1)),
-		drain: fraction, recoil: fraction, heal: fraction, secondary, secondaries: list(secondary, 5), self: secondary,
+		drain: fraction, recoil: fraction, heal: fraction, secondary, secondaries: list(secondary), self: secondary,
 		boosts, selfBoost: object({ boosts }), status, volatileStatus: condition, sideCondition: condition,
 		slotCondition: condition, pseudoWeather: condition, weather: condition, terrain: condition,
 		multihit: either(int(2, 10), list(int(1, 10), 2)), selfSwitch: either(bool, oneOf('copyvolatile', 'shedtail')),
 		selfdestruct: oneOf('always', 'ifHit'), ignoreImmunity: either(bool, record(type, bool)),
 		overrideOffensiveStat: stat, overrideDefensiveStat: stat,
 		overrideOffensivePokemon: oneOf('target', 'source'), overrideDefensivePokemon: oneOf('target', 'source'),
-		damage: either(int(1, 1000), oneOf('level')), ohko: either(bool, type),
+		damage: either(int(), oneOf('level')), ohko: either(bool, type),
 		zMove: object({
-			basePower: int(0, 1000), effect: oneOf(...used('Moves', entry => entry.zMove?.effect)), boost: boosts,
+			basePower: int(), effect: oneOf(...used('Moves', entry => entry.zMove?.effect)), boost: boosts,
 		}),
-		maxMove: object({ basePower: int(0, 1000) }),
-		contestType: oneOf(...used('Moves', entry => entry.contestType)), isNonstandard: nonstandard, gen: int(1, 9),
+		maxMove: object({ basePower: int() }),
+		contestType: oneOf(...used('Moves', entry => entry.contestType)), isNonstandard: nonstandard, gen: int(),
 		...Object.fromEntries([...MOVE_BOOLEANS, ...OFFICIAL_MOVE_BOOLEANS].map(field => [field, bool])), ...desc(55),
 		animations: list(animation, 2),
 	},
 	Abilities: {
-		rating: num(-1, 5), suppressWeather: bool, isNonstandard: nonstandard, gen: int(1, 9), ...desc(90),
+		rating: num(), suppressWeather: bool, isNonstandard: nonstandard, gen: int(), ...desc(90),
 		flags: record(oneOf(...used('Abilities', entry => Object.keys(entry.flags || {}))), oneOf(1)),
 	},
 	Items: {
-		spritenum: int(0, Math.max(...Object.values(Dex.data.Items).map(item => item.spritenum || 0))),
-		fling: object({ basePower: int(0, 250), status, volatileStatus: condition }),
-		naturalGift: object({ basePower: int(0, 250), type }), itemUser: list(species, 30), forcedForme: species,
+		spritenum: int(),
+		fling: object({ basePower: int(), status, volatileStatus: condition }),
+		naturalGift: object({ basePower: int(), type }), itemUser: list(species), forcedForme: species,
 		megaStone: record(species, species), boosts, zMove: either(oneOf(true), move), zMoveFrom: move, zMoveType: type,
-		onPlate: type, onMemory: type, onDrive: type, isNonstandard: nonstandard, gen: int(1, 9),
+		onPlate: type, onMemory: type, onDrive: type, isNonstandard: nonstandard, gen: int(),
 		...Object.fromEntries([...ITEM_BOOLEANS, ...OFFICIAL_ITEM_BOOLEANS].map(field => [field, bool])), ...desc(90),
 	},
 	Conditions: {
-		duration: int(1, 100), counterMax: int(1, 10000), noCopy: bool, affectsFainted: bool, ...desc(90),
+		duration: int(), counterMax: int(), noCopy: bool, affectsFainted: bool, ...desc(90),
 	},
 };
 
 function same(old: unknown, value: unknown, field: string, data: AnyObject) {
 	if (typeof old === 'boolean') return bool(value, field, data, old);
-	if (typeof old === 'number') return num(-MAX_NUMBER, MAX_NUMBER)(value, field, data, old);
+	if (typeof old === 'number') return num()(value, field, data, old);
 	const kind = typeof old === 'string' ? classify(old, field.split('.').pop()!, Dex.data) : null;
 	if (!kind) fail(field, `isn't something you can set.`);
 	return slot(kind.kind!, { ...kind, value: old as string })(value, field, data, old);

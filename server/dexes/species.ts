@@ -41,7 +41,7 @@ export const TIER_FIELDS = new Map([
 	['doublesTier', ['DUber', '(DUber)', 'DOU', '(DOU)', 'DBL', 'DUU', '(DUU)', 'NFE', 'LC', 'Illegal', 'Unreleased']],
 	['natDexTier', TIERS],
 ]);
-const MOVE_SOURCE_REGEX = /^[1-9][MTLREDSVC][a-zA-Z0-9]*$/;
+export const MOVE_SOURCE_REGEX = /^[1-9][MTLREDSVC][a-zA-Z0-9]*$/;
 const LEARNSET_FIELDS = ['eventOnly', 'eventData'];
 const REQUIRED_FIELDS = ['types', 'abilities', 'baseStats', 'eggGroups', 'weightkg'];
 const MERGED_FIELDS = ['baseStats', 'abilities'];
@@ -66,10 +66,9 @@ function fromList(value: unknown, options: string[], what: string) {
 	return match;
 }
 
-function number(value: unknown, field: string, min: number, max: number, integer = false) {
-	if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max ||
-		(integer && !Number.isInteger(value))) {
-		throw new Chat.ErrorMessage(`"${field}" must be a${integer ? ' whole' : ''} number from ${min} to ${max}.`);
+function number(value: unknown, field: string, integer = false) {
+	if (typeof value !== 'number' || !Number.isFinite(value) || (integer && !Number.isInteger(value))) {
+		throw new Chat.ErrorMessage(`"${field}" must be a${integer ? ' whole' : ''} number.`);
 	}
 	return integer ? value : Math.round(value * 1000) / 1000;
 }
@@ -94,20 +93,13 @@ function relative(value: unknown, field: string, dex: ModdedDex, names: Map<ID, 
 type Field = (value: unknown, dex: ModdedDex, names: Map<ID, string>) => any;
 
 const FIELDS = new Map<string, Field>([
-	['types', (value, dex) => {
-		const types = list(value, 'types', type => (type === '???' ? type : fromDex(dex.types, type, 'type')));
-		if (types.length > 4) throw new Chat.ErrorMessage(`A Pokemon can have at most 4 types.`);
-		if (new Set(types).size < types.length) throw new Chat.ErrorMessage(`A Pokemon can't have the same type twice.`);
-		const future = types.find(type => dex.types.get(type).isNonstandard === 'Future');
-		if (future) throw new Chat.ErrorMessage(`${future} isn't a type in Gen ${dex.gen}.`);
-		return types;
-	}],
+	['types', (value, dex) => list(value, 'types', type => (type === '???' ? type : fromDex(dex.types, type, 'type')))],
 	['baseStats', (value, dex) => {
 		if (!value || typeof value !== 'object' || Object.keys(value).some(stat => !STATS.includes(stat))) {
 			throw new Chat.ErrorMessage(`"baseStats" must be an object with ${STATS.join(', ')}.`);
 		}
 		const baseStats: AnyObject = {};
-		for (const stat of STATS) baseStats[stat] = number((value as AnyObject)[stat], `baseStats.${stat}`, 0, 255, true);
+		for (const stat of STATS) baseStats[stat] = number((value as AnyObject)[stat], `baseStats.${stat}`, true);
 		if (dex.gen === 1) baseStats.spd = baseStats.spa;
 		return baseStats;
 	}],
@@ -129,14 +121,14 @@ const FIELDS = new Map<string, Field>([
 	['eggGroups', value => (Array.isArray(value) && !value.length ? [] : list(value, 'eggGroups', group => (
 		EGG_GROUPS.find(entry => toID(entry) === toID(group)) || validateName(group, 'egg group')
 	)))],
-	['weightkg', value => number(value, 'weightkg', 0, 10000)],
-	['heightm', value => number(value, 'heightm', 0.01, 200)],
+	['weightkg', value => number(value, 'weightkg')],
+	['heightm', value => number(value, 'heightm')],
 	['color', value => fromList(value, COLORS, 'color')],
 	['gender', value => fromList(value, ['M', 'F', 'N'], 'gender')],
 	['genderRatio', value => {
 		const { M, F } = (value || {}) as AnyObject;
-		if (typeof M !== 'number' || typeof F !== 'number' || M < 0 || F < 0 || Math.abs(M + F - 1) > 0.001) {
-			throw new Chat.ErrorMessage(`"genderRatio" must be like {"M": 0.5, "F": 0.5}, adding up to 1.`);
+		if (typeof M !== 'number' || typeof F !== 'number') {
+			throw new Chat.ErrorMessage(`"genderRatio" must be like {"M": 0.5, "F": 0.5}.`);
 		}
 		return { M, F };
 	}],
@@ -146,13 +138,10 @@ const FIELDS = new Map<string, Field>([
 		return value.map(evo => relative(evo, 'evos', dex, names));
 	}],
 	['evoType', value => fromList(value, EVO_TYPES, 'evoType')],
-	['evoLevel', value => number(value, 'evoLevel', 1, 100, true)],
+	['evoLevel', value => number(value, 'evoLevel', true)],
 	['evoItem', (value, dex) => fromDex(dex.items, value, 'item')],
 	['evoMove', (value, dex) => fromDex(dex.moves, value, 'move')],
-	['evoCondition', value => {
-		if (/<[a-z!/?]/i.test(text(value, 'evoCondition'))) throw new Chat.ErrorMessage(`"evoCondition" can't contain HTML.`);
-		return text(value, 'evoCondition');
-	}],
+	['evoCondition', value => text(value, 'evoCondition')],
 	['baseSpecies', (value, dex, names) => relative(value, 'baseSpecies', dex, names)],
 	['forme', value => validateName(value, 'forme')],
 	['cosmeticFormes', value => list(value, 'cosmeticFormes', forme => validateName(forme, 'forme'))],
@@ -166,7 +155,7 @@ const FIELDS = new Map<string, Field>([
 	['sameNumberAs', (value, dex, names) => relative(value, 'sameNumberAs', dex, names)],
 	...[...TIER_FIELDS].map(([field, tiers]): [string, Field] => [field, value => fromList(value, tiers, field)]),
 	['tags', value => list(value, 'tags', tag => validateName(tag, 'tag'))],
-	['maxHP', value => number(value, 'maxHP', 1, 999, true)],
+	['maxHP', value => number(value, 'maxHP', true)],
 ]);
 
 export function validateName(input: unknown, what: string) {

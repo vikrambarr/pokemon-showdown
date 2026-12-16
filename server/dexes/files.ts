@@ -1,7 +1,7 @@
 import * as crypto from 'crypto';
 import { parse } from 'acorn';
 import { FS, ProcessManager } from '../../lib';
-import { baseEffect, EFFECT_TABLES, isObject, type EffectTable } from '../../sim/dex-custom';
+import { baseEffect, EFFECT_TABLES, isObject, UNSAFE, type EffectTable } from '../../sim/dex-custom';
 import { find, parseHandler, render } from '../../sim/dex-handlers';
 import type { FormatData } from '../../sim/dex-formats';
 import type { PokemonSet } from '../../sim/teams';
@@ -198,17 +198,21 @@ function read(folder: string, file: string) {
 	const src = FS(`${folder}/${file}.ts`).readIfExistsSync();
 	if (!src) return undefined;
 	const value = (node: AnyObject): any => {
-		if (node.type === 'Literal') return node.value;
-		if (node.type === 'UnaryExpression' && node.operator === '-' && typeof node.argument.value === 'number') {
+		if (node.type === 'Literal' && (['string', 'boolean'].includes(typeof node.value) ||
+			Number.isFinite(node.value) || node.value === null)) return node.value;
+		if (node.type === 'UnaryExpression' && node.operator === '-' && Number.isFinite(node.argument.value)) {
 			return -node.argument.value;
 		}
 		if (node.type === 'ArrayExpression') return node.elements.map(value);
 		if (node.type !== 'ObjectExpression') throw new Error(`${folder}/${file}.ts has ${node.type} at ${node.start}.`);
-		return Object.fromEntries(node.properties.map((property: AnyObject) => [
-			property.key.type === 'Identifier' ? property.key.name : `${property.key.value}`,
-			property.method || /Function/.test(property.value.type) ?
-				{ [CODE]: src.slice(property.method ? property.start : property.value.start, property.end) } : value(property.value),
-		]));
+		return Object.fromEntries(node.properties.map((property: AnyObject) => {
+			const key = property.key.type === 'Identifier' ? property.key.name : `${property.key.value}`;
+			if (UNSAFE.includes(key) || property.computed) {
+				throw new Error(`${folder}/${file}.ts has ${key} at ${property.start}.`);
+			}
+			if (!property.method && !/Function/.test(property.value.type)) return [key, value(property.value)];
+			return [key, { [CODE]: src.slice(property.method ? property.start : property.value.start, property.end) }];
+		}));
 	};
 	return value((parse(src, { ecmaVersion: 'latest', sourceType: 'module' }) as AnyObject).body[0].declaration.declarations[0].init);
 }

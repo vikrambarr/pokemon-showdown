@@ -18,7 +18,8 @@ import * as sprites from './sprites';
 import * as Files from './files';
 import { Replays, replays } from '../replays';
 import {
-	copySpecies, linkEvolutions, resolveEntries, resolveSpecies, staticSpecies, TIER_FIELDS, validateEntry, validateName,
+	copySpecies, linkEvolutions, MOVE_SOURCE_REGEX, resolveEntries, resolveSpecies, staticSpecies, TIER_FIELDS,
+	validateEntry, validateName,
 	type Origin, type Original, type SpeciesEntry,
 } from './species';
 import {
@@ -519,6 +520,54 @@ function effectiveEffects(effects: Effects, gone: (entry: Entry) => void = () =>
 	return shown;
 }
 
+const KINDS: { [kind: string]: string } = {
+	array: 'a list', object: 'an object', string: 'text', number: 'a number', boolean: 'true or false',
+};
+const FREE_TEXT = ['desc', 'shortDesc', 'evoCondition'];
+const shapes = new WeakMap<ModdedDex, Map<string, Set<string>>>();
+const kindOf = (value: unknown) => (Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value);
+const html = (value: unknown): boolean => (typeof value === 'string' ? /[<>&"]/.test(value) : !!value &&
+	typeof value === 'object' && Object.entries(value).some(([key, each]) => /[<>&"]/.test(key) || html(each)));
+
+function problemOf(dex: ModdedDex, table: Table, data: AnyObject) {
+	if (!shapes.has(dex)) {
+		const found = new Map<string, Set<string>>();
+		const add = (key: string, value: unknown) => {
+			if (!found.has(key)) found.set(key, new Set());
+			found.get(key)!.add(kindOf(value));
+		};
+		const sources = [['Pokedex', 'FormatsData'], ['Pokedex', 'Learnsets'], ...TABLES.map(each => [each, each])];
+		for (const [name, source] of sources) {
+			for (const entry of [Dex, dex].flatMap(each => Object.values(each.data[source as Table])) as AnyObject[]) {
+				for (const [field, value] of Object.entries(entry)) {
+					add(`${name}.${field}`, value);
+					for (const each of isObject(value) || Array.isArray(value) ? Object.values(value) : []) {
+						add(`${name}.${field}.`, each);
+					}
+				}
+			}
+		}
+		shapes.set(dex, found);
+	}
+	const found = shapes.get(dex)!;
+	const kinds = (key: string) => [...found.get(key)!].map(kind => KINDS[kind]).filter(Boolean).join(' or ');
+	if (/<[a-z!/?]/i.test(typeof data.evoCondition === 'string' ? data.evoCondition : '')) {
+		return `evoCondition can't contain HTML.`;
+	}
+	for (const [field, value] of Object.entries(data)) {
+		if (!FREE_TEXT.includes(field) && (/[<>&"]/.test(field) || html(value))) return `${field} can't contain HTML.`;
+		const outer = `${table}.${field}`;
+		if (value === null || !found.has(outer)) continue;
+		if (!found.get(outer)!.has(kindOf(value))) return `${field} must be ${kinds(outer)}.`;
+		for (const [key, each] of Object.entries(found.has(`${outer}.`) && typeof value === 'object' ? value : {})) {
+			if (each !== null && !found.get(`${outer}.`)!.has(kindOf(each))) {
+				return `${field}.${key} must be ${kinds(`${outer}.`)}.`;
+			}
+		}
+	}
+	return '';
+}
+
 function compile(
 	row: DexRow, entries: Map<ID, SpeciesEntry>, effects: Effects, stale?: string[], limit = true,
 	uploads = new Map<string, sprites.Upload>()
@@ -541,9 +590,19 @@ function compile(
 		else fail(`${entry.data.name}'s original can't be found.`, () => listed.delete(id));
 	}
 	const shown = effectiveEffects(effects, entry => fail(`${entry.data.name}'s original can't be found.`, () => {}));
+	const missingType = (name: unknown) => typeof name === 'string' && name !== '???' &&
+		!shown.TypeChart.has(toID(name)) && !base.data.TypeChart[toID(name)];
 	for (const table of TABLES.slice(1) as (EffectTable | 'TypeChart')[]) {
-		for (const [id, entry] of shown[table] as Map<ID, Entry>) {
-			if (/[<>&"]/.test(entry.data.name || '')) fail(`${id}'s name can't contain HTML.`, () => shown[table].delete(id));
+		for (const [id, { data }] of shown[table] as Map<ID, Entry>) {
+			const typed = table === 'Items' && Object.entries({
+				'naturalGift.type': data.naturalGift?.type, onPlate: data.onPlate, onMemory: data.onMemory,
+				onDrive: data.onDrive, zMoveType: data.zMoveType,
+			}).find(([, type]) => missingType(type));
+			const problem = problemOf(base, table, data) ||
+				(toID(data.name ?? id) !== id ? `name doesn't match its id.` : '') ||
+				(typed ? `${typed[0]} is ${typed[1]}, which isn't a type in this dex.` : '') ||
+				([data.multihit].flat().some(hits => hits > 10) ? `multihit can be at most 10.` : '');
+			if (problem) fail(`${id}'s ${problem}`, () => shown[table].delete(id));
 		}
 	}
 	const custom = sorted(listed).map(([id]) => id).filter(id => !base.data.Pokedex[id]);
@@ -577,23 +636,33 @@ function compile(
 		delete resolved.FormatsData[id];
 		if (custom.includes(id as ID)) custom.splice(custom.indexOf(id as ID), 1);
 	};
+	for (const [id, { learnset }] of Object.entries(resolved.Learnsets) as [string, AnyObject][]) {
+		for (const [move, sources] of Object.entries(isObject(learnset) ? learnset : {})) {
+			if (!/^[a-z0-9]+$/.test(move) || !Array.isArray(sources) ||
+				sources.some(source => typeof source !== 'string' || !MOVE_SOURCE_REGEX.test(source))) {
+				fail(`${id} learns ${toID(move)} in a way that isn't a move source.`, () => delete learnset[move]);
+			}
+		}
+	}
 	for (let dropped = true; dropped;) {
 		dropped = false;
 		for (const [id, species] of Object.entries(resolved.Pokedex)) {
-			const missing = species.types?.find(type => type !== '???' && !TypeChart[toID(type)] &&
+			const problem = problemOf(base, 'Pokedex', {
+				...resolved.Learnsets[id], ...resolved.FormatsData[id], ...species, learnset: null,
+			}) || (toID(species.name) !== id ? `name doesn't match its id.` : '');
+			const missing = !problem && species.types?.find(type => type !== '???' && !TypeChart[toID(type)] &&
 				!base.data.TypeChart[toID(type)] && !base.data.Pokedex[id]?.types.includes(type));
 			const baseSpecies = species.baseSpecies || '';
-			const unsafe = ['name', 'forme', 'cosmeticFormes', 'eggGroups', 'tags']
-				.find(field => [(species as AnyObject)[field]].flat().some(text => /[<>&"]/.test(text || ''))) ||
-				(/<[a-z!/?]/i.test(species.evoCondition || '') ? 'evoCondition' : '');
-			if (!species.types) {
+			if (problem) {
+				fail(`${id}'s ${problem}`, drop(id));
+			} else if (!species.types?.length) {
 				fail(`${species.name || id} no longer has what a Pokemon needs.`, drop(id));
 			} else if (missing) {
 				fail(`${species.name} is ${missing} type, which isn't in this dex.`, drop(id));
 			} else if (baseSpecies && !exists(baseSpecies)) {
 				fail(`${species.name} is a forme of ${baseSpecies}, which isn't in this dex.`, drop(id));
-			} else if (unsafe) {
-				fail(`${id}'s ${unsafe} can't contain HTML.`, drop(id));
+			} else if (species.requiredAbility && !species.battleOnly) {
+				fail(`${id}'s requiredAbility needs battleOnly.`, drop(id));
 			} else {
 				continue;
 			}
@@ -795,6 +864,19 @@ async function reload(dexid: ID, cascade = false) {
 		loaded.formats.set(formatID(loaded.row, LOCKED_FORMAT), {
 			name: LOCKED_FORMAT, from: from.id, gameType: from.gameType, ruleset: [...from.ruleset], debug: true,
 		} as FormatData);
+		for (const [formatid, data] of loaded.formats) {
+			try {
+				Dex.formats.getRuleTable(buildFormat(formatDex(loaded, data), formatData(loaded, data, formatid)));
+			} catch (e: any) {
+				const message = `${data.name} doesn't work: ${e.message}`;
+				if (active && !cascade && !old?.stale.includes(message)) {
+					releaseEngines(loaded);
+					releaseDex(loaded.dex);
+					throw new Chat.ErrorMessage(message);
+				}
+				loaded.stale.push(message);
+			}
+		}
 	}
 	if (old) {
 		if (active) releaseDex(old.dex);
