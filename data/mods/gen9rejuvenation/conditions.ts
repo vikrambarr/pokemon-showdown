@@ -2203,7 +2203,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (move.type === 'Electric') return true;
 		},
 		onEffectiveness(typeMod, target, type, move) {
-			if (move.type === 'Water' && type === 'Water') return 0;
+			if (type !== 'Water') return;
+			if (move.type === 'Water') return 0;
+			if (move.type === 'Ground' || this.dex.countsAs('Moves', move.id, ['dragondarts', 'gravapple'])) return typeMod + 1;
 		},
 		onChangeBoost(boost, target, source, effect) {
 			if (effect?.id !== 'octolock') return;
@@ -2212,7 +2214,6 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onModifyMove(move) {
 			if (this.dex.countsAs('Moves', move.id, 'wavecrash')) move.recoil = [1, 4];
-			if (this.dex.countsAs('Moves', move.id, 'whirlpool')) (move.secondaries ||= []).push({ volatileStatus: 'confusion' });
 			if (this.dex.countsAs('Moves', move.id, 'takeheart')) {
 				move.onHit = function (pokemon) {
 					const success = !!this.boost({ spa: 2, spd: 2 });
@@ -2227,6 +2228,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.addMove('-anim', pokemon, move.name, target);
 				return false;
 			}
+		},
+		onHit(target, source, move) {
+			if (this.dex.countsAs('Moves', move.id, 'whirlpool')) target.addVolatile('confusion', source, move);
 		},
 		onTryHealPriority: 1,
 		onTryHeal(damage, target, source, effect) {
@@ -2393,8 +2397,13 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				};
 			}
 		},
-		onTryHit(target, source, move) {
-			if (this.dex.countsAs('Moves', move.id, 'lifedew')) target.trySetStatus('psn', source, move);
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (move.type === 'Ground') {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
 		},
 		onDamagingHit(damage, target, source, move) {
 			if (target.hasAbility('gooey') && source.hp && this.checkMoveMakesContact(move, source, target)) {
@@ -2404,10 +2413,11 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onTryHealPriority: 1,
 		onTryHeal(damage, target, source, effect) {
 			if (['drain', 'leechseed', 'strengthsap'].includes(effect?.id) && source?.hasAbility('liquidooze')) return damage * 2;
-			if (this.dex.countsAs('Moves', effect?.id, 'shoreup') && target.hp < target.maxhp &&
-				target.hasAbility('watercompaction')) {
+			if (target.hp >= target.maxhp) return;
+			if (this.dex.countsAs('Moves', effect?.id, 'shoreup') && target.hasAbility('watercompaction')) {
 				this.boost({ def: 2 }, target, target, target.getAbility());
 			}
+			if (this.dex.countsAs('Moves', effect?.id, 'lifedew')) target.trySetStatus('psn', source, effect);
 		},
 		onFieldResidualOrder: 2,
 		onFieldResidual() {
