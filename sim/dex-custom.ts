@@ -209,7 +209,7 @@ function resolveEffects(parent: ModdedDex, effects: NonNullable<DexLayer['effect
 					replacements.push({ start: message.start, end: message.end, text });
 				}
 			}
-			if (replacements.length) replaceAt(effect, path, fn, compileHandler(handler, replacements));
+			if (replacements.length) replaceAt(effect, path, fn, compileHandler(handler, replacements, (fn as AnyObject).source));
 		}
 		if (base && isObject(edit.events)) moveEvents(effect, base, edit.events, table !== 'Moves');
 	}
@@ -258,7 +258,7 @@ function countCopies(data: AnyObject) {
 				if (!copied) data[table] = { ...data[table] };
 				copied = true;
 				if (data[table][id] === effect) effect = data[table][id] = clone(effect);
-				replaceAt(effect, path, fn, compileHandler(handler, replacements));
+				replaceAt(effect, path, fn, compileHandler(handler, replacements, (fn as AnyObject).source));
 			}
 		}
 	}
