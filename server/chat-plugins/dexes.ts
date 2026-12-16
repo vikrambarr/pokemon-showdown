@@ -659,12 +659,11 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 	},
 	async dexformat(target, user) {
 		const [formatid, draft] = Utils.splitFirst(target, ',').map(part => part.trim());
-		const details = Dexes.formatDetails(formatid);
+		const details = Dexes.formatDetails(formatid, draft ? parseJSON(draft) : undefined);
 		const owner = details && Dexes.findDex(details.dexid);
 		if (owner) open(user, owner);
-		if (!draft) return details;
-		if (details) await Dexes.editable(user, details.dexid);
-		return Dexes.formatDetails(formatid, parseJSON(draft));
+		if (draft && details) await Dexes.editable(user, details.dexid);
+		return details;
 	},
 	dexrules(target) {
 		return Dexes.formatRules(target);
