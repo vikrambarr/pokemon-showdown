@@ -437,6 +437,10 @@ describe('Rejuvenation fields', () => {
 			battle.makeChoices('move roost', 'move softboiled');
 			assert.equal(priority.filter(value => value !== false)[0], 1);
 			battle.makeChoices('switch 2', 'move softboiled');
+			const entry = battle.log.lastIndexOf('|-ability|p1a: Kilowattrel|Wind Rider|boost');
+			const residual = battle.log.indexOf('|-weather|DeltaStream|[upkeep]', entry);
+			assert(entry > 0 && residual > entry);
+			assert.equal(battle.log.indexOf('|-boost|p1a: Kilowattrel|atk|1', residual), residual + 1);
 			assert.statStage(battle.p1.active[0], 'atk', 2);
 			battle.field.clearWeather();
 			battle.makeChoices('switch 2', 'move softboiled');
@@ -536,6 +540,28 @@ describe('Rejuvenation fields', () => {
 			close(damage[0], 1.3);
 			assert.deepEqual(fields(), ['cave']);
 			assert(messages().includes('The dark crystals were shattered!'));
+		});
+
+		it('should shatter even when Earthquake is protected against, as the game changes fields after any executed move', () => {
+			createBattle(['Initial Field = Dark Crystal Cavern'], [
+				[{ species: 'Pichu', moves: ['earthquake'] }],
+				[{ species: 'Blissey', moves: ['protect'] }],
+			]);
+			battle.makeChoices('move earthquake', 'move protect');
+			assert(battle.log.includes('|-activate|p2a: Blissey|move: Protect'));
+			assert.deepEqual(fields(), ['cave']);
+		});
+
+		it('should give Crystal Cavern\'s Secret Power a burn, freeze, sleep or confusion', () => {
+			createBattle(['Initial Field = Crystal Cavern'], [
+				[{ species: 'Pichu', level: 5, moves: ['secretpower'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			const blissey = battle.p2.active[0];
+			for (let turn = 0; turn < 20 && !blissey.status && !blissey.volatiles['confusion']; turn++) {
+				battle.makeChoices('move secretpower', 'move softboiled');
+			}
+			assert(['brn', 'frz', 'slp'].includes(blissey.status) || blissey.volatiles['confusion']);
 		});
 	});
 });
