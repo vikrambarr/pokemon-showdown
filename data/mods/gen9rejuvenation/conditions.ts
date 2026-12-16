@@ -2508,7 +2508,133 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		flagBoosts: { 1.5: ['slicing'] },
 		flagMessages: { "The blade cuts true!": ['slicing'] },
 		statusShields: ['kingsshield'],
-		isNonstandard: 'Unobtainable',
+		onEntry(pokemon) {
+			if (pokemon.hasAbility(['armortail', 'battlearmor', 'shellarmor', 'stancechange'])) {
+				this.boost({ def: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility(['magicguard', 'magicbounce', 'mirrorarmor', 'pastelveil'])) {
+				this.boost({ spd: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility('powerofalchemy')) this.boost({ def: 1, spd: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility('magician')) this.boost({ spa: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (this.effectState[`healingwish${pokemon.side.id}${pokemon.position}`]) {
+				delete this.effectState[`healingwish${pokemon.side.id}${pokemon.position}`];
+				pokemon.side.removeSlotCondition(pokemon, 'healingwish');
+				this.boost({ atk: 1, spa: 1 }, pokemon, pokemon);
+				this.add('-message', `The healing wish came true for ${pokemon.name}!`);
+			}
+		},
+		onSwitchInPriority: -3,
+		onSwitchIn(pokemon) {
+			if (pokemon.hasAbility('intrepidsword')) {
+				if (!pokemon.m.entryBoost) this.boost({ atk: 1, spa: 1 }, pokemon, pokemon, pokemon.getAbility());
+				this.add('-message', `The fairy king's sword empowered ${pokemon.name}!`);
+			}
+			if (pokemon.hasAbility('dauntlessshield')) {
+				if (!pokemon.m.entryBoost) this.boost({ def: 1, spd: 1 }, pokemon, pokemon, pokemon.getAbility());
+				this.add('-message', `The fighting master's shield protects ${pokemon.name}!`);
+			}
+			delete pokemon.m.entryBoost;
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (effect?.id === 'kingsshield' && boost.atk) boost.spa = boost.atk;
+			if (effect?.id === 'soulheart') boost.spd = 1;
+			if (effect?.id === 'intrepidsword' && !boost.spa) {
+				boost.spa = 1;
+				target.m.entryBoost = true;
+			}
+			if (effect?.id === 'dauntlessshield' && !boost.spd) {
+				boost.spd = 1;
+				target.m.entryBoost = true;
+			}
+		},
+		onModifySpecies(species, target, source, effect) {
+			if (effect?.id === 'stancechange') target!.m.stance = species.forme === 'Blade' ? 1 : -1;
+		},
+		onModifyDef(def, target) {
+			if (target.hasAbility('marvelscale') && !target.status) this.chainModify(1.5);
+		},
+		onAccuracy(accuracy, target, source, move) {
+			if (source.hasAbility('fairyaura')) return true;
+		},
+		onBasePower(basePower, source, target, move) {
+			if (source.hasAbility('queenlymajesty')) this.chainModify(1.5);
+			if (move.type !== 'Steel') return;
+			for (const ally of source.alliesAndSelf()) {
+				if (ally.hasAbility('steelyspirit')) this.chainModify(4, 3);
+			}
+		},
+		onModifyType(move) {
+			if (this.dex.countsAs('Moves', move.id, ['sacredsword', 'cut', 'slash', 'secretsword'])) move.type = 'Steel';
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			if (move.type === 'Steel' && type === 'Dragon') return 1;
+		},
+		onTryHealPriority: 1,
+		onTryHeal(damage, target, source, effect) {
+			if (effect?.id === 'hospitality') return target.baseMaxhp / 3;
+		},
+		onModifyMove(move, pokemon) {
+			if (pokemon.m.stance) {
+				this.boost({ atk: pokemon.m.stance, def: -pokemon.m.stance }, pokemon, pokemon);
+				delete pokemon.m.stance;
+			}
+			if (this.dex.countsAs('Moves', move.id, ['swordsdance', 'acidarmor'])) {
+				move.boosts = this.dex.countsAs('Moves', move.id, 'acidarmor') ? { def: 3 } : { atk: 3 };
+			}
+			if (this.dex.countsAs('Moves', move.id, 'nobleroar')) move.boosts = { atk: -2, spa: -2 };
+			if (this.dex.countsAs('Moves', move.id, 'strangesteam')) {
+				move.secondaries = [{ chance: 100, volatileStatus: 'confusion' }];
+			}
+			if (this.dex.countsAs('Moves', move.id, 'floralhealing')) {
+				move.onHit = function (target, source) {
+					if (!this.heal(target.baseMaxhp)) {
+						this.add('-fail', target, 'heal');
+						return this.NOT_FAIL;
+					}
+					if (!target.isAlly(source)) target.staleness = 'external';
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'magicpowder')) {
+				move.onHit = function (target) {
+					if ([...target.getTypes()].sort().join() === 'Fairy,Psychic' || !target.setType(['Psychic', 'Fairy'])) return false;
+					this.add('-start', target, 'typechange', 'Psychic/Fairy');
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'flowershield')) {
+				move.onHitField = function (t, source) {
+					let success = false;
+					for (const target of this.getAllActive()) {
+						if (target !== source && !target.hasType('Grass')) continue;
+						if (target.volatiles['maxguard'] && !this.runEvent('TryHit', target, source, move)) continue;
+						success = !!this.boost(target === source ? { def: 1, spd: 1 } : { def: 1 }, target, source, move) || success;
+					}
+					return success;
+				};
+			}
+		},
+		onHit(target, source, move) {
+			if (this.dex.countsAs('Moves', move.id, ['sweetkiss', 'drainingkiss']) && target.status === 'slp') target.cureStatus();
+			if (this.dex.countsAs('Moves', move.id, 'miracleeye')) this.boost({ spa: 2 }, source, source, move);
+			if (this.dex.countsAs('Moves', move.id, 'forestscurse') && !target.volatiles['curse']) {
+				target.addVolatile('curse', source, move);
+				this.add('-message', `${source.name} put a curse on ${target.name}!`);
+			}
+			const wish = source.side.slotConditions[source.position]['wish'];
+			if (this.dex.countsAs('Moves', move.id, 'wish') && wish?.startingTurn === this.getOverflowedTurnCount()) {
+				wish.hp = source.maxhp * 0.75;
+			}
+		},
+		onAfterMove(source, target, move) {
+			if (this.lastSuccessfulMoveThisTurn !== move.id) return;
+			if (this.dex.countsAs('Moves', move.id, 'healingwish')) {
+				this.effectState[`healingwish${source.side.id}${source.position}`] = true;
+			}
+			if (this.dex.countsAs('Moves', move.id, 'craftyshield') && source.hp) {
+				this.add('-message', `${source.name} boosted its defenses with the shield!`);
+				this.boost({ def: 1, spd: 1 }, source, source, move);
+			}
+		},
 	},
 	dragonsden: {
 		name: "Dragon's Den",
