@@ -64,6 +64,11 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 		onTerrainChangePriority: 1,
 		onTerrainChange(pokemon) {
 			const field = this.dex.conditions.get(this.effectState.field);
+			if (this.field.terrain && field.fixedMessage) {
+				this.add('-message', field.fixedMessage);
+				this.field.clearTerrain();
+				return;
+			}
 			if (this.field.terrain || !field.mimicry || !pokemon.hasAbility('mimicry')) return;
 			const type = this.singleEvent('Mimicry', field, this.field.pseudoWeather[field.id], pokemon, null, null, field.mimicry);
 			if (pokemon.getTypes().join() !== type && pokemon.setType(type)) {
@@ -76,6 +81,7 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			const previous = this.effectState.weather;
 			this.effectState.weather = weather;
 			if (![weather + previous, previous + weather].includes('sunnydayraindance')) return;
+			if (this.dex.conditions.get(this.effectState.field).fixedMessage) return;
 			const state = this.field.pseudoWeather['rainbowfield'];
 			const duration = this.field.weatherState.duration ||
 				(this.field.weatherState.source?.hasItem(weather === 'sunnyday' ? 'heatrock' : 'damprock') ? 8 : 5);
@@ -251,6 +257,11 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			this.effectState.pledge = pledge;
 			if (!previous || previous === pledge) {
 				this.add('-message', `The ${this.dex.moves.get(pledge).name} lingers in the air...`);
+				return;
+			}
+			const fixed = this.dex.conditions.get(this.effectState.field).fixedMessage;
+			if (fixed) {
+				this.add('-message', fixed);
 				return;
 			}
 			const pair = [previous, pledge];
