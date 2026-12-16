@@ -1,5 +1,6 @@
 import { Battle } from './battle';
 import { toID } from './dex';
+import { countsAs } from './counts-as';
 import { resetSteps } from './dex-code';
 import type { Format } from './dex-formats';
 import type { Pokemon } from './pokemon';
@@ -62,10 +63,10 @@ function attempt<T>(fn: () => T): T | undefined {
 	}
 }
 
-function build(q: TooltipQuery, format: Format) {
+function build(q: TooltipQuery, format: Format, low?: boolean) {
 	const battle = new Battle({ format, formatid: format.id, seed: 'gen5,0000000000000000' });
-	battle.random = (m?: number, n?: number) => (n ?? m ?? 1) - 1;
-	battle.randomChance = (numerator: number, denominator: number) => numerator >= denominator;
+	battle.random = (m?: number, n?: number) => (low ? (n === undefined ? 0 : m!) : (n ?? m ?? 1) - 1);
+	battle.randomChance = (numerator: number, denominator: number) => (low ? numerator > 0 : numerator >= denominator);
 	const teams = q.sides.map(side => (side.mine ? q.team : side.active.filter(mon => mon) as TooltipMon[]));
 	const turnLoop = battle.turnLoop;
 	battle.turnLoop = () => {};
@@ -92,6 +93,9 @@ function build(q: TooltipQuery, format: Format) {
 				pokemon.baseMaxhp = pokemon.maxhp = mon.maxhp;
 				Object.assign(pokemon.storedStats, mon.stats);
 				pokemon.speed = mon.stats.spe;
+			} else if (low !== undefined) {
+				for (const stat of STATS) pokemon.storedStats[stat] = low ? 1 : 999;
+				pokemon.speed = pokemon.storedStats.spe;
 			}
 			pokemon.sethp(pokemon.maxhp === mon.maxhp ? mon.hp : Math.ceil(pokemon.maxhp * mon.hp / mon.maxhp));
 			if (mon.terastallized) {
@@ -103,8 +107,10 @@ function build(q: TooltipQuery, format: Format) {
 	}
 	attempt(() => {
 		const source = battle.sides.find((side, i) => q.sides[i].mine)!.active[0];
+		battle.field.clearWeather();
 		if (q.field.weather) battle.field.setWeather(q.field.weather, source);
 		delete battle.field.weatherState.duration;
+		battle.field.clearTerrain();
 		if (q.field.terrain) battle.field.setTerrain(q.field.terrain, source);
 		delete battle.field.terrainState.duration;
 		for (const id of q.field.pseudoWeather) {
@@ -127,9 +133,12 @@ function build(q: TooltipQuery, format: Format) {
 		if (pokemon.isActive) {
 			for (const id of mon.volatiles) attempt(() => pokemon.addVolatile(id, foe));
 		}
-		Object.assign(pokemon.boosts, mon.boosts);
 		if (mon.timesAttacked) pokemon.timesAttacked = mon.timesAttacked;
 		if (mon.activeTurns !== undefined) pokemon.activeTurns = mon.activeTurns;
+	}
+	for (const [pokemon, mon] of mons.values()) {
+		if (pokemon.status !== toID(mon.status)) attempt(() => pokemon.clearStatus());
+		for (const boost in pokemon.boosts) pokemon.boosts[boost as BoostID] = mon.boosts[boost] || 0;
 	}
 	return { battle, mons };
 }
@@ -154,6 +163,7 @@ function moveValues(
 	});
 	values.accuracy = attempt(() => {
 		const move = prepare(targets[0]);
+		if (move.ohko) return undefined;
 		let accuracy = battle.runEvent('ModifyAccuracy', targets[0], pokemon, move, move.accuracy);
 		if (accuracy !== true) {
 			const boosts = (target: Pokemon) => battle.runEvent('ModifyBoost', target, null, null, { ...target.boosts });
@@ -163,7 +173,14 @@ function moveValues(
 			if (boost > 0) accuracy = battle.trunc(accuracy * (3 + boost) / 3);
 			if (boost < 0) accuracy = battle.trunc(accuracy * 3 / (3 - boost));
 		}
-		return move.alwaysHit ? true : battle.runEvent('Accuracy', targets[0], pokemon, move, accuracy);
+		if (
+			move.alwaysHit ||
+			(countsAs(battle.dex, 'Moves', move.id, 'toxic') && battle.gen >= 8 && pokemon.hasType('Poison')) ||
+			(move.target === 'self' && move.category === 'Status')
+		) {
+			return true;
+		}
+		return battle.runEvent('Accuracy', targets[0], pokemon, move, accuracy);
 	});
 	for (const target of targets) {
 		if (first.category !== 'Status') {
@@ -172,8 +189,9 @@ function moveValues(
 				const power = move.basePowerCallback ? move.basePowerCallback.call(battle, pokemon, target, move) : move.basePower;
 				return typeof power === 'number' ? battle.runEvent('BasePower', pokemon, target, move, power, true) : undefined;
 			});
-			if (typeof basePower === 'number') (values.basePower ||= {})[identOf(target)] = basePower;
+			if (typeof basePower === 'number' && basePower > 0) (values.basePower ||= {})[identOf(target)] = basePower;
 		}
+		if (first.category === 'Status' || first.damage || first.damageCallback || first.ohko) continue;
 		const effectiveness = attempt(() => {
 			const move = prepare(target);
 			return target.runImmunity(move) ? 2 ** target.runEffectiveness(move) : 0;
@@ -197,7 +215,7 @@ export function tooltipValues(q: TooltipQuery, format: Format): TooltipResult {
 		} else if (mon.speeds && pokemon.isActive) {
 			const speeds = attempt(() => Object.fromEntries(Object.entries(mon.speeds!).map(([range, speed]) => {
 				pokemon.storedStats.spe = speed;
-				return [range, pokemon.getStat('spe')];
+				return [range, pokemon.getStat('spe', true)];
 			})));
 			if (speeds) result.speed[ident] = speeds;
 		}
@@ -205,14 +223,18 @@ export function tooltipValues(q: TooltipQuery, format: Format): TooltipResult {
 	for (const [ident, [pokemon, mon]] of built.mons) {
 		if (!pokemon.isActive || pokemon.side !== mine) continue;
 		for (const moveid of mon.moves) {
-			const values = attempt(() => {
-				const { battle, mons } = build(q, format);
+			const [values, low] = [false, true].map(roll => attempt(() => {
+				const { battle, mons } = build(q, format, roll);
 				const self = mons.get(ident)![0];
 				const foes = self.foes();
 				const identOf = (target: Pokemon) => [...mons].find(([, [each]]) => each === target)![0];
 				return moveValues(battle, self, moveid, foes.length ? foes : [self], identOf);
-			});
-			if (values) (result.moves[ident] ||= {})[moveid] = values;
+			}));
+			if (!values || !low || values.type !== low.type || values.category !== low.category) continue;
+			for (const key of ['priority', 'accuracy', 'basePower', 'effectiveness'] as const) {
+				if (JSON.stringify(values[key]) !== JSON.stringify(low[key])) delete values[key];
+			}
+			(result.moves[ident] ||= {})[moveid] = values;
 		}
 	}
 	return result;
