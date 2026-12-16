@@ -2337,7 +2337,74 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		typeBoosts: { 1.2: ['Electric'] },
 		typeMessages: { "The attack took energy from the field!": ['Electric'] },
-		isNonstandard: 'Unobtainable',
+		fieldChange: {
+			shortcircuitfield: [
+				'aurawheel', 'iondeluge', 'gigavolthavoc', 'earthquake', 'bulldoze', 'magnitude', 'fissure', 'tectonicrage',
+				'selfdestruct', 'explosion', 'lightthatburnsthesky', 'discharge', 'overdrive',
+			],
+		},
+		changeMessage: {
+			"The field was broken!": [
+				'earthquake', 'bulldoze', 'magnitude', 'fissure', 'tectonicrage', 'selfdestruct', 'explosion',
+			],
+			"All the light was consumed!": ['lightthatburnsthesky'],
+			"The field shorted out!": ['aurawheel', 'iondeluge', 'gigavolthavoc', 'discharge', 'overdrive'],
+		},
+		gulpMissile: 'cramorantgorging',
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('lightmetal')) {
+				this.add('-message', `${pokemon.name}'s light body makes it nimble!`);
+				this.boost({ spe: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility('heavymetal')) {
+				this.add('-message', `${pokemon.name}'s heavy body is sturdy and unmoving!`);
+				this.boost({ def: 1, spe: -1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (!['motordrive', 'download'].includes(effect?.id)) return;
+			let stat: BoostID;
+			for (stat in boost) boost[stat]! *= 2;
+		},
+		onBasePowerPriority: 30,
+		onBasePower(basePower, source, target, move) {
+			if (move.typeChangerBoosted?.id === 'galvanize') this.chainModify(5, 4);
+			const modified = this.modify(basePower, this.event.modifier);
+			if (source.hasAbility('technician') && modified > 60 && modified <= 80) this.chainModify(1.5);
+		},
+		onModifyAtk(atk, source, target, move) {
+			if (source.hasAbility('steelworker') && move.type === 'Steel') return this.chainModify(4, 3);
+		},
+		onModifySpA(spa, source, target, move) {
+			if (source.hasAbility('steelworker') && move.type === 'Steel') return this.chainModify(4, 3);
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'autotomize')) move.boosts = { spe: 3 };
+			if (this.dex.countsAs('Moves', move.id, 'irondefense')) move.boosts = { def: 3 };
+			if (this.dex.countsAs('Moves', move.id, 'metalsound')) move.boosts = { spd: -3 };
+			if (this.dex.countsAs('Moves', move.id, 'shiftgear')) move.boosts = { atk: 2, spe: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'gearup')) {
+				move.onHitSide = function (side, source) {
+					const targets = side.allies().filter(target => target.hasAbility(['plus', 'minus']) &&
+						(!target.volatiles['maxguard'] || this.runEvent('TryHit', target, source, move)));
+					if (!targets.length) return false;
+					let didSomething = false;
+					for (const target of targets) {
+						didSomething = this.boost({ atk: 2, spa: 2 }, target, source, move, false, true) || didSomething;
+					}
+					return didSomething;
+				};
+			}
+		},
+		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'steelbeam' && target === source) return Math.round(target.maxhp / 4);
+		},
+		onAfterMove(source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'magnetrise') && this.lastSuccessfulMoveThisTurn === move.id &&
+				source.volatiles['magnetrise']) {
+				source.volatiles['magnetrise'].duration = 8;
+			}
+		},
 	},
 	shortcircuitfield: {
 		name: "Short-Circuit Field",
@@ -2373,6 +2440,24 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		typeMods: {
 			Electric: ['surf', 'muddywater', 'magnetbomb', 'gyroball', 'flashcannon', 'geargrind', 'steelbeam'],
 		},
+		fieldChange: {
+			factoryfield: [
+				'aurawheel', 'paraboliccharge', 'wildcharge', 'chargebeam', 'iondeluge', 'gigavolthavoc', 'discharge',
+				'overdrive', 'tidyup',
+			],
+		},
+		changeMessage: {
+			"SYSTEM ONLINE.": [
+				'aurawheel', 'paraboliccharge', 'wildcharge', 'chargebeam', 'iondeluge', 'gigavolthavoc', 'discharge',
+				'overdrive', 'tidyup',
+			],
+		},
+		changeCounter: { factoryfield: 2 },
+		counterIncreases: {
+			1: ['tidyup'],
+			2: ['aurawheel', 'paraboliccharge', 'wildcharge', 'chargebeam', 'iondeluge', 'gigavolthavoc', 'discharge', 'overdrive'],
+		},
+		counterMessages: { "Some junk was cleaned up!": ['tidyup'] },
 		gulpMissile: 'cramorantgorging',
 		onFieldStart() {
 			this.formatData.roll ||= 0;
@@ -2481,7 +2566,134 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		changeCounter: { none: 3 },
 		counterIncreases: { 1: ['tidyup'] },
 		counterMessages: { "Some junk was tidied up!": ['tidyup'] },
-		isNonstandard: 'Unobtainable',
+		onModifyCritRatio(critRatio, source, target) {
+			if (source.hasAbility('merciless') && source.isGrounded()) return 5;
+		},
+		onBasePower(basePower, source, target, move) {
+			if (source.hasAbility('toxicboost') && !['psn', 'tox'].includes(source.status) && source.isGrounded() &&
+				move.category === 'Physical') {
+				this.chainModify(1.5);
+			}
+			if (this.dex.countsAs('Moves', move.id, ['venoshock', 'barbbarrage']) && !['psn', 'tox'].includes(target.status)) {
+				this.chainModify(2);
+			}
+		},
+		onModifyMovePriority: -2,
+		onModifyMove(move, pokemon) {
+			if (pokemon.hasAbility('stench') &&
+				!this.dex.moves.get(move.id).secondaries?.some(secondary => secondary.volatileStatus === 'flinch')) {
+				for (const secondary of move.secondaries || []) {
+					if (secondary.volatileStatus === 'flinch') secondary.chance = 20;
+				}
+			}
+			if (this.dex.countsAs('Moves', move.id, 'venomdrench')) {
+				move.onHit = function (target, source) {
+					return !!this.boost({ atk: -1, spa: -1, spe: -1 }, target, source, move);
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'direclaw') && move.secondaries) move.secondaries[0].chance = 100;
+			if (this.dex.countsAs('Moves', move.id, ['gunkshot', 'sludgebomb', 'sludgewave', 'sludge', 'octazooka']) &&
+				move.secondaries) {
+				move.secondaries = [{
+					chance: move.secondaries[0].chance,
+					onHit(target, source) {
+						if (target.hasAbility(['poisonheal', 'toxicboost', 'immunity']) ||
+							(target.hasType(['Poison', 'Steel']) && !source.hasAbility('corrosion'))) {
+							target.trySetStatus('psn', source);
+						} else {
+							target.trySetStatus(this.sample(['brn', 'frz', 'par', 'psn']), source);
+						}
+					},
+				}];
+			}
+			if (this.dex.countsAs('Moves', move.id, 'swallow')) {
+				move.onHit = function (user) {
+					const layers = user.volatiles['stockpile']?.layers || 1;
+					const success = !!this.heal(this.modify(user.maxhp, [0.5, 1, 1][layers - 1]));
+					if (layers === 3) user.cureStatus();
+					if (!success) this.add('-fail', user, 'heal');
+					user.removeVolatile('stockpile');
+					return success || this.NOT_FAIL;
+				};
+			}
+		},
+		onDamagingHit(damage, target, source, move) {
+			if (source.hasAbility('corrosion') && target.hp && this.randomChance(1, 10)) {
+				target.trySetStatus(this.sample(['brn', 'psn', 'par', 'frz']), source, source.getAbility());
+			}
+			if (!this.checkMoveMakesContact(move, source, target) || !source.hp) return;
+			if (target.hasAbility('gooey')) source.trySetStatus('psn', target, target.getAbility());
+			if (target.hasAbility('poisonpoint') && this.randomChance(3, 7)) {
+				source.trySetStatus('psn', target, target.getAbility());
+			}
+			if (target.hasAbility('effectspore') && !source.status && source.runStatusImmunity('powder') &&
+				this.randomChance(3, 7)) {
+				const roll = this.random(30);
+				source.setStatus(roll < 11 ? 'slp' : roll < 21 ? 'par' : 'psn', target, target.getAbility());
+			}
+		},
+		onTryHealPriority: 1,
+		onTryHeal(damage, target, source, effect) {
+			if (['drain', 'leechseed', 'strengthsap'].includes(effect?.id) && source?.hasAbility('liquidooze')) return damage * 2;
+		},
+		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'leechseed') return damage * 2;
+		},
+		onFieldResidualOrder: 2,
+		onFieldResidual() {
+			const active = this.getAllActive().filter(pokemon => !pokemon.isSemiInvulnerable());
+			if (this.sides.some(side => side.sideConditions['stealthrock'])) {
+				this.add('-message', "The waste swallowed up the pointed stones!");
+				this.add('-message', "...Rocks spewed out from the ground below!");
+				for (const pokemon of active) {
+					if (!pokemon.side.sideConditions['stealthrock'] || pokemon.hasAbility('magicguard') ||
+						!this.dex.getImmunity('Rock', pokemon)) {
+						continue;
+					}
+					this.damage(Math.floor(pokemon.baseMaxhp / 4 * 2 ** this.dex.getEffectiveness('Rock', pokemon)), pokemon);
+				}
+				for (const side of this.sides) side.removeSideCondition('stealthrock');
+			}
+			if (this.sides.some(side => side.sideConditions['spikes'])) {
+				this.add('-message', "The waste swallowed up the spikes!");
+				this.add('-message', "...Stalagmites burst up from the ground!");
+				for (const pokemon of active) {
+					const layers = pokemon.side.sideConditions['spikes']?.layers;
+					if (!layers || !pokemon.hp || !pokemon.isGrounded() || pokemon.hasAbility('magicguard')) continue;
+					this.damage(Math.floor(layers * pokemon.baseMaxhp / 3), pokemon);
+				}
+				for (const side of this.sides) side.removeSideCondition('spikes');
+			}
+			if (this.sides.some(side => side.sideConditions['toxicspikes'])) {
+				this.add('-message', "The waste swallowed up the poison spikes!");
+				this.add('-message', "...Poison needles shot up from the ground!");
+				for (const pokemon of active) {
+					const layers = pokemon.side.sideConditions['toxicspikes']?.layers;
+					if (!layers || !pokemon.hp || !pokemon.isGrounded() || pokemon.hasAbility('magicguard') ||
+						pokemon.hasType(['Poison', 'Steel'])) {
+						continue;
+					}
+					this.damage(Math.floor(layers * pokemon.baseMaxhp / 8), pokemon);
+					if (pokemon.hp) pokemon.trySetStatus(layers > 1 ? 'tox' : 'psn', pokemon);
+				}
+				for (const side of this.sides) side.removeSideCondition('toxicspikes');
+			}
+			if (this.sides.some(side => side.sideConditions['stickyweb'])) {
+				this.add('-message', "The waste swallowed up the sticky web!");
+				this.add('-message', "...Sticky string shot out of the ground!");
+				for (const pokemon of active) {
+					if (pokemon.side.sideConditions['stickyweb'] && pokemon.hp) this.boost({ spe: -4 }, pokemon);
+				}
+				for (const side of this.sides) side.removeSideCondition('stickyweb');
+			}
+		},
+		onResidualOrder: 29,
+		onResidualSubOrder: 9,
+		onResidual(pokemon) {
+			if (pokemon.hasAbility('poisonheal') && !['psn', 'tox'].includes(pokemon.status) && pokemon.isGrounded()) {
+				this.heal(pokemon.baseMaxhp / 8, pokemon, pokemon, pokemon.getAbility());
+			}
+		},
 	},
 	beach: {
 		name: "Beach",
