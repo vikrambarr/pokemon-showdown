@@ -1113,6 +1113,85 @@ describe('Rejuvenation fields', () => {
 		});
 	});
 
+	describe('Volcanic Field', () => {
+		it('should burn grounded Pokémon by Fire effectiveness, and power Flash Fire, Well-Baked Body and Thermal Exchange', () => {
+			createBattle(['Initial Field = Volcanic Field'], [
+				[
+					{ species: 'Venusaur', ability: 'leafguard', moves: ['sleeptalk'] },
+					{ species: 'Arcanine', ability: 'flashfire', moves: ['sleeptalk'] },
+				],
+				[
+					{ species: 'Blissey', moves: ['sleeptalk'] },
+					{ species: 'Dachsbun', ability: 'wellbakedbody', moves: ['sleeptalk'] },
+					{ species: 'Baxcalibur', ability: 'thermalexchange', moves: ['sleeptalk'] },
+				],
+			]);
+			const venusaur = battle.p1.active[0];
+			const blissey = battle.p2.active[0];
+			battle.makeChoices('move sleeptalk', 'move sleeptalk');
+			assert(messages().includes('The Pokémon were burned by the field!'));
+			assert.equal(venusaur.hp, venusaur.maxhp - Math.floor(venusaur.maxhp / 2));
+			assert.equal(blissey.hp, blissey.maxhp - Math.floor(blissey.maxhp / 8));
+			battle.makeChoices('switch 2', 'switch 2');
+			assert(battle.p1.active[0].volatiles['flashfire']);
+			assert.fullHP(battle.p2.active[0]);
+			assert.equal(battle.p2.active[0].boosts.def, 1);
+			battle.makeChoices('move sleeptalk', 'switch 3');
+			const baxcalibur = battle.p2.active[0];
+			assert.equal(baxcalibur.hp, baxcalibur.maxhp - Math.floor(baxcalibur.maxhp / 8));
+			assert.equal(baxcalibur.boosts.atk, 1);
+		});
+
+		it('should power Blaze and Flare Boost, raise Magma Armor and Steam Engine, break Ice Face and prevent freezing', () => {
+			createBattle(['Initial Field = Volcanic Field'], [
+				[
+					{ species: 'Camerupt', ability: 'magmaarmor', moves: ['ember'] },
+					{ species: 'Coalossal', ability: 'steamengine', moves: ['sleeptalk'] },
+				],
+				[{ species: 'Eiscue', ability: 'iceface', moves: ['sleeptalk'] }, { species: 'Blissey', moves: ['sleeptalk'] }],
+			]);
+			const camerupt = battle.p1.active[0];
+			assert.equal(camerupt.boosts.def, 1);
+			assert.equal(battle.p2.active[0].species.name, 'Eiscue-Noice');
+			camerupt.setAbility('blaze');
+			const attack = record('ModifySpA');
+			battle.makeChoices('move ember', 'switch 2');
+			close(attack[0], 1.5);
+			camerupt.setAbility('flareboost');
+			const basePower = record('BasePower');
+			battle.makeChoices('move ember', 'move sleeptalk');
+			close(basePower[0], 2.25);
+			battle.makeChoices('switch 2', 'move sleeptalk');
+			const coalossal = battle.p1.active[0];
+			battle.makeChoices('move sleeptalk', 'move sleeptalk');
+			assert.equal(coalossal.boosts.spe, 1);
+			assert.false(coalossal.setStatus('frz'));
+		});
+
+		it('should melt snow, strengthen Smokescreen and Fire Spin, spare Raging Fury from confusion and snuff out in rain', () => {
+			createBattle(['Initial Field = Volcanic Field'], [
+				[{ species: 'Mew', moves: ['snowscape', 'smokescreen', 'firespin', 'raindance'] }],
+				[{ species: 'Blissey', moves: ['softboiled', 'ragingfury'] }],
+			], { forceRandomChance: true });
+			const blissey = battle.p2.active[0];
+			battle.makeChoices('move snowscape', 'move softboiled');
+			assert(messages().includes('The snow melted away.'));
+			assert.equal(battle.field.weather, '');
+			battle.makeChoices('move smokescreen', 'move softboiled');
+			assert.equal(blissey.boosts.accuracy, -2);
+			const trap = record('Damage', (damage, target, source, effect) => effect.id === 'partiallytrapped' && damage);
+			battle.makeChoices('move firespin', 'move softboiled');
+			assert.equal(trap.find(Boolean), blissey.baseMaxhp / 6);
+			do {
+				battle.makeChoices('move smokescreen', 'move ragingfury');
+			} while (blissey.volatiles['lockedmove']);
+			assert.false(blissey.volatiles['confusion']);
+			battle.makeChoices('move raindance', 'move softboiled');
+			assert(messages().includes('The rain snuffed out the flame!'));
+			assert.deepEqual(fields(), ['cave']);
+		});
+	});
+
 	describe('Dark Crystal Cavern', () => {
 		it('should raise Dark and Ghost defenses and Prism Armor, and shield Shadow Shield from super effective hits', () => {
 			createBattle(['Initial Field = Dark Crystal Cavern'], [

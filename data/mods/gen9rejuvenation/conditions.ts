@@ -1236,7 +1236,94 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The sand snuffed out the flame!": ['sandtomb', 'continentalcrush'],
 		},
 		statusShields: ['burningbulwark'],
-		isNonstandard: 'Unobtainable',
+		onFieldStart() {
+			if (!['hail', 'snowscape'].includes(this.field.weather)) return;
+			this.add('-message', this.field.weather === 'hail' ? "The hail melted away!" : "The snow melted away!");
+			this.field.clearWeather();
+		},
+		onSetWeather(target, source, weather) {
+			if (!['hail', 'snowscape'].includes(weather.id)) return;
+			this.add('-message', weather.id === 'hail' ? "The hail melted away." : "The snow melted away.");
+			return false;
+		},
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('magmaarmor')) this.boost({ def: 1 }, pokemon, pokemon, pokemon.getAbility());
+		},
+		onSwitchIn(pokemon) {
+			if (pokemon.species.id === 'eiscue' && pokemon.hasAbility('iceface')) {
+				pokemon.formeChange('Eiscue-Noice', pokemon.getAbility(), true);
+			}
+		},
+		onBasePower(basePower, source, target, move) {
+			if (source.hasAbility('flareboost') && source.status !== 'brn' && move.category === 'Special') this.chainModify(1.5);
+		},
+		onModifyAtk(atk, source, target, move) {
+			if (source.hasAbility('blaze') && move.type === 'Fire' && source.hp > source.maxhp / 3) this.chainModify(1.5);
+		},
+		onModifySpA(atk, source, target, move) {
+			if (source.hasAbility('blaze') && move.type === 'Fire' && source.hp > source.maxhp / 3) this.chainModify(1.5);
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'smokescreen')) move.boosts = { accuracy: -2 };
+		},
+		onSetStatus(status) {
+			if (status.id === 'frz') return false;
+		},
+		onTryAddVolatile(status, target, source, effect) {
+			if (status.id === 'confusion' && effect?.id === 'lockedmove' &&
+				this.dex.countsAs('Moves', target.volatiles['lockedmove'].move, 'ragingfury')) {
+				return null;
+			}
+		},
+		onDamage(damage, target, source, effect) {
+			const trap = target.volatiles['partiallytrapped'];
+			if (effect?.id === 'partiallytrapped' && this.dex.countsAs('Moves', trap.sourceEffect.id, 'firespin')) {
+				return target.baseMaxhp / (trap.boundDivisor === 8 ? 6 : 4);
+			}
+		},
+		onWeather(target) {
+			if (!this.field.isWeather(['raindance', 'primordialsea', 'sandstorm'])) return;
+			this.add('-message', this.field.isWeather('sandstorm') ?
+				"The sand snuffed out the flame!" : "The rain snuffed out the flame!");
+			this.field.addPseudoWeather('cave', target, this.effect);
+		},
+		onFieldResidualOrder: 2,
+		onFieldResidual() {
+			let burned = false;
+			for (const pokemon of this.getAllActive()) {
+				if (pokemon.hasAbility('flashfire') && !pokemon.volatiles['flashfire']) pokemon.addVolatile('flashfire');
+				if (!pokemon.isGrounded() || pokemon.hasType('Fire') || pokemon.volatiles['aquaring'] ||
+					pokemon.volatiles['dig'] || pokemon.volatiles['dive'] ||
+					pokemon.hasAbility([
+						'flareboost', 'magmaarmor', 'flamebody', 'flashfire', 'waterveil', 'magicguard', 'heatproof', 'waterbubble',
+					])) {
+					continue;
+				}
+				if (pokemon.hasAbility('wellbakedbody')) {
+					this.boost({ def: 1 }, pokemon, pokemon, pokemon.getAbility());
+					continue;
+				}
+				if (!burned) this.add('-message', "The Pokémon were burned by the field!");
+				burned = true;
+				const multiplier = 2 ** this.dex.getEffectiveness('Fire', pokemon) * (pokemon.volatiles['tarshot'] ? 2 : 1) *
+					(pokemon.hasAbility(['leafguard', 'icebody', 'fluffy', 'grasspelt']) ? 2 : 1);
+				this.damage(Math.floor(pokemon.baseMaxhp / 8 * multiplier), pokemon, null, this.effect);
+				if (pokemon.hp && pokemon.hasAbility('thermalexchange')) {
+					this.boost({ atk: 1 }, pokemon, pokemon, pokemon.getAbility());
+				}
+			}
+		},
+		onResidualOrder: 28,
+		onResidual(pokemon) {
+			if (pokemon.hasAbility('steamengine') && pokemon.activeTurns) this.boost({ spe: 1 }, pokemon, pokemon);
+			if (pokemon.species.id === 'eiscue' && pokemon.hasAbility('iceface')) {
+				pokemon.formeChange('Eiscue-Noice', pokemon.getAbility(), true);
+			}
+			if (pokemon.moveThisTurn === 'burnup') {
+				pokemon.setType(pokemon.species.types);
+				this.add('-start', pokemon, 'typechange', pokemon.getTypes().join('/'), '[silent]');
+			}
+		},
 	},
 	swampfield: {
 		name: "Swamp Field",
