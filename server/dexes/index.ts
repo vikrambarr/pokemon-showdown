@@ -997,6 +997,8 @@ export function formatDetails(formatid: string, draft?: AnyObject) {
 	const loaded = formatOwner(id);
 	const saved = loaded?.formats.get(id);
 	if (!loaded || !saved) return null;
+	const broken = loaded.stale.find(message => message.startsWith(`${saved.name} doesn't work: `));
+	if (broken && !draft) throw new Chat.ErrorMessage(broken);
 	const data = draft ? validateFormat(loaded, { name: saved.name, ...draft }, saved) : saved;
 	const key = `${loaded.data.hash}:${loaded.row.name}:${JSON.stringify(data)}`;
 	if (formatDetailsCache.get(id)?.key === key) return formatDetailsCache.get(id)!.details;
@@ -1398,7 +1400,7 @@ export function searchFormats(text: string, account: string | null) {
 	for (const loaded of currentDexes().values()) {
 		if (!listed(loaded, account)) continue;
 		for (const [formatid, data] of loaded.formats) {
-			if (!formatid.includes(query)) continue;
+			if (!formatid.includes(query) || !Dex.formats.get(formatid).exists) continue;
 			found.push({
 				id: formatid, name: Dex.formats.get(formatid).name, dexid: loaded.row.dexid, dex: loaded.row.name,
 				...(laddered(loaded, data) ? { ladder: true } : {}),
