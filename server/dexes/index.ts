@@ -490,8 +490,9 @@ function releaseEngines(loaded: LoadedDex) {
 
 export function register(loaded: LoadedDex) {
 	for (const [formatid, data] of loaded.formats) {
-		Dex.formats.rulesetCache.set(formatid, buildFormat(formatDex(loaded, data), formatData(loaded, data, formatid)));
 		formatDexes.set(formatid, loaded.row.dexid);
+		if (loaded.stale.some(message => message.startsWith(`${data.name} doesn't work: `))) continue;
+		Dex.formats.rulesetCache.set(formatid, buildFormat(formatDex(loaded, data), formatData(loaded, data, formatid)));
 	}
 }
 

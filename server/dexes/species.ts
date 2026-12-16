@@ -74,7 +74,7 @@ function number(value: unknown, field: string, integer = false) {
 }
 
 function text(value: unknown, field: string) {
-	if (typeof value !== 'string' || !value.trim() || /\p{Cc}/u.test(value)) {
+	if (typeof value !== 'string' || !value.trim() || /\p{Cc}/u.test(value.trim())) {
 		throw new Chat.ErrorMessage(`"${field}" must be some text on one line.`);
 	}
 	return value.trim();
