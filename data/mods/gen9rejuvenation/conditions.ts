@@ -4040,7 +4040,103 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The evil spirits have been forced back!": ['flash', 'dazzlinggleam'],
 		},
 		keepBackup: ['flash', 'dazzlinggleam'],
-		isNonstandard: 'Unobtainable',
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('rattled')) this.boost({ spe: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (!pokemon.hasAbility('shadowtag')) return;
+			for (const foe of pokemon.foes()) {
+				if (foe.item) this.add('-item', foe, foe.getItem().name, '[from] ability: Shadow Tag', `[of] ${pokemon}`);
+			}
+		},
+		onNegateImmunity(pokemon, type) {
+			if (type === 'Ghost' && pokemon.hasType('Normal')) return false;
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			if (type === 'Ghost' && this.dex.countsAs('Moves', move.id, 'spiritbreak')) return 1;
+		},
+		onBasePower(basePower, source, target, move) {
+			if (source.allies().some(ally => ally.hasAbility('powerspot'))) this.chainModify(15, 13);
+			if (this.dex.countsAs('Moves', move.id, 'infernalparade') && !target.status && !target.hasAbility('comatose')) {
+				this.chainModify(2);
+			}
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (!['grimneigh', 'asonespectrier'].includes(effect?.id)) return;
+			let stat: BoostID;
+			for (stat in boost) boost[stat]! *= 2;
+		},
+		onModifyMove(move, pokemon) {
+			if (this.dex.countsAs('Moves', move.id, 'bittermalice')) {
+				move.secondaries = [{ chance: 100, boosts: { atk: -1, spa: -1 } }];
+			}
+			if (this.dex.countsAs('Moves', move.id, 'scaryface')) move.boosts = { spe: -3 };
+			if (this.dex.countsAs('Moves', move.id, 'lick')) move.secondaries = [{ chance: 100, status: 'par' }];
+			if (this.dex.countsAs('Moves', move.id, 'ominouswind')) {
+				move.secondaries = [{ chance: 20, self: { boosts: { atk: 1, def: 1, spa: 1, spd: 1, spe: 1 } } }];
+			}
+			if (this.dex.countsAs('Moves', move.id, ['meanlook', 'firespin'])) move.target = 'allAdjacentFoes';
+			if (this.dex.countsAs('Moves', move.id, 'destinybond')) move.onPrepareHit = undefined;
+			if (this.dex.countsAs('Moves', move.id, 'curse') && pokemon.hasType('Ghost')) {
+				move.onHit = function (target, source) {
+					this.directDamage(source.maxhp / 4, source, source);
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'spite')) {
+				move.onHit = function (target) {
+					const last = target.lastMove;
+					if (!last || last.isZ) return false;
+					const ppDeducted = target.deductPP(last.id, 6);
+					if (!ppDeducted) return false;
+					this.add('-activate', target, 'move: Spite', last.name, ppDeducted);
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'nightshade')) {
+				move.damageCallback = function (source) {
+					return Math.floor(source.level * 1.5);
+				};
+			}
+		},
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, ['shadowforce', 'phantomforce'])) {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
+		},
+		onAfterMove(source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'magicpowder') && this.lastSuccessfulMoveThisTurn === move.id && target?.hp) {
+				target.trySetStatus('slp', source, move);
+			}
+		},
+		onDamagingHit(damage, target, source, move) {
+			if (!source.hp) return;
+			if (target.hasAbility('perishbody') && this.checkMoveMakesContact(move, source, target) &&
+				!source.volatiles['trapped']) {
+				source.addVolatile('trapped', target, target.getAbility(), 'trapper');
+				this.add('-message', `${source.name} can no longer escape!`);
+			}
+			if (target.hasAbility('cursedbody') && !target.hp && !source.volatiles['disable'] && !move.flags['futuremove'] &&
+				move.id !== 'struggle') {
+				source.addVolatile('disable', target);
+			}
+		},
+		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'nightmare') return target.baseMaxhp / 3;
+			const trap = target.volatiles['partiallytrapped'];
+			if (effect?.id === 'partiallytrapped' && this.dex.countsAs('Moves', trap.sourceEffect.id, 'firespin')) {
+				return target.baseMaxhp / (trap.boundDivisor === 8 ? 6 : 4);
+			}
+		},
+		onResidualOrder: 29,
+		onResidualSubOrder: 9,
+		onResidual(pokemon) {
+			if (pokemon.hasAbility('wanderingspirit')) this.boost({ spe: -1 }, pokemon, pokemon, pokemon.getAbility());
+			if ((pokemon.status === 'slp' || pokemon.hasAbility('comatose')) && !pokemon.hasType('Ghost') &&
+				!pokemon.hasAbility('magicguard')) {
+				this.add('-message', `${pokemon.name}'s dream is corrupted by the evil spirits!`);
+				this.damage(pokemon.baseMaxhp / 16, pokemon);
+			}
+		},
 	},
 	corruptedcave: {
 		name: "Corrupted Cave",
@@ -4279,7 +4375,121 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The hellish landscape was doused of its fire!": ['glaciate'],
 			"The hellish landscape was purified!": ['judgment', 'originpulse', 'purify'],
 		},
-		isNonstandard: 'Unobtainable',
+		onFieldStart() {
+			if (!['hail', 'snowscape', 'raindance'].includes(this.field.weather)) return;
+			this.add('-message', this.field.weather === 'hail' ? "The hail melted away!" :
+				this.field.weather === 'raindance' ? "The rain evaporated!" : "The snow melted away!");
+			this.field.clearWeather();
+		},
+		onSetWeather(target, source, weather) {
+			if (!['hail', 'snowscape', 'raindance'].includes(weather.id)) return;
+			this.add('-message', weather.id === 'hail' ? "The hail melted away." :
+				weather.id === 'raindance' ? "The rain evaporated." : "The snow melted away.");
+			return false;
+		},
+		onEntry(pokemon) {
+			if (pokemon.hasAbility(['magmaarmor', 'flamebody', 'desolateland'])) {
+				this.boost({ def: 1, spd: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+		},
+		onSwitchIn(pokemon) {
+			if (pokemon.species.id === 'eiscue' && pokemon.hasAbility('iceface')) {
+				pokemon.formeChange('Eiscue-Noice', pokemon.getAbility(), true);
+			}
+		},
+		onTrapPokemon(pokemon) {
+			if (pokemon.status === 'slp' && pokemon.foes().some(foe => foe.hasAbility('baddreams'))) pokemon.tryTrap();
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			if (move.id === 'stealthrock') return this.dex.getEffectiveness('Fire', type);
+			if (move.type === 'Fire' && type === 'Ghost') return 1;
+			if (target?.hasItem('souldew') && ['Latias', 'Latios'].includes(target.baseSpecies.baseSpecies) &&
+				['Ghost', 'Dark'].includes(move.type)) {
+				return type === target.getTypes()[0] ? -1 : 0;
+			}
+		},
+		onTryHit(target, source, move) {
+			if (move.type === 'Fire' && target !== source && target.hasAbility('magmaarmor') && !this.suppressingAbility(target)) {
+				this.add('-immune', target, '[from] ability: Magma Armor');
+				return null;
+			}
+		},
+		onBasePower(basePower, source, target, move) {
+			if (source.hasAbility('flareboost') && source.status !== 'brn' && move.category === 'Special') this.chainModify(1.5);
+			if (this.dex.countsAs('Moves', move.id, 'hex') && !target.status && !target.hasAbility('comatose')) {
+				this.chainModify(2);
+			}
+		},
+		onModifyAtk(atk, source, target, move) {
+			if (source.hasAbility('blaze') && move.type === 'Fire' && source.hp > source.maxhp / 3) this.chainModify(1.5);
+		},
+		onModifySpA(atk, source, target, move) {
+			if (source.hasAbility('blaze') && move.type === 'Fire' && source.hp > source.maxhp / 3) this.chainModify(1.5);
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'nastyplot')) move.boosts = { spa: 3 };
+			if (this.dex.countsAs('Moves', move.id, 'infernalparade')) move.secondaries = [{ chance: 100, status: 'brn' }];
+		},
+		onDamagingHit(damage, target, source, move) {
+			if (!target.hasAbility('perishbody') || !this.checkMoveMakesContact(move, source, target) || !source.hp) return;
+			if (!source.volatiles['trapped']) {
+				source.addVolatile('trapped', target, target.getAbility(), 'trapper');
+				this.add('-message', `${source.name} can no longer escape!`);
+			}
+			for (const pokemon of [source, target]) {
+				if (pokemon.volatiles['perishsong']?.duration === 4) pokemon.volatiles['perishsong'].duration = 2;
+			}
+		},
+		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'baddreams') return target.baseMaxhp / 4;
+		},
+		onFieldResidualOrder: 2,
+		onFieldResidual() {
+			let burned = false;
+			for (const pokemon of this.getAllActive()) {
+				if (pokemon.hasAbility('flashfire') && !pokemon.volatiles['flashfire']) pokemon.addVolatile('flashfire');
+				if (!pokemon.isGrounded() || pokemon.hasType('Fire') || pokemon.volatiles['aquaring'] ||
+					pokemon.volatiles['dig'] || pokemon.volatiles['dive'] ||
+					pokemon.hasAbility([
+						'flareboost', 'magmaarmor', 'flamebody', 'flashfire', 'waterveil', 'magicguard', 'heatproof', 'waterbubble',
+					])) {
+					continue;
+				}
+				if (pokemon.hasAbility('wellbakedbody')) {
+					this.boost({ def: 1 }, pokemon, pokemon, pokemon.getAbility());
+					continue;
+				}
+				if (!burned) this.add('-message', "The Pokémon were burned by the field!");
+				burned = true;
+				const multiplier = 2 ** this.dex.getEffectiveness('Fire', pokemon) * (pokemon.volatiles['tarshot'] ? 2 : 1) *
+					(pokemon.hasAbility(['leafguard', 'icebody', 'fluffy', 'grasspelt']) ? 2 : 1);
+				this.damage(Math.floor(pokemon.baseMaxhp / 8 * multiplier), pokemon, null, this.effect);
+				if (pokemon.hp && pokemon.hasAbility('thermalexchange')) {
+					this.boost({ atk: 1 }, pokemon, pokemon, pokemon.getAbility());
+				}
+			}
+		},
+		onResidualOrder: 29,
+		onResidualSubOrder: 9,
+		onResidual(pokemon) {
+			if (pokemon.hasAbility('steamengine') && pokemon.activeTurns) this.boost({ spe: 1 }, pokemon, pokemon);
+			if (pokemon.species.id === 'eiscue' && pokemon.hasAbility('iceface')) {
+				pokemon.formeChange('Eiscue-Noice', pokemon.getAbility(), true);
+			}
+			if (pokemon.moveThisTurn === 'burnup') {
+				pokemon.setType(pokemon.species.types);
+				this.add('-start', pokemon, 'typechange', pokemon.getTypes().join('/'), '[silent]');
+			}
+			if (pokemon.hasAbility('magicguard')) return;
+			if (pokemon.volatiles['healblock']) {
+				this.add('-message', `${pokemon.name}'s Heal Block is draining its health!`);
+				this.damage(pokemon.baseMaxhp / 16, pokemon);
+			}
+			if (pokemon.volatiles['torment']) {
+				this.add('-message', `${pokemon.name} is hurt by Torment!`);
+				this.damage(pokemon.baseMaxhp / 8, pokemon);
+			}
+		},
 	},
 	concertvenue1: {
 		name: "Concert Venue 1",
