@@ -15,8 +15,12 @@ declare module '../../../sim/dex-conditions' {
 		moveMessages?: { [message: string]: string[] };
 		accuracyMods?: { [accuracy: string]: string[] };
 		typeMods?: { [type: string]: string[] };
+		typeAddOns?: { [type: string]: string[] };
 		typeBoosts?: { [multiplier: string]: string[] };
 		typeMessages?: { [message: string]: string[] };
+		flagBoosts?: { [multiplier: string]: string[] };
+		flagMessages?: { [message: string]: string[] };
+		statusShields?: string[];
 		fieldChange?: { [field: string]: string[] };
 		changeMessage?: { [message: string]: string[] };
 	}
@@ -64,6 +68,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The chess piece slammed forward!": CHESS_MOVES,
 		},
 		typeMods: { Rock: CHESS_MOVES },
+		statusShields: ['kingsshield', 'obstruct'],
 		onSwitchIn(pokemon) {
 			const piece = ({
 				pawn: "became a Pawn and stormed up the board!",
@@ -161,12 +166,6 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (move.ohko && target.m.piece === 'pawn') {
 				this.add('-immune', target);
 				return null;
-			}
-			if (move.category === 'Status' && target !== source &&
-				(target.volatiles['kingsshield'] || target.volatiles['obstruct']) &&
-				!this.checkMoveBypassesProtect(move, source, target)) {
-				this.add('-activate', target, 'move: Protect');
-				return this.NOT_FAIL;
 			}
 		},
 		onDamagePriority: -29,
@@ -395,6 +394,37 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				else target.trySetStatus(effect, source);
 			},
 		},
+		damageMods: {
+			1.3: [
+				'aurorabeam', 'signalbeam', 'flashcannon', 'dazzlinggleam', 'mirrorshot', 'mirrorbeam', 'technoblast',
+				'doomdesire', 'doomdummy', 'moongeistbeam', 'photongeyser', 'menacingmoonrazemaelstrom', 'luminacrash',
+			],
+			1.5: [
+				'powergem', 'diamondstorm', 'ancientpower', 'judgment', 'rocksmash', 'rocktomb', 'strength',
+				'rockclimb', 'multiattack', 'prismaticlaser', 'lusterpurge', 'terastarstorm',
+			],
+		},
+		moveMessages: {
+			"The crystals' light strengthened the attack!": [
+				'aurorabeam', 'signalbeam', 'flashcannon', 'lusterpurge', 'dazzlinggleam', 'mirrorshot', 'mirrorbeam',
+				'technoblast', 'doomdummy', 'moongeistbeam', 'photongeyser', 'prismaticlaser',
+				'menacingmoonrazemaelstrom', 'luminacrash', 'terastarstorm',
+			],
+			"The crystals strengthened the attack!": [
+				'powergem', 'diamondstorm', 'ancientpower', 'judgment', 'rocksmash', 'rocktomb', 'strength',
+				'rockclimb', 'multiattack',
+			],
+		},
+		typeBoosts: { 1.5: ['Rock', 'Dragon'] },
+		typeMessages: {
+			"The crystals charged the attack!": ['Rock'],
+			"The crystal energy strengthened the attack!": ['Dragon'],
+		},
+		fieldChange: { darkcrystalcavern: ['darkpulse', 'darkvoid', 'nightdaze', 'lightthatburnsthesky'] },
+		changeMessage: {
+			"The crystals' light was warped by the darkness!": ['darkpulse', 'darkvoid', 'nightdaze'],
+			"The crystals' light was consumed!": ['lightthatburnsthesky'],
+		},
 		isNonstandard: 'Unobtainable',
 		onFieldStart(field, source, effect) {
 			if (effect?.id !== 'darkcrystalcavern' || !this.field.weatherState.duration) return;
@@ -414,6 +444,49 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		introMessage: "The snow glows white on the mountain...",
 		naturePower: 'avalanche',
 		secretPower: { chance: 30, status: 'frz' },
+		damageMods: {
+			2: ['icywind'],
+			1.5: [
+				'vitalthrow', 'circlethrow', 'stormthrow', 'ominouswind', 'silverwind', 'twister', 'razorwind',
+				'fairywind', 'avalanche', 'powdersnow', 'hypervoice', 'glaciate', 'mountaingale', 'bittermalice',
+				'gust', 'chillingwater',
+			],
+			0.5: ['scald', 'steameruption', 'hydrosteam'],
+		},
+		accuracyMods: { 0: ['thunder'] },
+		moveMessages: {
+			"{1} was thrown partway down the mountain!": ['vitalthrow', 'circlethrow', 'stormthrow'],
+			"The mountain winds strengthened the attack!": [
+				'ominouswind', 'silverwind', 'twister', 'razorwind', 'fairywind', 'mountaingale', 'gust',
+			],
+			"The snow strengthened the attack!": ['avalanche', 'powdersnow', 'bittermalice', 'chillingwater'],
+			"The cold softened the attack...": ['scald', 'steameruption', 'hydrosteam'],
+			"The frigid wind strengthened the attack!": ['icywind'],
+			"Yodelayheehoo~": ['hypervoice'],
+		},
+		typeAddOns: { Ice: ['Rock'] },
+		typeBoosts: { 1.5: ['Rock', 'Ice', 'Flying'], 0.5: ['Fire'] },
+		typeMessages: {
+			"The snowy mountain strengthened the attack!": ['Rock', 'Ice'],
+			"The open air strengthened the attack!": ['Flying'],
+			"The cold softened the attack!": ['Fire'],
+		},
+		fieldChange: {
+			mountain: [
+				'heatwave', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown', 'incinerate',
+				'infernooverdrive', 'burningjealousy', 'ragingfury',
+			],
+			volcanictop: ['eruption', 'magmadrift'],
+			skyfield: ['fly', 'bounce'],
+		},
+		changeMessage: {
+			"The snow melted away!": [
+				'heatwave', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown', 'incinerate',
+				'infernooverdrive', 'burningjealousy', 'ragingfury',
+			],
+			"The mountain erupted!": ['eruption', 'magmadrift'],
+			"The battle was taken to the skies!": ['fly', 'bounce'],
+		},
 		isNonstandard: 'Unobtainable',
 	},
 	skyfield: {
@@ -422,6 +495,36 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		introMessage: "The sky is filled with clouds.",
 		naturePower: 'skyattack',
 		secretPower: { chance: 30, volatileStatus: 'confusion' },
+		damageMods: {
+			0: ['earthquake', 'magnitude', 'bulldoze', 'dig', 'rototiller', 'spikes', 'toxicspikes', 'stickyweb'],
+			1.5: [
+				'icywind', 'silverwind', 'ominouswind', 'fairywind', 'aeroblast', 'flyingpress', 'skyuppercut',
+				'thundershock', 'thunderbolt', 'steelwing', 'dragondarts', 'gravapple', 'dragonascent', 'thunder',
+				'twister', 'razorwind', 'dive', 'esperwing', 'bleakwindstorm',
+			],
+			1.3: ['springtidestorm', 'wildboltstorm', 'sandsearstorm'],
+		},
+		accuracyMods: { 0: ['thunder', 'hurricane'] },
+		moveMessages: {
+			"The open skies strengthened the attack!": [
+				'icywind', 'silverwind', 'ominouswind', 'fairywind', 'aeroblast', 'flyingpress', 'skyuppercut',
+				'thundershock', 'thunderbolt', 'steelwing', 'dragondarts', 'gravapple', 'dragonascent', 'thunder',
+				'twister', 'razorwind', 'dive', 'esperwing', 'springtidestorm', 'wildboltstorm', 'sandsearstorm',
+				'bleakwindstorm',
+			],
+			"But there is no solid ground!": [
+				'earthquake', 'magnitude', 'bulldoze', 'dig', 'rototiller', 'spikes', 'toxicspikes', 'stickyweb',
+			],
+		},
+		typeMods: { Flying: ['dive', 'twister'] },
+		typeBoosts: { 1.5: ['Flying'] },
+		typeMessages: { "The open air strengthened the attack!": ['Flying'] },
+		fieldChange: { mountain: ['gravity', 'ingrain', 'thousandarrows', 'smackdown', 'gravapple'] },
+		changeMessage: {
+			"The battle has been brought down to the mountains!": [
+				'gravity', 'ingrain', 'thousandarrows', 'smackdown', 'gravapple',
+			],
+		},
 		isNonstandard: 'Unobtainable',
 	},
 	volcanictop: {
@@ -430,6 +533,46 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		introMessage: "The mountain could erupt any time!",
 		naturePower: 'eruption',
 		secretPower: { chance: 30, status: 'brn' },
+		damageMods: {
+			1.5: [
+				'ominouswind', 'silverwind', 'razorwind', 'icywind', 'gust', 'twister', 'smog', 'clearsmog',
+				'precipiceblades', 'thunder', 'scald', 'steameruption', 'infernalparade', 'hydrosteam',
+			],
+			1.2: ['eruption', 'heatwave', 'magmastorm', 'lavaplume', 'magmadrift'],
+			0.5: [
+				'surf', 'muddywater', 'waterpledge', 'waterspout', 'hydropump', 'sparklingaria', 'hydrovortex',
+				'oceanicoperetta',
+			],
+		},
+		accuracyMods: { 0: ['thunder'] },
+		moveMessages: {
+			"The field super-heated the attack!": [
+				'scald', 'steameruption', 'ominouswind', 'silverwind', 'razorwind', 'icywind', 'gust', 'twister',
+				'smog', 'clearsmog', 'precipiceblades',
+			],
+			"The field powers up the flaming attacks!": [
+				'eruption', 'heatwave', 'magmastorm', 'lavaplume', 'magmadrift', 'infernalparade',
+			],
+			"The field powers up the attack!": ['thunder'],
+		},
+		typeMods: {
+			Fire: [
+				'ominouswind', 'silverwind', 'razorwind', 'icywind', 'gust', 'twister', 'smog', 'clearsmog',
+				'precipiceblades', 'explosion', 'selfdestruct', 'dig', 'dive', 'seismictoss', 'magnetbomb', 'eggbomb',
+			],
+		},
+		typeAddOns: { Fire: ['Rock'] },
+		typeBoosts: { 0.5: ['Ice'], 1.5: ['Fire', 'Rock', 'Flying'] },
+		typeMessages: {
+			"The extreme heat softened the attack...": ['Ice'],
+			"The attack was super-heated!": ['Fire'],
+			"The mountain strengthened the attack!!": ['Flying'],
+		},
+		fieldChange: { skyfield: ['fly', 'bounce'], mountain: ['blizzard', 'glaciate', 'subzeroslammer'] },
+		changeMessage: {
+			"The battle was taken to the skies!": ['fly', 'bounce'],
+			"The field cooled off!": ['blizzard', 'glaciate', 'subzeroslammer'],
+		},
 		isNonstandard: 'Unobtainable',
 	},
 	cave: {
@@ -438,6 +581,1747 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		introMessage: "The cave echoes dully...",
 		naturePower: 'rocktomb',
 		secretPower: { chance: 30, volatileStatus: 'flinch' },
+		damageMods: { 0: ['skydrop'], 1.5: ['rocktomb', 'drumbeating', 'hyperdrill', 'drillrun'] },
+		moveMessages: {
+			"...Piled on!": ['rocktomb'],
+			"Tunneled through!": ['drillrun', 'hyperdrill'],
+			"ECHO-Echo-echo!": ['drumbeating'],
+			"The cave's low ceiling makes flying high impossible...": ['skydrop'],
+		},
+		typeBoosts: { 1.5: ['Rock'] },
+		typeMessages: { "The cavern strengthened the attack!": ['Rock'] },
+		flagBoosts: { 1.5: ['sound'] },
+		flagMessages: { "ECHO-Echo-echo!": ['sound'] },
+		fieldChange: {
+			crystalcavern: ['powergem', 'diamondstorm', 'terastarstorm'],
+			corruptedcave: ['sludgewave', 'aciddownpour'],
+		},
+		changeMessage: {
+			"The cave was littered with crystals!": ['powergem', 'diamondstorm'],
+			"The cave was corrupted!": ['sludgewave', 'aciddownpour'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	electricterrainfield: {
+		name: "Electric Terrain Field",
+		mimicry: 'Electric',
+		introMessage: "The field is hyper-charged!",
+		naturePower: 'thunderbolt',
+		secretPower: { chance: 30, status: 'par' },
+		damageMods: {
+			2: ['magnetbomb'],
+			1.5: [
+				'explosion', 'selfdestruct', 'hurricane', 'surf', 'smackdown', 'muddywater', 'thousandarrows',
+				'wildboltstorm', 'hydrovortex',
+			],
+		},
+		moveMessages: {
+			"The explosion became hyper-charged!": ['explosion', 'selfdestruct'],
+			"The attack became hyper-charged!": [
+				'hurricane', 'surf', 'smackdown', 'hydrovortex', 'muddywater', 'thousandarrows', 'wildboltstorm',
+			],
+			"The attack powered up!": ['magnetbomb'],
+		},
+		typeMods: {
+			Electric: [
+				'explosion', 'selfdestruct', 'smackdown', 'surf', 'muddywater', 'hurricane', 'thousandarrows',
+				'hydrovortex',
+			],
+		},
+		fieldChange: { none: ['tectonicrage'] },
+		changeMessage: { "The hyper-charged terrain shorted out!": ['tectonicrage'] },
+		isNonstandard: 'Unobtainable',
+	},
+	grassyterrainfield: {
+		name: "Grassy Terrain Field",
+		mimicry: 'Grass',
+		introMessage: "The field is in full bloom.",
+		naturePower: 'energyball',
+		secretPower: { chance: 30, status: 'slp' },
+		damageMods: {
+			1.5: ['fairywind', 'silverwind', 'ominouswind', 'icywind', 'razorwind', 'gust', 'twister', 'grassknot'],
+			0.5: ['muddywater', 'surf', 'earthquake', 'magnitude', 'bulldoze'],
+		},
+		accuracyMods: { 80: ['grasswhistle'] },
+		moveMessages: {
+			"The wind picked up strength from the field!": [
+				'fairywind', 'silverwind', 'ominouswind', 'icywind', 'razorwind', 'gust', 'twister',
+			],
+			"The grass strengthened the attack!": ['grassknot'],
+			"The grass softened the attack...": ['muddywater', 'surf', 'earthquake', 'magnitude', 'bulldoze'],
+		},
+		fieldChange: { corrosivefield: ['sludgewave', 'aciddownpour'] },
+		changeMessage: { "The grassy terrain was corroded!": ['sludgewave', 'aciddownpour'] },
+		isNonstandard: 'Unobtainable',
+	},
+	mistyterrainfield: {
+		name: "Misty Terrain Field",
+		mimicry: 'Fairy',
+		introMessage: "Mist settles on the field.",
+		naturePower: 'mistball',
+		secretPower: { chance: 30, boosts: { spa: -1 } },
+		damageMods: {
+			0: ['selfdestruct', 'explosion', 'mindblown'],
+			1.5: [
+				'mysticalfire', 'magicalleaf', 'doomdesire', 'doomdummy', 'icywind', 'mistball', 'aurasphere',
+				'steameruption', 'silverwind', 'moongeistbeam', 'smog', 'clearsmog', 'strangesteam', 'springtidestorm',
+				'hydrosteam',
+			],
+			0.5: ['darkpulse', 'shadowball', 'nightdaze'],
+		},
+		accuracyMods: { 100: ['sweetkiss'] },
+		moveMessages: {
+			"The mist's energy strengthened the attack!": [
+				'mysticalfire', 'magicalleaf', 'doomdummy', 'icywind', 'mistball', 'aurasphere', 'steameruption',
+				'silverwind', 'moongeistbeam', 'smog', 'clearsmog', 'strangesteam', 'springtidestorm', 'hydrosteam',
+			],
+			"The mist softened the attack...": ['darkpulse', 'shadowball', 'nightdaze'],
+			"The damp mist prevented the explosion...": ['selfdestruct', 'explosion', 'mindblown'],
+		},
+		typeBoosts: { 1.5: ['Fairy'], 0.5: ['Dragon'] },
+		typeMessages: {
+			"The Misty Terrain strengthened the attack!": ['Fairy'],
+			"The Misty Terrain weakened the attack!": ['Dragon'],
+		},
+		fieldChange: {
+			none: [
+				'whirlwind', 'gust', 'razorwind', 'defog', 'hurricane', 'twister', 'tailwind', 'supersonicskystrike',
+				'bleakwindstorm',
+			],
+		},
+		changeMessage: {
+			"The mist was blown away!": [
+				'whirlwind', 'gust', 'razorwind', 'defog', 'hurricane', 'twister', 'tailwind', 'supersonicskystrike',
+				'bleakwindstorm',
+			],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	bigtoparena: {
+		name: "Big Top Arena",
+		mimicry: 'Fighting',
+		introMessage: "Now presenting...!",
+		naturePower: 'acrobatics',
+		secretPower: { chance: 30, boosts: { spd: -1 } },
+		damageMods: {
+			1.5: [
+				'vinewhip', 'powerwhip', 'firelash', 'fierydance', 'petaldance', 'revelationdance', 'fly', 'acrobatics',
+				'firstimpression', 'drumbeating', 'payday', 'flowertrick', 'aquastep', 'makeitrain',
+			],
+		},
+		accuracyMods: { 100: ['sing'] },
+		moveMessages: {
+			"Back, foul beast!": ['vinewhip', 'powerwhip', 'firelash'],
+			"What grace!": ['fierydance', 'petaldance', 'revelationdance', 'aquastep'],
+			"An extravagant aerial finish!": ['fly', 'acrobatics'],
+			"And what an entrance it is!": ['firstimpression'],
+			"And a little extra for you, darling!": ['payday', 'makeitrain'],
+			"Loud and clear!": ['drumbeating'],
+			"A spectacular magic trick!": ['flowertrick'],
+		},
+		flagBoosts: { 1.5: ['sound'] },
+		flagMessages: { "Loud and clear!": ['sound'] },
+		isNonstandard: 'Unobtainable',
+	},
+	volcanicfield: {
+		name: "Volcanic Field",
+		mimicry: 'Fire',
+		introMessage: "The field is molten!",
+		naturePower: 'flamethrower',
+		secretPower: { chance: 30, status: 'brn' },
+		damageMods: { 2: ['smog', 'clearsmog'], 1.5: ['smackdown', 'thousandarrows', 'rockslide', 'infernalparade'] },
+		accuracyMods: { 100: ['willowisp'] },
+		moveMessages: {
+			"The flames spread from the attack!": ['smog', 'clearsmog', 'infernalparade'],
+			"{1} was knocked into the flames!": ['smackdown', 'thousandarrows', 'rockslide'],
+		},
+		typeMods: { Fire: ['smackdown', 'smog', 'clearsmog', 'thousandarrows', 'rockslide'] },
+		typeBoosts: { 0.5: ['Ice'] },
+		typeMessages: { "The blaze softened the attack...": ['Ice'] },
+		fieldChange: {
+			cave: [
+				'whirlwind', 'gust', 'razorwind', 'defog', 'hurricane', 'twister', 'tailwind', 'supersonicskystrike',
+				'watersport', 'surf', 'muddywater', 'waterspout', 'waterpledge', 'sparklingaria', 'sludgewave',
+				'sandtomb', 'continentalcrush', 'hydrovortex', 'oceanicoperetta',
+			],
+		},
+		changeMessage: {
+			"The grime snuffed out the flame!": ['sludgewave'],
+			"The wind snuffed out the flame!": [
+				'whirlwind', 'gust', 'razorwind', 'defog', 'hurricane', 'twister', 'tailwind', 'supersonicskystrike',
+			],
+			"The water snuffed out the flame!": [
+				'watersport', 'surf', 'muddywater', 'waterspout', 'waterpledge', 'sparklingaria', 'hydrovortex',
+				'oceanicoperetta',
+			],
+			"The sand snuffed out the flame!": ['sandtomb', 'continentalcrush'],
+		},
+		statusShields: ['burningbulwark'],
+		isNonstandard: 'Unobtainable',
+	},
+	swampfield: {
+		name: "Swamp Field",
+		mimicry: 'Water',
+		introMessage: "The field is swamped.",
+		naturePower: 'muddywater',
+		secretPower: { chance: 30, boosts: { spe: -1 } },
+		damageMods: {
+			0: ['selfdestruct', 'explosion', 'mindblown'],
+			1.5: [
+				'mudbomb', 'mudshot', 'mudslap', 'mudbarrage', 'muddywater', 'sludgewave', 'gunkshot', 'brine',
+				'smackdown', 'thousandarrows', 'hydrovortex', 'savagespinout',
+			],
+			0.25: ['earthquake', 'magnitude', 'bulldoze'],
+		},
+		accuracyMods: { 100: ['sleeppowder', 'stunspore', 'poisonpowder'] },
+		moveMessages: {
+			"The murk strengthened the attack!": [
+				'mudbomb', 'mudshot', 'mudslap', 'mudbarrage', 'muddywater', 'sludgewave', 'gunkshot', 'brine',
+				'smackdown', 'thousandarrows', 'hydrovortex',
+			],
+			"The attack dissipated in the soggy ground...": ['earthquake', 'magnitude', 'bulldoze'],
+			"The dampness prevents the explosion!": ['selfdestruct', 'explosion', 'mindblown'],
+			"There are bugs EVERYWHERE!": ['savagespinout'],
+		},
+		typeMods: { Water: ['smackdown', 'thousandarrows'] },
+		typeBoosts: { 1.3: ['Bug', 'Water', 'Grass'], 0.8: ['Fire'] },
+		typeMessages: {
+			"Bugs are swarming!": ['Bug'],
+			"The dampness strengthened the attack!": ['Water'],
+			"Thick mangroves line the area!": ['Grass'],
+			"The dampness weakened the flame...": ['Fire'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	rainbowfield: {
+		name: "Rainbow Field",
+		mimicry: 'Dragon',
+		introMessage: "What does it mean?",
+		naturePower: 'aurorabeam',
+		secretPower: {
+			chance: 30,
+			onHit(target, source) {
+				const effect = this.sample(['par', 'psn', 'brn', 'frz', 'slp']);
+				if (effect === 'confusion') target.addVolatile(effect, source);
+				else target.trySetStatus(effect, source);
+			},
+		},
+		damageMods: {
+			1.5: [
+				'silverwind', 'mysticalfire', 'dragonpulse', 'triattack', 'sacredfire', 'firepledge', 'waterpledge',
+				'grasspledge', 'aurorabeam', 'mirrorbeam', 'judgment', 'relicsong', 'hiddenpower', 'secretpower',
+				'weatherball', 'mistball', 'heartstamp', 'moonblast', 'zenheadbutt', 'sparklingaria', 'fleurcannon',
+				'prismaticlaser', 'twinkletackle', 'oceanicoperetta', 'solarbeam', 'solarblade', 'dazzlinggleam',
+				'luminacrash',
+			],
+			0.5: ['darkpulse', 'shadowball', 'nightdaze', 'neverendingnightmare'],
+		},
+		moveMessages: {
+			"The attack was rainbow-charged!": [
+				'silverwind', 'mysticalfire', 'dragonpulse', 'triattack', 'sacredfire', 'firepledge', 'waterpledge',
+				'grasspledge', 'aurorabeam', 'mirrorbeam', 'judgment', 'relicsong', 'hiddenpower', 'secretpower',
+				'weatherball', 'mistball', 'heartstamp', 'moonblast', 'zenheadbutt', 'sparklingaria', 'fleurcannon',
+				'prismaticlaser', 'twinkletackle', 'oceanicoperetta', 'solarbeam', 'solarblade', 'dazzlinggleam',
+				'luminacrash',
+			],
+			"The rainbow softened the attack...": ['darkpulse', 'shadowball', 'nightdaze', 'neverendingnightmare'],
+		},
+		fieldChange: { none: ['lightthatburnsthesky', 'sandsearstorm'] },
+		changeMessage: {
+			"The rainbow was consumed!": ['lightthatburnsthesky'],
+			"The sandstorm blocked out the rainbow!": ['sandsearstorm'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	corrosivefield: {
+		name: "Corrosive Field",
+		mimicry: 'Poison',
+		introMessage: "The field is corrupted!",
+		naturePower: 'acidspray',
+		secretPower: { chance: 30, status: 'psn' },
+		damageMods: {
+			2: ['acid', 'acidspray', 'grassknot', 'snaptrap'],
+			1.5: [
+				'smackdown', 'mudslap', 'mudshot', 'mudbomb', 'muddywater', 'whirlpool', 'thousandarrows', 'appleacid',
+			],
+		},
+		accuracyMods: { 100: ['poisonpowder', 'sleeppowder', 'stunspore', 'toxic'] },
+		moveMessages: {
+			"The corrosion strengthened the attack!": [
+				'smackdown', 'mudslap', 'mudshot', 'mudbomb', 'muddywater', 'whirlpool', 'thousandarrows', 'appleacid',
+				'acid', 'acidspray', 'grassknot', 'snaptrap',
+			],
+		},
+		typeMods: {
+			Poison: [
+				'smackdown', 'mudslap', 'mudshot', 'muddywater', 'whirlpool', 'mudbomb', 'thousandarrows', 'appleacid',
+			],
+		},
+		typeAddOns: { Poison: ['Grass'] },
+		fieldChange: { grassyterrainfield: ['seedflare', 'purify'] },
+		changeMessage: { "The polluted field was purified!": ['seedflare', 'purify'] },
+		isNonstandard: 'Unobtainable',
+	},
+	corrosivemistfield: {
+		name: "Corrosive Mist Field",
+		mimicry: 'Poison',
+		introMessage: "Corrosive mist settles on the field!",
+		naturePower: 'corrosivegas',
+		secretPower: { chance: 30, status: 'psn' },
+		damageMods: { 1.5: ['bubblebeam', 'acidspray', 'bubble', 'smog', 'clearsmog', 'sparklingaria', 'appleacid'] },
+		accuracyMods: { 100: ['toxic'] },
+		moveMessages: {
+			"The poison strengthened the attack!": [
+				'bubblebeam', 'acidspray', 'bubble', 'smog', 'clearsmog', 'sparklingaria', 'appleacid',
+			],
+		},
+		typeMods: { Poison: ['bubble', 'bubblebeam', 'energyball', 'sparklingaria', 'appleacid', 'mistyexplosion'] },
+		typeBoosts: { 1.5: ['Fire'] },
+		typeMessages: { "The toxic mist caught flame!": ['Fire'] },
+		fieldChange: {
+			none: [
+				'whirlwind', 'gust', 'razorwind', 'defog', 'hurricane', 'twister', 'tailwind', 'supersonicskystrike',
+				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown',
+				'incinerate', 'infernooverdrive', 'burningjealousy', 'selfdestruct', 'explosion', 'bleakwindstorm',
+			],
+			mistyterrainfield: ['seedflare'],
+			corrosivefield: ['gravity'],
+		},
+		changeMessage: {
+			"The mist was blown away!": [
+				'whirlwind', 'gust', 'razorwind', 'defog', 'hurricane', 'twister', 'tailwind', 'supersonicskystrike',
+				'bleakwindstorm',
+			],
+			"The polluted mist was purified!": ['seedflare'],
+			"The toxic mist collected on the ground!": ['gravity'],
+			"The toxic mist combusted!": [
+				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown',
+				'incinerate', 'infernooverdrive', 'burningjealousy', 'selfdestruct', 'explosion',
+			],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	desertfield: {
+		name: "Desert Field",
+		mimicry: 'Ground',
+		introMessage: "The field is rife with sand.",
+		naturePower: 'sandtomb',
+		secretPower: { chance: 30, boosts: { accuracy: -1 } },
+		damageMods: {
+			0: ['soak', 'aquaring', 'lifedew'],
+			1.5: [
+				'needlearm', 'pinmissile', 'dig', 'sandtomb', 'heatwave', 'thousandwaves', 'burnup',
+				'searingsunrazesmash', 'hydrosteam', 'solarblade', 'solarbeam', 'scald', 'steameruption',
+				'sandsearstorm', 'boneclub', 'bonerush', 'bonemerang', 'shadowbone', 'scorchingsands',
+			],
+		},
+		moveMessages: {
+			"The desert strengthened the attack!": [
+				'needlearm', 'pinmissile', 'dig', 'sandtomb', 'heatwave', 'thousandwaves', 'burnup',
+				'searingsunrazesmash', 'solarblade', 'solarbeam', 'scald', 'steameruption', 'hydrosteam',
+				'sandsearstorm', 'scorchingsands',
+			],
+			"The lifeless desert strengthened the attack!": ['boneclub', 'bonerush', 'bonemerang', 'shadowbone'],
+			"The desert is too dry...": ['soak', 'aquaring', 'lifedew'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	icyfield: {
+		name: "Icy Field",
+		mimicry: 'Ice',
+		introMessage: "The field is covered in ice.",
+		naturePower: 'icebeam',
+		secretPower: { chance: 30, status: 'frz' },
+		damageMods: { 1.5: ['bittermalice', 'chillingwater'], 0.5: ['scald', 'steameruption', 'hydrosteam'] },
+		moveMessages: {
+			"The cold strengthened the attack!": ['bittermalice', 'chillingwater'],
+			"The cold softened the attack...": ['scald', 'steameruption', 'hydrosteam'],
+		},
+		typeAddOns: { Ice: ['Rock'] },
+		typeBoosts: { 1.5: ['Ice'], 0.5: ['Fire'] },
+		typeMessages: { "The cold strengthened the attack!": ['Ice'], "The cold softened the attack...": ['Fire'] },
+		fieldChange: {
+			cave: [
+				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown',
+				'incinerate', 'infernooverdrive', 'burningjealousy', 'magmadrift', 'ragingfury',
+			],
+		},
+		changeMessage: {
+			"The ice melted away!": [
+				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown',
+				'incinerate', 'infernooverdrive', 'burningjealousy', 'magmadrift', 'ragingfury',
+			],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	rockyfield: {
+		name: "Rocky Field",
+		mimicry: 'Rock',
+		introMessage: "The field is littered with rocks.",
+		naturePower: 'rocksmash',
+		secretPower: { chance: 30, volatileStatus: 'flinch' },
+		damageMods: {
+			2: ['rocksmash'],
+			1.5: ['rockclimb', 'strength', 'magnitude', 'earthquake', 'bulldoze', 'accelerock'],
+		},
+		moveMessages: {
+			"The rocks strengthened the attack!": [
+				'rockclimb', 'strength', 'magnitude', 'earthquake', 'bulldoze', 'accelerock',
+			],
+			"SMASH'D!": ['rocksmash'],
+		},
+		typeMods: { Rock: ['rockclimb', 'earthquake', 'magnitude', 'strength', 'bulldoze'] },
+		typeBoosts: { 1.5: ['Rock'] },
+		typeMessages: { "The field strengthened the attack!": ['Rock'] },
+		isNonstandard: 'Unobtainable',
+	},
+	forestfield: {
+		name: "Forest Field",
+		mimicry: 'Bug',
+		introMessage: "The field is abound with trees.",
+		naturePower: 'woodhammer',
+		secretPower: { chance: 30, status: 'slp' },
+		damageMods: {
+			2: ['cut'],
+			0.5: ['surf', 'muddywater'],
+			1.5: [
+				'gravapple', 'attackorder', 'electroweb', 'slash', 'airslash', 'galestrike', 'furycutter', 'aircutter',
+				'psychocut', 'breakingswipe', 'branchpoke',
+			],
+		},
+		moveMessages: {
+			"The forest softened the attack...": ['surf', 'muddywater'],
+			"They're coming out of the woodwork!": ['attackorder'],
+			"Gossamer and arbor strengthened the attack!": ['electroweb'],
+			"The apple did not fall far from the tree!": ['gravapple'],
+			"Straight from the tree!": ['branchpoke'],
+			"A tree slammed down!": [
+				'cut', 'slash', 'airslash', 'galestrike', 'furycutter', 'aircutter', 'psychocut', 'breakingswipe',
+			],
+		},
+		typeMods: {
+			Grass: ['cut', 'slash', 'airslash', 'galestrike', 'furycutter', 'aircutter', 'psychocut', 'breakingswipe'],
+		},
+		typeBoosts: { 1.5: ['Grass'] },
+		typeMessages: { "The forestry strengthened the attack!": ['Grass'] },
+		statusShields: ['silktrap'],
+		isNonstandard: 'Unobtainable',
+	},
+	factoryfield: {
+		name: "Factory Field",
+		mimicry: 'Steel',
+		introMessage: "Machines whir in the background.",
+		naturePower: 'geargrind',
+		secretPower: { chance: 30, boosts: { atk: -1 } },
+		damageMods: {
+			2: ['flashcannon', 'gyroball', 'magnetbomb', 'geargrind', 'doubleironbash'],
+			1.5: ['steamroller', 'technoblast', 'ultramegadeath', 'spinout'],
+		},
+		moveMessages: {
+			"ATTACK SEQUENCE UPDATE.": ['steamroller', 'technoblast', 'ultramegadeath', 'spinout'],
+			"ATTACK SEQUENCE INITIATE.": ['flashcannon', 'gyroball', 'magnetbomb', 'geargrind', 'doubleironbash'],
+		},
+		typeBoosts: { 1.2: ['Electric'] },
+		typeMessages: { "The attack took energy from the field!": ['Electric'] },
+		isNonstandard: 'Unobtainable',
+	},
+	shortcircuitfield: {
+		name: "Short-Circuit Field",
+		mimicry: 'Electric',
+		introMessage: "Bzzt!",
+		naturePower: 'discharge',
+		secretPower: { chance: 30, status: 'par' },
+		damageMods: {
+			1.667: ['steelbeam'],
+			1.5: [
+				'dazzlinggleam', 'surf', 'muddywater', 'magnetbomb', 'gyroball', 'flashcannon', 'geargrind',
+				'hydrovortex', 'ultramegadeath', 'luminacrash',
+			],
+			1.3: [
+				'darkpulse', 'nightdaze', 'nightslash', 'shadowball', 'shadowpunch', 'shadowclaw', 'shadowsneak',
+				'shadowforce', 'shadowbone', 'phantomforce',
+			],
+			0.5: ['lightthatburnsthesky'],
+		},
+		accuracyMods: { 80: ['zapcannon'] },
+		moveMessages: {
+			"CHARGING UP!": ['ultramegadeath'],
+			"Blinding!": ['dazzlinggleam', 'flashcannon', 'luminacrash'],
+			"The attack picked up electricity!": [
+				'surf', 'muddywater', 'magnetbomb', 'gyroball', 'geargrind', 'hydrovortex',
+			],
+			"The darkness strengthened the attack!": [
+				'darkpulse', 'nightdaze', 'nightslash', 'shadowball', 'shadowpunch', 'shadowclaw', 'shadowsneak',
+				'shadowforce', 'shadowbone', 'phantomforce',
+			],
+			"{2} couldn't consume much light...": ['lightthatburnsthesky'],
+		},
+		typeMods: {
+			Electric: ['surf', 'muddywater', 'magnetbomb', 'gyroball', 'flashcannon', 'geargrind', 'steelbeam'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	wasteland: {
+		name: "Wasteland",
+		mimicry: 'Poison',
+		introMessage: "The waste is watching...",
+		naturePower: 'gunkshot',
+		secretPower: {
+			chance: 30,
+			onHit(target, source) {
+				const effect = this.sample(['par', 'psn', 'brn', 'frz']);
+				if (effect === 'confusion') target.addVolatile(effect, source);
+				else target.trySetStatus(effect, source);
+			},
+		},
+		damageMods: {
+			2: ['spitup'],
+			1.5: ['vinewhip', 'powerwhip', 'mudslap', 'mudbomb', 'mudshot'],
+			0.25: ['earthquake', 'magnitude', 'bulldoze'],
+			1.2: ['octazooka', 'sludge', 'gunkshot', 'sludgewave', 'sludgebomb'],
+		},
+		moveMessages: {
+			"The waste did it for the vine!": ['vinewhip', 'powerwhip'],
+			"The waste was added to the attack!": ['mudslap', 'mudbomb', 'mudshot'],
+			"Wibble-wibble wobble-wobb...": ['earthquake', 'magnitude', 'bulldoze'],
+			"BLEAAARGGGGH!": ['spitup'],
+			"The waste joined the attack!": ['octazooka', 'sludge', 'gunkshot', 'sludgewave', 'sludgebomb'],
+		},
+		typeMods: { Poison: ['mudbomb', 'mudslap', 'mudshot'] },
+		isNonstandard: 'Unobtainable',
+	},
+	beach: {
+		name: "Beach",
+		mimicry: 'Ground',
+		introMessage: "Focus and relax to the sound of crashing waves...",
+		naturePower: 'meditate',
+		secretPower: { chance: 30, boosts: { accuracy: -1 } },
+		damageMods: {
+			2: ['mudslap', 'mudshot', 'mudbomb', 'mudbarrage', 'sandtomb'],
+			1.5: [
+				'hiddenpower', 'brine', 'smellingsalts', 'crabhammer', 'razorshell', 'shellsidearm', 'shelltrap',
+				'scorchingsands', 'sandsearstorm', 'strength', 'landswrath', 'thousandwaves', 'surf', 'muddywater',
+				'wavecrash', 'clangoroussoulblaze',
+			],
+			1.3: ['storedpower', 'zenheadbutt', 'focusblast', 'aurasphere', 'focuspunch'],
+			1.2: ['psychic'],
+		},
+		accuracyMods: { 90: ['focusblast'] },
+		moveMessages: {
+			"...And with pure focus!": ['hiddenpower', 'strength', 'clangoroussoulblaze'],
+			"The sand strengthened the attack!": [
+				'landswrath', 'thousandwaves', 'sandtomb', 'scorchingsands', 'sandsearstorm',
+			],
+			"Surf's up!": ['surf', 'muddywater', 'wavecrash'],
+			"A shining shell on the beach!": ['razorshell', 'shellsidearm', 'shelltrap'],
+			"The salty sea strengthened the attack!": ['brine', 'smellingsalts'],
+			"Time for crab!": ['crabhammer'],
+			"Sand mixed into the attack!": ['mudslap', 'mudshot', 'mudbomb', 'mudbarrage'],
+			"...And with full focus...!": ['storedpower', 'zenheadbutt', 'focusblast', 'focuspunch', 'aurasphere'],
+			"...And with focus...!": ['psychic'],
+		},
+		typeMods: { Psychic: ['strength'] },
+		isNonstandard: 'Unobtainable',
+	},
+	watersurface: {
+		name: "Water Surface",
+		mimicry: 'Water',
+		introMessage: "The water's surface is calm.",
+		naturePower: 'whirlpool',
+		secretPower: { chance: 30, boosts: { spe: -1 } },
+		damageMods: {
+			0: ['spikes', 'toxicspikes'],
+			1.2: [
+				'surf', 'muddywater', 'whirlpool', 'dive', 'sludgewave', 'octazooka', 'originpulse', 'hydrovortex',
+				'tripledive',
+			],
+		},
+		moveMessages: {
+			"The attack rode the current!": [
+				'surf', 'muddywater', 'whirlpool', 'dive', 'originpulse', 'hydrovortex', 'tripledive',
+			],
+			"Poison spread through the water!": ['sludgewave'],
+			"...The spikes sank into the water and vanished!": ['spikes', 'toxicspikes'],
+		},
+		typeBoosts: { 0: ['Ground'], 1.5: ['Water'] },
+		typeMessages: {
+			"The water strengthened the attack!": ['Water'],
+			"...But there was no solid ground to attack from!": ['Ground'],
+		},
+		fieldChange: {
+			underwater: ['gravity', 'dive', 'anchorshot', 'gravapple', 'tripledive'],
+			icyfield: ['blizzard', 'glaciate', 'subzeroslammer'],
+		},
+		changeMessage: {
+			"The battle sank into the depths!": ['gravity', 'gravapple'],
+			"The battle was pulled underwater!": ['dive', 'anchorshot', 'tripledive'],
+			"The water froze over!": ['blizzard', 'glaciate', 'subzeroslammer'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	underwater: {
+		name: "Underwater",
+		mimicry: 'Water',
+		introMessage: "Blub blub...",
+		naturePower: 'waterpulse',
+		secretPower: { chance: 30, boosts: { atk: -1 } },
+		damageMods: {
+			0: ['tarshot', 'spicyextract'],
+			2: ['anchorshot', 'dragondarts'],
+			1.5: ['waterpulse', 'jetpunch'],
+		},
+		moveMessages: {
+			"Jet-streamed!": ['waterpulse', 'jetpunch'],
+			"From the depths!": ['anchorshot', 'dragondarts'],
+			"The tar washed off instantly!": ['tarshot'],
+			"The extract washed away!": ['spicyextract'],
+		},
+		typeMods: { Water: ['dragondarts', 'gravapple'] },
+		typeAddOns: { Water: ['Ground'] },
+		typeBoosts: { 0: ['Fire'], 2: ['Electric'], 1.5: ['Water'] },
+		typeMessages: {
+			"The water strengthened the attack!": ['Water'],
+			"The water super-conducted the attack!": ['Electric'],
+			"...But the attack was doused instantly!": ['Fire'],
+		},
+		fieldChange: { watersurface: ['dive', 'skydrop', 'fly', 'bounce', 'shoreup', 'tripledive'] },
+		changeMessage: { "The battle resurfaced!": ['dive', 'skydrop', 'fly', 'bounce', 'shoreup', 'tripledive'] },
+		isNonstandard: 'Unobtainable',
+	},
+	glitchfield: {
+		name: "Glitch Field",
+		mimicry: '???',
+		introMessage: "1n!taliz3 .b//////attl3",
+		naturePower: 'metronome',
+		secretPower: { chance: 30, boosts: { spe: -1 } },
+		damageMods: { 0: ['roar', 'whirlwind'] },
+		accuracyMods: { 90: ['blizzard'] },
+		moveMessages: { "ERROR! MOVE NOT FOUND!": ['roar', 'whirlwind'] },
+		typeBoosts: { 1.2: ['Psychic'] },
+		typeMessages: { ".0P pl$ nerf!-//": ['Psychic'] },
+		isNonstandard: 'Unobtainable',
+	},
+	murkwatersurface: {
+		name: "Murkwater Surface",
+		mimicry: 'Poison',
+		introMessage: "The water is tainted...",
+		naturePower: 'sludgewave',
+		secretPower: { chance: 30, status: 'psn' },
+		damageMods: {
+			0: ['spikes', 'toxicspikes'],
+			1.5: [
+				'mudbomb', 'mudslap', 'mudshot', 'mudbarrage', 'smackdown', 'acid', 'acidspray', 'brine',
+				'thousandwaves', 'appleacid',
+			],
+		},
+		moveMessages: {
+			"The toxic water strengthened the attack!": [
+				'mudbomb', 'mudbarrage', 'mudslap', 'mudshot', 'smackdown', 'acid', 'acidspray', 'thousandwaves',
+				'appleacid',
+			],
+			"Stinging!": ['brine'],
+			"...The spikes sank into the water and vanished!": ['spikes', 'toxicspikes'],
+		},
+		typeMods: {
+			Poison: ['mudbomb', 'mudslap', 'mudshot', 'mudbarrage', 'smackdown', 'thousandwaves', 'appleacid'],
+			Water: ['sludgewave'],
+		},
+		typeAddOns: { Poison: ['Water'] },
+		typeBoosts: { 0: ['Ground'], 1.5: ['Water', 'Poison'] },
+		typeMessages: {
+			"The toxic water strengthened the attack!": ['Water', 'Poison'],
+			"...But there was no solid ground to attack from!": ['Ground'],
+		},
+		fieldChange: { icyfield: ['blizzard', 'glaciate', 'subzeroslammer'] },
+		changeMessage: { "The toxic water froze over!": ['blizzard', 'glaciate', 'subzeroslammer'] },
+		isNonstandard: 'Unobtainable',
+	},
+	blessedfield: {
+		name: "Blessed Field",
+		mimicry: 'Normal',
+		introMessage: "The field is blessed!",
+		naturePower: 'judgment',
+		secretPower: { chance: 30, boosts: { spa: -1 } },
+		damageMods: {
+			1.3: [
+				'psystrike', 'aeroblast', 'originpulse', 'doomdesire', 'doomdummy', 'mistball', 'crushgrip',
+				'lusterpurge', 'secretsword', 'psychoboost', 'relicsong', 'spacialrend', 'hyperspacehole', 'roaroftime',
+				'landswrath', 'precipiceblades', 'oblivionwing', 'dragonascent', 'moongeistbeam', 'sunsteelstrike',
+				'prismaticlaser', 'fleurcannon', 'diamondstorm', 'genesissupernova', 'searingsunrazesmash',
+				'menacingmoonrazemaelstrom', 'vcreate', 'doubleironbash', 'behemothblade', 'behemothbash',
+				'thundercage', 'dragonenergy', 'freezingglare', 'thunderouskick', 'glaciallance', 'astralbarrage',
+				'springtidestorm', 'wildboltstorm', 'bleakwindstorm', 'sandsearstorm', 'collisioncourse',
+				'electrodrift', 'ivycudgel', 'terastarstorm', 'multipulse',
+			],
+			1.5: [
+				'mysticalfire', 'magicalleaf', 'ancientpower', 'judgment', 'sacredfire', 'extremespeed', 'sacredsword',
+				'return', 'mysticalpower',
+			],
+			0.5: ['eeriespell', 'bitterblade'],
+		},
+		moveMessages: {
+			"Legendary power accelerated the attack!": [
+				'psystrike', 'aeroblast', 'sacredfire', 'originpulse', 'doomdummy', 'judgment', 'mistball', 'crushgrip',
+				'lusterpurge', 'secretsword', 'psychoboost', 'relicsong', 'spacialrend', 'hyperspacehole', 'roaroftime',
+				'landswrath', 'precipiceblades', 'dragonascent', 'moongeistbeam', 'sunsteelstrike', 'prismaticlaser',
+				'oblivionwing', 'fleurcannon', 'diamondstorm', 'genesissupernova', 'searingsunrazesmash',
+				'menacingmoonrazemaelstrom', 'vcreate', 'doubleironbash', 'behemothblade', 'behemothbash',
+				'thundercage', 'dragonenergy', 'freezingglare', 'thunderouskick', 'glaciallance', 'astralbarrage',
+				'springtidestorm', 'wildboltstorm', 'bleakwindstorm', 'sandsearstorm', 'collisioncourse',
+				'electrodrift', 'ivycudgel', 'terastarstorm', 'multipulse',
+			],
+			"The holy energy resonated with the attack!": [
+				'mysticalfire', 'magicalleaf', 'ancientpower', 'sacredsword', 'return', 'mysticalpower',
+			],
+			"Godspeed!": ['extremespeed'],
+			"The attack was cleansed...": ['eeriespell', 'bitterblade'],
+		},
+		typeBoosts: { 1.2: ['Psychic', 'Dragon'], 0.5: ['Ghost'] },
+		typeMessages: {
+			"The legendary energy resonated with the attack!": ['Psychic', 'Dragon'],
+			"The attack was cleansed...": ['Ghost'],
+		},
+		fieldChange: {
+			none: ['lightthatburnsthesky'],
+			hauntedfield: ['curse', 'phantomforce', 'spectralscream', 'shadowforce', 'ominouswind', 'trickortreat'],
+		},
+		changeMessage: {
+			"Evil spirits gathered!": [
+				'curse', 'phantomforce', 'spectralscream', 'shadowforce', 'ominouswind', 'trickortreat',
+			],
+			"The holy light was consumed!": ['lightthatburnsthesky'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	deepearth: {
+		name: "Deep Earth",
+		mimicry: 'Ground',
+		introMessage: "The Core is pulling you in...",
+		naturePower: 'gravity',
+		secretPower: { chance: 30, volatileStatus: 'flinch' },
+		damageMods: {
+			2: [
+				'landswrath', 'precipiceblades', 'magnetbomb', 'tectonicrage', 'crushgrip', 'smackdown', 'coreenforcer',
+			],
+			1.5: [
+				'heavyslam', 'heatcrash', 'bodyslam', 'stomp', 'dragonrush', 'steamroller', 'gravapple', 'ancientpower',
+				'fling', 'grassknot', 'lowkick', 'spacialrend', 'stormthrow', 'circlethrow', 'vitalthrow', 'bodypress',
+				'submission', 'icehammer', 'hammerarm', 'crabhammer', 'iciclecrash', 'thousandarrows', 'thousandwaves',
+			],
+		},
+		moveMessages: {
+			"The attack came crashing down!": [
+				'heavyslam', 'heatcrash', 'bodyslam', 'stomp', 'dragonrush', 'steamroller', 'gravapple', 'bodypress',
+				'iciclecrash', 'fling',
+			],
+			"Enjoy the trip!": ['grassknot', 'lowkick'],
+			"{2} threw their whole weight into it!": ['icehammer', 'hammerarm', 'crabhammer'],
+			"Slammed into the ground!": ['stormthrow', 'circlethrow', 'vitalthrow', 'submission', 'smackdown'],
+			"CRUSHED!": ['crushgrip'],
+			"The magnetic field is strengthened!": ['magnetbomb'],
+			"The power of the earth is utterly overwhelming!": [
+				'thousandarrows', 'thousandwaves', 'landswrath', 'precipiceblades', 'tectonicrage',
+			],
+			"The power of ages gone by...": ['ancientpower'],
+			"The power of the Core obliterates all!": ['coreenforcer'],
+			"The intense gravity is ruptured!": ['spacialrend'],
+		},
+		typeBoosts: { 1.3: ['Rock', 'Psychic'] },
+		typeMessages: {
+			"The Core's magical forces are immense!": ['Psychic'],
+			"The earth empowered the attack!": ['Rock'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	fairytalefield: {
+		name: "Fairy Tale Field",
+		mimicry: 'Fairy',
+		introMessage: "Once upon a time...",
+		naturePower: 'secretsword',
+		secretPower: { chance: 30, status: 'slp' },
+		damageMods: {
+			2: ['drainingkiss', 'mistball'],
+			1.5: [
+				'smartstrike', 'magicalleaf', 'mysticalfire', 'ancientpower', 'relicsong', 'sparklingaria',
+				'moongeistbeam', 'fleurcannon', 'behemothbash', 'oceanicoperetta', 'menacingmoonrazemaelstrom',
+				'eeriespell', 'armorcannon',
+			],
+		},
+		moveMessages: {
+			"The blade cuts true!": ['smartstrike'],
+			"The magical energy strengthened the attack!": [
+				'magicalleaf', 'mysticalfire', 'ancientpower', 'relicsong', 'sparklingaria', 'moongeistbeam',
+				'fleurcannon', 'mistball', 'oceanicoperetta', 'menacingmoonrazemaelstrom', 'eeriespell', 'armorcannon',
+			],
+			"True love never hurt so badly!": ['drainingkiss'],
+			"The shield strikes true!": ['behemothbash'],
+		},
+		typeMods: { Fairy: ['magicpowder'] },
+		typeAddOns: { Dragon: ['Fire'] },
+		typeBoosts: { 2: ['Dragon'], 1.5: ['Steel', 'Fairy'] },
+		typeMessages: {
+			"For ever after!": ['Fairy'],
+			"For justice!": ['Steel'],
+			"The foul beast's attack gained strength!": ['Dragon'],
+		},
+		flagBoosts: { 1.5: ['slicing'] },
+		flagMessages: { "The blade cuts true!": ['slicing'] },
+		statusShields: ['kingsshield'],
+		isNonstandard: 'Unobtainable',
+	},
+	dragonsden: {
+		name: "Dragon's Den",
+		mimicry: 'Dragon',
+		introMessage: "If you wish to slay a dragon...",
+		naturePower: 'dragonpulse',
+		secretPower: { chance: 30, status: 'brn' },
+		damageMods: {
+			0: ['hail', 'snowscape'],
+			2: ['smackdown', 'thousandarrows', 'dragonascent', 'mistball', 'lusterpurge'],
+			1.5: [
+				'megakick', 'magmastorm', 'lavaplume', 'stompingtantrum', 'earthpower', 'diamondstorm', 'matrixshot',
+				'shelltrap', 'powergem', 'magmadrift', 'rockclimb', 'strength', 'payday', 'makeitrain', 'terastarstorm',
+			],
+		},
+		accuracyMods: { 100: ['dragonrush'] },
+		moveMessages: {
+			"Trial of the Dragon!!!": ['stompingtantrum', 'megakick'],
+			"Unrivaled power!": ['strength', 'rockclimb'],
+			"The lava strengthened the attack!": ['magmastorm', 'lavaplume', 'earthpower', 'shelltrap', 'magmadrift'],
+			"{1} was knocked into the lava!": ['smackdown', 'thousandarrows'],
+			"The draconic energy boosted the attack!": ['dragonascent', 'mistball', 'lusterpurge'],
+			"Sparkling treasure!": ['payday', 'powergem', 'diamondstorm', 'matrixshot', 'makeitrain', 'terastarstorm'],
+			"The hail is melting in the heat...": ['hail'],
+			"The snow is melting in the heat...": ['snowscape'],
+		},
+		typeMods: { Fire: ['smackdown', 'thousandarrows', 'strength', 'rockclimb'] },
+		typeBoosts: { 1.5: ['Dragon', 'Fire'], 0.5: ['Ice', 'Water'] },
+		typeMessages: {
+			"The lava's heat boosted the flame!": ['Fire'],
+			"The draconic energy boosted the attack!": ['Dragon'],
+			"The lava's heat softened the attack...": ['Ice', 'Water'],
+		},
+		fieldChange: {
+			cave: ['glaciate', 'subzeroslammer', 'oceanicoperetta', 'hydrovortex'],
+			fairytalefield: ['mistball'],
+		},
+		changeMessage: {
+			"The lava was frozen solid!": ['glaciate', 'subzeroslammer'],
+			"The lava solidified!": ['oceanicoperetta', 'hydrovortex'],
+			"The mist-ical energy altered the surroundings!": ['mistball'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	flowergarden1: {
+		name: "Flower Garden 1",
+		mimicry: 'Grass',
+		introMessage: "Seeds line the field.",
+		naturePower: 'growth',
+		secretPower: { chance: 30, boosts: { evasion: 1 } },
+		fieldChange: {
+			flowergarden2: [
+				'growth', 'flowershield', 'raindance', 'sunnyday', 'rototiller', 'ingrain', 'grassyterrain',
+				'watersport', 'bloomdoom',
+			],
+		},
+		changeMessage: {
+			"The garden grew a little!": [
+				'growth', 'flowershield', 'raindance', 'sunnyday', 'rototiller', 'ingrain', 'grassyterrain',
+				'watersport', 'bloomdoom',
+			],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	flowergarden2: {
+		name: "Flower Garden 2",
+		mimicry: 'Grass',
+		introMessage: "Seeds line the field.",
+		naturePower: 'growth',
+		secretPower: { chance: 30, boosts: { evasion: 1 } },
+		damageMods: { 1.5: ['cut'] },
+		moveMessages: { "{1} was cut down to size!": ['cut'] },
+		typeBoosts: { 1.1: ['Grass'] },
+		typeMessages: { "The garden's power boosted the attack!": ['Grass'] },
+		fieldChange: {
+			flowergarden3: [
+				'growth', 'flowershield', 'raindance', 'sunnyday', 'rototiller', 'ingrain', 'grassyterrain',
+				'watersport', 'bloomdoom',
+			],
+			flowergarden1: ['cut', 'xscissor', 'aciddownpour', 'breakingswipe'],
+		},
+		changeMessage: {
+			"The garden was cut down a bit!": ['cut', 'xscissor', 'breakingswipe'],
+			"The garden grew a little!": [
+				'growth', 'flowershield', 'raindance', 'sunnyday', 'rototiller', 'ingrain', 'grassyterrain',
+				'watersport', 'bloomdoom',
+			],
+			"The acid melted the bloom!": ['aciddownpour'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	flowergarden3: {
+		name: "Flower Garden 3",
+		mimicry: 'Grass',
+		introMessage: "Seeds line the field.",
+		naturePower: 'growth',
+		secretPower: { chance: 30, boosts: { def: 1, spd: 1, evasion: 1 } },
+		damageMods: {
+			1.5: ['cut'],
+			1.2: ['petalblizzard', 'petaldance', 'fleurcannon', 'springtidestorm', 'flowertrick'],
+		},
+		accuracyMods: { 85: ['sleeppowder', 'stunspore', 'poisonpowder'] },
+		moveMessages: {
+			"{1} was cut down to size!": ['cut'],
+			"The fresh scent of flowers boosted the attack!": [
+				'petalblizzard', 'petaldance', 'fleurcannon', 'springtidestorm', 'flowertrick',
+			],
+		},
+		typeBoosts: { 1.5: ['Fire', 'Bug'], 1.3: ['Grass'] },
+		typeMessages: {
+			"The budding flowers boosted the attack!": ['Grass'],
+			"The attack infested the garden!": ['Bug'],
+			"The nearby flowers caught flame!": ['Fire'],
+		},
+		fieldChange: {
+			flowergarden4: [
+				'growth', 'flowershield', 'raindance', 'sunnyday', 'rototiller', 'ingrain', 'grassyterrain',
+				'watersport', 'bloomdoom',
+			],
+			flowergarden2: ['cut', 'xscissor', 'breakingswipe'],
+			flowergarden1: [
+				'aciddownpour', 'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge',
+				'mindblown', 'infernooverdrive', 'burningjealousy',
+			],
+		},
+		changeMessage: {
+			"The garden caught fire!": [
+				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown',
+				'infernooverdrive', 'burningjealousy',
+			],
+			"The garden was cut down a bit!": ['cut', 'xscissor', 'breakingswipe'],
+			"The garden grew a little!": [
+				'growth', 'flowershield', 'raindance', 'sunnyday', 'rototiller', 'ingrain', 'grassyterrain',
+				'watersport', 'bloomdoom',
+			],
+			"The acid melted the bloom!": ['aciddownpour'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	flowergarden4: {
+		name: "Flower Garden 4",
+		mimicry: 'Grass',
+		introMessage: "Seeds line the field.",
+		naturePower: 'growth',
+		secretPower: { chance: 30, boosts: { def: 1, spd: 1, evasion: 1 } },
+		damageMods: { 1.5: ['cut', 'petalblizzard', 'petaldance', 'fleurcannon', 'springtidestorm', 'flowertrick'] },
+		accuracyMods: { 85: ['sleeppowder', 'stunspore', 'poisonpowder'] },
+		moveMessages: {
+			"{1} was cut down to size!": ['cut'],
+			"The vibrant scent of flowers boosted the attack!": [
+				'petalblizzard', 'petaldance', 'fleurcannon', 'springtidestorm', 'flowertrick',
+			],
+		},
+		typeBoosts: { 2: ['Bug'], 1.5: ['Fire', 'Grass'] },
+		typeMessages: {
+			"The blooming flowers boosted the attack!": ['Grass'],
+			"The attack infested the flowers!": ['Bug'],
+			"The nearby flowers caught flame!": ['Fire'],
+		},
+		fieldChange: {
+			flowergarden5: [
+				'growth', 'flowershield', 'raindance', 'sunnyday', 'rototiller', 'ingrain', 'grassyterrain',
+				'watersport', 'bloomdoom',
+			],
+			flowergarden3: ['cut', 'xscissor', 'breakingswipe'],
+			flowergarden1: ['aciddownpour'],
+			flowergarden2: [
+				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown',
+				'infernooverdrive', 'burningjealousy',
+			],
+		},
+		changeMessage: {
+			"The garden caught fire!": [
+				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown',
+				'infernooverdrive', 'burningjealousy',
+			],
+			"The garden was cut down a bit!": ['cut', 'xscissor', 'breakingswipe'],
+			"The garden grew a little!": [
+				'growth', 'flowershield', 'raindance', 'sunnyday', 'rototiller', 'ingrain', 'grassyterrain',
+				'watersport', 'bloomdoom',
+			],
+			"The acid melted the bloom!": ['aciddownpour'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	flowergarden5: {
+		name: "Flower Garden 5",
+		mimicry: 'Grass',
+		introMessage: "Seeds line the field.",
+		naturePower: 'petalblizzard',
+		secretPower: { chance: 30, boosts: { def: 2, spd: 2, evasion: 2 } },
+		damageMods: { 1.5: ['cut', 'petalblizzard', 'petaldance', 'fleurcannon', 'springtidestorm', 'flowertrick'] },
+		accuracyMods: { 85: ['sleeppowder', 'stunspore', 'poisonpowder'] },
+		moveMessages: {
+			"{1} was cut down to size!": ['cut'],
+			"The vibrant scent of flowers boosted the attack!": [
+				'petalblizzard', 'petaldance', 'fleurcannon', 'springtidestorm', 'flowertrick',
+			],
+		},
+		typeBoosts: { 2: ['Grass', 'Bug'], 1.5: ['Fire'] },
+		typeMessages: {
+			"The thriving flowers boosted the attack!": ['Grass'],
+			"The attack infested the flowers!": ['Bug'],
+			"The nearby flowers caught flame!": ['Fire'],
+		},
+		fieldChange: {
+			flowergarden4: ['cut', 'xscissor', 'breakingswipe'],
+			flowergarden1: ['aciddownpour'],
+			flowergarden3: [
+				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown',
+				'infernooverdrive', 'burningjealousy',
+			],
+		},
+		changeMessage: {
+			"The garden caught fire!": [
+				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown',
+				'infernooverdrive', 'burningjealousy',
+			],
+			"The garden was cut down a bit!": ['cut', 'xscissor', 'breakingswipe'],
+			"The acid melted the bloom!": ['aciddownpour'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	starlightarena: {
+		name: "Starlight Arena",
+		mimicry: 'Dark',
+		introMessage: "Starlight fills the battlefield.",
+		naturePower: 'moonblast',
+		secretPower: { chance: 30, boosts: { spd: -1 } },
+		damageMods: {
+			2: [
+				'dracometeor', 'meteormash', 'cometpunch', 'spacialrend', 'swift', 'hyperspacehole', 'hyperspacefury',
+				'moongeistbeam', 'sunsteelstrike', 'meteorassault', 'blackholeeclipse', 'searingsunrazesmash',
+				'menacingmoonrazemaelstrom', 'lightthatburnsthesky', 'meteorbeam', 'tachyoncutter', 'terastarstorm',
+			],
+			4: ['doomdesire', 'doomdummy'],
+			1.5: [
+				'aurorabeam', 'signalbeam', 'flashcannon', 'lusterpurge', 'dazzlinggleam', 'mirrorshot', 'mirrorbeam',
+				'technoblast', 'solarbeam', 'photongeyser', 'moonblast', 'prismaticlaser', 'nightslash', 'nightdaze',
+				'luminacrash', 'bloodmoon',
+			],
+		},
+		moveMessages: {
+			"Starlight surged through the attack!": [
+				'aurorabeam', 'signalbeam', 'flashcannon', 'lusterpurge', 'dazzlinggleam', 'mirrorshot', 'mirrorbeam',
+				'technoblast', 'solarbeam', 'photongeyser', 'prismaticlaser', 'lightthatburnsthesky', 'luminacrash',
+			],
+			"Lunar energy surged through the attack!": ['moonblast', 'nightslash', 'nightdaze', 'bloodmoon'],
+			"The astral energy boosted the attack!": [
+				'dracometeor', 'meteormash', 'cometpunch', 'spacialrend', 'swift', 'hyperspacefury', 'moongeistbeam',
+				'sunsteelstrike', 'meteorassault', 'blackholeeclipse', 'searingsunrazesmash',
+				'menacingmoonrazemaelstrom', 'meteorbeam', 'terastarstorm', 'tachyoncutter',
+			],
+			"The astral vortex accelerated the attack!": ['hyperspacehole'],
+			"A star came crashing down!": ['doomdummy'],
+		},
+		typeMods: { Fire: ['doomdummy'], Fairy: ['solarbeam', 'solarblade'] },
+		typeAddOns: { Fairy: ['Dark'] },
+		typeBoosts: { 1.5: ['Dark', 'Psychic'], 1.3: ['Fairy'] },
+		typeMessages: {
+			"Starlight supercharged the attack!": ['Fairy'],
+			"The night sky boosted the attack!": ['Dark'],
+			"The astral energy boosted the attack!": ['Psychic'],
+		},
+		fieldChange: { none: ['lightthatburnsthesky'] },
+		changeMessage: { "The cosmic light was consumed!": ['lightthatburnsthesky'] },
+		isNonstandard: 'Unobtainable',
+	},
+	newworld: {
+		name: "New World",
+		mimicry: 'Dark',
+		introMessage: "From darkness, from stardust, From memories of eons past and visions yet to come...",
+		naturePower: 'spacialrend',
+		secretPower: { chance: 30, boosts: { atk: -1, def: -1, spa: -1, spd: -1, spe: -1 } },
+		damageMods: {
+			0: ['fissure'],
+			2: [
+				'vacuumwave', 'dracometeor', 'meteormash', 'moonblast', 'cometpunch', 'swift', 'hyperspacehole',
+				'spacialrend', 'hyperspacefury', 'ancientpower', 'futuresight', 'futuredummy', 'blackholeeclipse',
+				'lightthatburnsthesky', 'eternabeam', 'meteorbeam', 'bloodmoon', 'terastarstorm', 'tachyoncutter',
+			],
+			4: ['doomdesire', 'doomdummy'],
+			1.5: [
+				'aurorabeam', 'signalbeam', 'flashcannon', 'dazzlinggleam', 'mirrorshot', 'mirrorbeam', 'photongeyser',
+				'psystrike', 'aeroblast', 'sacredfire', 'mistball', 'lusterpurge', 'originpulse', 'precipiceblades',
+				'dragonascent', 'psychoboost', 'roaroftime', 'magmastorm', 'crushgrip', 'judgment', 'seedflare',
+				'shadowforce', 'searingshot', 'vcreate', 'secretsword', 'sacredsword', 'relicsong', 'fusionbolt',
+				'fusionflare', 'iceburn', 'freezeshock', 'boltstrike', 'blueflare', 'glaciate', 'technoblast',
+				'oblivionwing', 'landswrath', 'thousandarrows', 'thousandwaves', 'diamondstorm', 'steameruption',
+				'coreenforcer', 'fleurcannon', 'prismaticlaser', 'sunsteelstrike', 'spectralthief', 'moongeistbeam',
+				'multiattack', 'mindblown', 'plasmafists', 'earthpower', 'powergem', 'eruption', 'continentalcrush',
+				'genesissupernova', 'soulstealing7starstrike', 'searingsunrazesmash', 'menacingmoonrazemaelstrom',
+				'doubleironbash', 'dynamaxcannon', 'behemothblade', 'behemothbash', 'wickedblow', 'surgingstrikes',
+				'thundercage', 'dragonenergy', 'freezingglare', 'fierywrath', 'thunderouskick', 'glaciallance',
+				'astralbarrage', 'springtidestorm', 'wildboltstorm', 'bleakwindstorm', 'sandsearstorm', 'mysticalpower',
+				'luminacrash', 'collisioncourse', 'electrodrift', 'hydrosteam', 'thunderclap', 'psyblade',
+				'mightycleave', 'ivycudgel', 'malignantchain',
+			],
+			0.25: ['earthquake', 'magnitude', 'bulldoze'],
+		},
+		accuracyMods: { 100: ['darkvoid'] },
+		moveMessages: {
+			"The light shone through the infinite darkness!": [
+				'aurorabeam', 'signalbeam', 'flashcannon', 'dazzlinggleam', 'mirrorshot', 'mirrorbeam', 'photongeyser',
+				'lightthatburnsthesky',
+			],
+			"The ethereal energy strengthened the attack!": [
+				'psystrike', 'aeroblast', 'sacredfire', 'mistball', 'lusterpurge', 'originpulse', 'precipiceblades',
+				'dragonascent', 'psychoboost', 'roaroftime', 'magmastorm', 'crushgrip', 'judgment', 'seedflare',
+				'shadowforce', 'searingshot', 'vcreate', 'secretsword', 'sacredsword', 'relicsong', 'fusionbolt',
+				'fusionflare', 'iceburn', 'freezeshock', 'boltstrike', 'blueflare', 'glaciate', 'technoblast',
+				'oblivionwing', 'landswrath', 'thousandarrows', 'thousandwaves', 'diamondstorm', 'steameruption',
+				'coreenforcer', 'fleurcannon', 'prismaticlaser', 'sunsteelstrike', 'spectralthief', 'moongeistbeam',
+				'multiattack', 'mindblown', 'plasmafists', 'genesissupernova', 'soulstealing7starstrike',
+				'searingsunrazesmash', 'menacingmoonrazemaelstrom', 'doubleironbash', 'dynamaxcannon', 'behemothblade',
+				'behemothbash', 'wickedblow', 'surgingstrikes', 'thundercage', 'dragonenergy', 'freezingglare',
+				'fierywrath', 'thunderouskick', 'glaciallance', 'astralbarrage', 'springtidestorm', 'wildboltstorm',
+				'bleakwindstorm', 'sandsearstorm', 'mysticalpower', 'luminacrash', 'collisioncourse', 'electrodrift',
+				'hydrosteam', 'thunderclap', 'psyblade', 'mightycleave', 'ivycudgel',
+			],
+			"The germinal matter amassed in the attack!": ['earthpower', 'powergem', 'eruption', 'continentalcrush'],
+			"The astral energy boosted the attack!": [
+				'vacuumwave', 'dracometeor', 'meteormash', 'moonblast', 'cometpunch', 'swift', 'hyperspacehole',
+				'spacialrend', 'hyperspacefury', 'ancientpower', 'futuredummy', 'eternabeam', 'meteorbeam', 'bloodmoon',
+				'terastarstorm', 'tachyoncutter',
+			],
+			"A star came crashing down on {1}!": ['doomdummy'],
+			"{1} was swallowed up by the void!": ['blackholeeclipse'],
+			"The unformed land diffused the attack...": ['earthquake', 'magnitude', 'bulldoze', 'fissure'],
+		},
+		typeMods: { Fire: ['doomdummy'] },
+		typeBoosts: { 1.5: ['Dark'] },
+		typeMessages: { "Infinity boosted the attack!": ['Dark'] },
+		fieldChange: { starlightarena: ['geomancy', 'terastarstorm'] },
+		changeMessage: {
+			"The world was regenerated!": ['geomancy'],
+			"Starlight amassed into a solid surface!": ['terastarstorm'],
+		},
+		statusShields: ['burningbulwark'],
+		isNonstandard: 'Unobtainable',
+	},
+	inversefield: {
+		name: "Inverse Field",
+		mimicry: 'Normal',
+		introMessage: "!trats elttaB",
+		naturePower: 'trickroom',
+		secretPower: { chance: 30, volatileStatus: 'confusion' },
+		isNonstandard: 'Unobtainable',
+	},
+	psychicterrainfield: {
+		name: "Psychic Terrain Field",
+		mimicry: 'Psychic',
+		introMessage: "The field became mysterious!",
+		naturePower: 'psychic',
+		secretPower: { chance: 30, volatileStatus: 'confusion' },
+		damageMods: {
+			1.5: [
+				'secretpower', 'hiddenpower', 'hex', 'magicalleaf', 'mysticalfire', 'moonblast', 'aurasphere',
+				'focusblast', 'mindblown',
+			],
+		},
+		accuracyMods: { 90: ['hypnosis'] },
+		moveMessages: {
+			"The psychic energy strengthened the attack!": [
+				'secretpower', 'hiddenpower', 'hex', 'magicalleaf', 'mysticalfire', 'moonblast', 'aurasphere',
+				'focusblast', 'mindblown',
+			],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	dimensionalfield: {
+		name: "Dimensional Field",
+		mimicry: 'Dark',
+		introMessage: "Darkness radiates.",
+		naturePower: 'darkpulse',
+		secretPower: { chance: 30, volatileStatus: 'flinch' },
+		damageMods: {
+			0: ['teatime', 'luckychant'],
+			2: ['blackholeeclipse'],
+			1.5: [
+				'hyperspacefury', 'hyperspacehole', 'spacialrend', 'roaroftime', 'eternabeam', 'dynamaxcannon',
+				'shadowforce', 'bitterblade', 'outrage', 'thrash', 'stompingtantrum', 'lashout', 'freezingglare',
+				'fierywrath', 'ragingfury', 'bittermalice', 'temperflare', 'thunderouskick',
+			],
+			1.2: ['darkpulse', 'nightdaze'],
+		},
+		accuracyMods: { 0: ['darkvoid', 'darkpulse', 'nightdaze'] },
+		moveMessages: {
+			"The attack has been corrupted!": [
+				'hyperspacefury', 'hyperspacehole', 'spacialrend', 'roaroftime', 'eternabeam', 'dynamaxcannon',
+				'shadowforce', 'darkpulse', 'nightdaze',
+			],
+			"The rage continues!": [
+				'outrage', 'thrash', 'stompingtantrum', 'lashout', 'freezingglare', 'fierywrath', 'ragingfury',
+				'thunderouskick', 'bitterblade', 'bittermalice',
+			],
+			"But it failed.": ['teatime', 'luckychant'],
+		},
+		typeBoosts: { 1.5: ['Dark', 'Shadow'], 1.3: ['Ghost'], 0.5: ['Fairy'] },
+		typeMessages: {
+			"The darkness is here!": ['Dark'],
+			"The shadow is strengthened!": ['Shadow'],
+			"The evil aura powered up the attack!": ['Ghost'],
+			"The evil aura depleted the attack!": ['Fairy'],
+		},
+		fieldChange: { infernalfield: ['precipiceblades'], none: ['purify', 'seedflare'] },
+		changeMessage: {
+			"The field went up in flames!": ['precipiceblades'],
+			"The dimension was purified!": ['purify', 'seedflare'],
+		},
+		statusShields: ['obstruct'],
+		isNonstandard: 'Unobtainable',
+	},
+	frozendimensionalfield: {
+		name: "Frozen Dimensional Field",
+		mimicry: 'Ice',
+		introMessage: "Hate and anger radiates.",
+		naturePower: 'icebeam',
+		secretPower: { chance: 30, status: 'frz' },
+		damageMods: {
+			0: [
+				'magicroom', 'wonderroom', 'trickroom', 'gravity', 'courtchange', 'teatime', 'electricterrain',
+				'grassyterrain', 'psychicterrain', 'mistyterrain',
+			],
+			1.5: [
+				'ragingfury', 'thrash', 'outrage', 'stompingtantrum', 'rage', 'lashout', 'freezingglare', 'fierywrath',
+				'roaroftime', 'blackholeeclipse', 'bitterblade', 'bittermalice',
+			],
+			1.2: [
+				'surf', 'muddywater', 'waterpulse', 'hydropump', 'nightslash', 'darkpulse', 'hyperspacefury',
+				'hyperspacehole',
+			],
+		},
+		accuracyMods: { 100: ['darkvoid'] },
+		moveMessages: {
+			"The rage continues.": [
+				'ragingfury', 'thrash', 'outrage', 'stompingtantrum', 'rage', 'lashout', 'freezingglare', 'fierywrath',
+				'roaroftime',
+			],
+			"The ice warped the attack.": [
+				'surf', 'muddywater', 'waterpulse', 'hydropump', 'nightslash', 'darkpulse', 'hyperspacefury',
+				'hyperspacehole', 'bitterblade', 'bittermalice',
+			],
+			"The frozen dimension remains unchanged.": [
+				'magicroom', 'wonderroom', 'trickroom', 'gravity', 'courtchange', 'electricterrain', 'grassyterrain',
+				'psychicterrain', 'mistyterrain',
+			],
+			"But it failed.": ['teatime'],
+		},
+		typeMods: {
+			Ice: [
+				'surf', 'muddywater', 'waterpulse', 'hydropump', 'nightslash', 'darkpulse', 'bitterblade',
+				'bittermalice',
+			],
+		},
+		typeBoosts: { 1.5: ['Dark', 'Ice'], 1.3: ['Ghost'] },
+		typeMessages: {
+			"The darkness is here!": ['Dark'],
+			"The dimension mutated the ice!": ['Ice'],
+			"The evil aura powered up the attack!": ['Ghost'],
+		},
+		fieldChange: { icyfield: ['purify'] },
+		changeMessage: { "The dimension was purified!": ['purify'] },
+		isNonstandard: 'Unobtainable',
+	},
+	hauntedfield: {
+		name: "Haunted Field",
+		mimicry: 'Ghost',
+		introMessage: "The field is haunted!",
+		naturePower: 'phantomforce',
+		secretPower: { chance: 30, volatileStatus: 'curse' },
+		damageMods: {
+			1.5: [
+				'flameburst', 'inferno', 'flamecharge', 'firespin', 'burningjealousy', 'torchsong', 'bitterblade',
+				'boneclub', 'bonerush', 'bonemerang', 'astonish',
+			],
+			1.2: ['shadowbone'],
+		},
+		accuracyMods: { 90: ['willowisp', 'hypnosis'] },
+		moveMessages: {
+			"Will-o'-wisps joined the attack!": [
+				'flameburst', 'inferno', 'flamecharge', 'firespin', 'burningjealousy', 'bitterblade',
+			],
+			"A dirge for the dead...": ['torchsong'],
+			"Spooky scary skeletons!": ['boneclub', 'bonerush', 'bonemerang', 'shadowbone'],
+			"Boo!": ['astonish'],
+		},
+		typeMods: { Ghost: ['flameburst', 'inferno', 'flamecharge', 'firespin'] },
+		typeBoosts: { 1.5: ['Ghost'] },
+		typeMessages: { "The evil aura powered up the attack!": ['Ghost'] },
+		fieldChange: {
+			blessedfield: ['judgment', 'originpulse', 'sacredfire', 'purify'],
+			none: ['flash', 'dazzlinggleam'],
+		},
+		changeMessage: {
+			"The evil spirits have been exorcised!": ['judgment', 'originpulse', 'purify', 'sacredfire'],
+			"The evil spirits have been forced back!": ['flash', 'dazzlinggleam'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	corruptedcave: {
+		name: "Corrupted Cave",
+		mimicry: 'Poison',
+		introMessage: "Corruption seeps from every crevice!",
+		naturePower: 'gunkshot',
+		secretPower: { chance: 30, status: 'psn' },
+		damageMods: { 1.5: ['seedflare', 'appleacid'] },
+		moveMessages: { "The move absorbed the filth!": ['seedflare'], "Chemicals got mixed in!": ['appleacid'] },
+		typeMods: {
+			Poison: ['rockslide', 'smackdown', 'stoneedge', 'rocktomb', 'diamondstorm'],
+			Rock: ['sludgewave', 'gunkshot'],
+		},
+		typeBoosts: { 1.5: ['Poison'], 1.2: ['Rock', 'Grass'], 0.5: ['Fairy'] },
+		typeMessages: {
+			"The chemicals strengthened the attack.": ['Poison'],
+			"The corruption morphed the attack!": ['Rock', 'Grass'],
+			"The corruption weakened the attack.": ['Fairy'],
+		},
+		fieldChange: {
+			cave: ['solarbeam', 'solarblade', 'purify', 'seedflare'],
+			volcanicfield: ['heatwave', 'eruption', 'lavaplume', 'blastburn', 'infernooverdrive'],
+		},
+		changeMessage: {
+			"The cave was purified!": ['solarbeam', 'solarblade', 'purify', 'seedflare'],
+			"The cave's corruption combusted!": ['heatwave', 'eruption', 'lavaplume', 'blastburn', 'infernooverdrive'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	bewitchedwoods: {
+		name: "Bewitched Woods",
+		mimicry: 'Fairy',
+		introMessage: "Everlasting glow and glamour!",
+		naturePower: 'dazzlinggleam',
+		secretPower: {
+			chance: 30,
+			onHit(target, source) {
+				const effect = this.sample(['par', 'psn', 'slp']);
+				if (effect === 'confusion') target.addVolatile(effect, source);
+				else target.trySetStatus(effect, source);
+			},
+		},
+		damageMods: {
+			1.5: ['hex', 'mysticalfire', 'spiritbreak'],
+			1.4: [
+				'icebeam', 'hyperbeam', 'signalbeam', 'aurorabeam', 'chargebeam', 'psybeam', 'flashcannon',
+				'mirrorbeam', 'magicalleaf', 'bubblebeam',
+			],
+			1.2: ['darkpulse', 'nightdaze', 'moonblast', 'vorpalblade'],
+		},
+		accuracyMods: { 85: ['sleeppowder', 'poisonpowder', 'stunspore', 'grasswhistle'] },
+		moveMessages: {
+			"Magic aura amplified the attack!": [
+				'hex', 'mysticalfire', 'spiritbreak', 'icebeam', 'hyperbeam', 'signalbeam', 'aurorabeam', 'chargebeam',
+				'psybeam', 'flashcannon', 'mirrorbeam', 'magicalleaf', 'bubblebeam',
+			],
+			"The forest is cursed with nightfall!": ['darkpulse', 'nightdaze', 'moonblast'],
+		},
+		typeBoosts: { 1.5: ['Fairy', 'Grass'], 1.3: ['Dark'] },
+		typeMessages: {
+			"The fairy aura amplified the attack's power!": ['Fairy'],
+			"Flourish!": ['Grass'],
+			"The dark aura amplified the attack's power!": ['Dark'],
+		},
+		fieldChange: { forestfield: ['purify'] },
+		changeMessage: { "The evil spirits have been exorcised!": ['purify'] },
+		isNonstandard: 'Unobtainable',
+	},
+	colosseum: {
+		name: "Colosseum",
+		mimicry: 'Steel',
+		introMessage: "All eyes are on the combatants!",
+		naturePower: 'beatup',
+		secretPower: { chance: 30, self: { boosts: { atk: 1 } } },
+		damageMods: {
+			2: ['beatup', 'fellstinger', 'payday', 'reversal', 'pursuit'],
+			1.5: [
+				'sacredsword', 'secretsword', 'submission', 'meteorassault', 'smartstrike', 'smackdown', 'brutalswing',
+				'electroweb', 'clangoroussoulblaze', 'vinewhip', 'psychocut', 'nightslash', 'bonemerang',
+				'firstimpression', 'bonerush', 'boneclub', 'leafblade', 'payback', 'punishment', 'meteormash',
+				'bulletpunch', 'clangingscales', 'steamroller',
+			],
+			1.2: [
+				'stormthrow', 'woodhammer', 'dragonhammer', 'powerwhip', 'spiritshackle', 'drillrun', 'drillpeck',
+				'icehammer', 'iciclespear', 'anchorshot', 'crabhammer', 'shadowbone', 'firelash', 'suckerpunch',
+				'throatchop',
+			],
+		},
+		moveMessages: {
+			"The fighters rallied together!": ['beatup'],
+			"The coup de grâce!": ['fellstinger'],
+			"The audience hurled coins down!": ['payday'],
+			"There is no escape!": ['pursuit'],
+			"For Honor!": [
+				'reversal', 'sacredsword', 'secretsword', 'submission', 'meteorassault', 'smartstrike', 'smackdown',
+				'brutalswing', 'stormthrow',
+			],
+			"For Glory!": [
+				'electroweb', 'vinewhip', 'psychocut', 'nightslash', 'bonemerang', 'firstimpression', 'bonerush',
+				'boneclub', 'leafblade', 'payback', 'punishment', 'meteormash', 'bulletpunch', 'clangingscales',
+				'steamroller', 'woodhammer', 'dragonhammer', 'powerwhip', 'spiritshackle', 'drillrun', 'drillpeck',
+				'icehammer', 'iciclespear', 'anchorshot', 'crabhammer', 'shadowbone', 'firelash', 'suckerpunch',
+				'throatchop',
+			],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	infernalfield: {
+		name: "Infernal Field",
+		mimicry: 'Fire',
+		introMessage: "The souls of the damned burn on...",
+		naturePower: 'punishment',
+		secretPower: { chance: 30, status: 'brn' },
+		damageMods: {
+			2: ['punishment', 'smog', 'dreameater'],
+			1.5: [
+				'blastburn', 'earthpower', 'infernooverdrive', 'precipiceblades', 'inferno', 'ragingfury',
+				'infernalparade',
+			],
+		},
+		accuracyMods: { 0: ['willowisp', 'darkvoid', 'inferno'] },
+		moveMessages: {
+			"Hellish suffering!": ['punishment', 'smog', 'dreameater'],
+			"Infernal flames strengthened the attack": [
+				'blastburn', 'earthpower', 'infernooverdrive', 'precipiceblades', 'inferno', 'ragingfury',
+				'infernalparade',
+			],
+		},
+		typeMods: { Dark: ['spiritbreak', 'aurasphere', 'frustration'] },
+		typeAddOns: { Fire: ['Ground', 'Steel', 'Rock'] },
+		typeBoosts: { 1.5: ['Fire', 'Dark'], 0.5: ['Water'] },
+		typeMessages: {
+			"The infernal flames strengthened the attack!": ['Fire', 'Dark'],
+			"The hellfire burnt out the attack!": ['Water'],
+		},
+		fieldChange: { dimensionalfield: ['glaciate'], volcanictop: ['judgment', 'originpulse', 'purify'] },
+		changeMessage: {
+			"The hellish landscape was doused of its fire!": ['glaciate'],
+			"The hellish landscape was purified!": ['judgment', 'originpulse', 'purify'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	concertvenue1: {
+		name: "Concert Venue 1",
+		mimicry: 'Normal',
+		introMessage: "Let's get HYPED!",
+		naturePower: 'hypervoice',
+		secretPower: { chance: 30, volatileStatus: 'flinch' },
+		damageMods: {
+			1.5: [
+				'acid', 'acidspray', 'drumbeating', 'fakeout', 'rollout', 'firstimpression', 'dragontail',
+				'circlethrow', 'rage', 'thrash', 'frustration', 'outrage', 'stompingtantrum',
+			],
+		},
+		accuracyMods: { 100: ['sing'] },
+		moveMessages: {
+			"Face melting!": ['acid', 'acidspray'],
+			"Rock and roll!": ['rollout'],
+			"An amazing drumsolo!": ['drumbeating'],
+			"What an opening act!": ['firstimpression', 'fakeout'],
+			"MOSHPIT!!!": ['dragontail', 'circlethrow'],
+			"The outraged audience is rioting!": ['rage', 'thrash', 'frustration', 'outrage', 'stompingtantrum'],
+		},
+		flagBoosts: { 1.5: ['sound'] },
+		flagMessages: { "Loud and clear!": ['sound'] },
+		fieldChange: {
+			concertvenue2: [
+				'workup', 'rollout', 'firstimpression', 'drumbeating', 'revelationdance', 'fierydance', 'petaldance',
+				'dragondance', 'quiverdance', 'aquabatics', 'swordsdance', 'featherdance', 'swagger', 'boomburst',
+				'bugbuzz', 'chatter', 'dragoncheer', 'clangingscales', 'clangoroussoul', 'clangoroussoulblaze',
+				'disarmingvoice', 'echoedvoice', 'growl', 'howl', 'hypervoice', 'metalsound', 'nobleroar', 'overdrive',
+				'partingshot', 'relicsong', 'roar', 'round', 'screech', 'shadowpanic', 'sing', 'snarl', 'sparklingaria',
+				'supersonic', 'uproar', 'feverpitch', 'spectralscream',
+			],
+			concertvenue3: ['laserfocus', 'luckychant', 'focusenergy', 'spotlight', 'followme'],
+			concertvenue4: ['selfdestruct', 'explosion'],
+		},
+		changeMessage: {
+			"The stunning dance makes the audience go wild!": [
+				'revelationdance', 'fierydance', 'petaldance', 'dragondance', 'quiverdance', 'aquabatics',
+				'swordsdance', 'featherdance',
+			],
+			"The song is getting the audience hyped!": [
+				'boomburst', 'bugbuzz', 'chatter', 'clangingscales', 'clangoroussoul', 'clangoroussoulblaze',
+				'disarmingvoice', 'echoedvoice', 'growl', 'howl', 'hypervoice', 'metalsound', 'nobleroar', 'overdrive',
+				'partingshot', 'relicsong', 'roar', 'round', 'screech', 'shadowpanic', 'sing', 'snarl', 'sparklingaria',
+				'supersonic', 'uproar', 'feverpitch', 'spectralscream', 'dragoncheer',
+			],
+			"The crowd is getting hyped!": ['drumbeating', 'firstimpression', 'workup', 'rollout', 'swagger'],
+			"The audience's full attention is on the stage!": [
+				'laserfocus', 'luckychant', 'focusenergy', 'spotlight', 'followme',
+			],
+			"The audience cheers for the explosive finish!!": ['selfdestruct', 'explosion'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	concertvenue2: {
+		name: "Concert Venue 2",
+		mimicry: 'Normal',
+		introMessage: "Let's get HYPED!",
+		naturePower: 'hypervoice',
+		secretPower: { chance: 30, volatileStatus: 'flinch' },
+		damageMods: {
+			1.5: [
+				'acid', 'acidspray', 'drumbeating', 'fakeout', 'rollout', 'firstimpression', 'dragontail',
+				'circlethrow', 'rage', 'thrash', 'frustration', 'outrage', 'stompingtantrum',
+			],
+		},
+		accuracyMods: { 100: ['sing'] },
+		moveMessages: {
+			"Face melting!": ['acid', 'acidspray'],
+			"Rock and roll!": ['rollout'],
+			"An amazing drumsolo!": ['drumbeating'],
+			"What an opening act!": ['firstimpression', 'fakeout'],
+			"MOSHPIT!!!": ['dragontail', 'circlethrow'],
+			"The outraged Audience is rioting!": ['rage', 'thrash', 'frustration', 'outrage', 'stompingtantrum'],
+		},
+		flagBoosts: { 1.5: ['sound'] },
+		flagMessages: { "Loud and clear!": ['sound'] },
+		fieldChange: {
+			concertvenue3: [
+				'workup', 'rollout', 'firstimpression', 'drumbeating', 'revelationdance', 'fierydance', 'petaldance',
+				'dragondance', 'quiverdance', 'aquabatics', 'swordsdance', 'featherdance', 'swagger', 'boomburst',
+				'bugbuzz', 'chatter', 'dragoncheer', 'clangingscales', 'clangoroussoul', 'clangoroussoulblaze',
+				'disarmingvoice', 'echoedvoice', 'growl', 'howl', 'hypervoice', 'metalsound', 'nobleroar', 'overdrive',
+				'partingshot', 'relicsong', 'roar', 'round', 'screech', 'shadowpanic', 'sing', 'snarl', 'sparklingaria',
+				'supersonic', 'uproar', 'feverpitch', 'spectralscream',
+			],
+			concertvenue4: [
+				'laserfocus', 'luckychant', 'focusenergy', 'spotlight', 'followme', 'selfdestruct', 'explosion',
+			],
+		},
+		changeMessage: {
+			"The stunning dance makes the audience go wild!": [
+				'revelationdance', 'fierydance', 'petaldance', 'dragondance', 'quiverdance', 'aquabatics',
+				'swordsdance', 'featherdance',
+			],
+			"The song is getting the audience hyped!": [
+				'boomburst', 'bugbuzz', 'chatter', 'clangingscales', 'clangoroussoul', 'clangoroussoulblaze',
+				'disarmingvoice', 'echoedvoice', 'growl', 'howl', 'hypervoice', 'metalsound', 'nobleroar', 'overdrive',
+				'partingshot', 'relicsong', 'roar', 'round', 'screech', 'shadowpanic', 'sing', 'snarl', 'sparklingaria',
+				'supersonic', 'uproar', 'feverpitch', 'spectralscream', 'dragoncheer',
+			],
+			"The crowd is getting hyped!": ['drumbeating', 'firstimpression', 'workup', 'rollout', 'swagger'],
+			"The audience's full attention is on the stage!": [
+				'laserfocus', 'luckychant', 'focusenergy', 'spotlight', 'followme',
+			],
+			"The audience cheers for the explosive finish!!": ['selfdestruct', 'explosion'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	concertvenue3: {
+		name: "Concert Venue 3",
+		mimicry: 'Normal',
+		introMessage: "Let's get HYPED!",
+		naturePower: 'hypervoice',
+		secretPower: { chance: 30, volatileStatus: 'flinch' },
+		damageMods: {
+			1.5: [
+				'acid', 'acidspray', 'drumbeating', 'fakeout', 'rollout', 'firstimpression', 'dragontail',
+				'circlethrow',
+			],
+		},
+		accuracyMods: { 100: ['sing'] },
+		moveMessages: {
+			"Face melting!": ['acid', 'acidspray'],
+			"Rock and roll!": ['rollout'],
+			"An amazing drumsolo!": ['drumbeating'],
+			"What an opening act!": ['firstimpression', 'fakeout'],
+			"MOSHPIT!!!": ['dragontail', 'circlethrow'],
+		},
+		flagBoosts: { 1.5: ['sound'] },
+		flagMessages: { "Loud and clear!": ['sound'] },
+		fieldChange: {
+			concertvenue2: ['throatchop', 'embargo', 'quash', 'slackoff', 'yawn', 'playnice', 'babydolleyes', 'tickle'],
+			concertvenue4: [
+				'workup', 'rollout', 'firstimpression', 'drumbeating', 'revelationdance', 'fierydance', 'petaldance',
+				'dragondance', 'quiverdance', 'aquabatics', 'swordsdance', 'featherdance', 'swagger', 'laserfocus',
+				'luckychant', 'focusenergy', 'dragoncheer', 'spotlight', 'followme', 'boomburst', 'bugbuzz', 'chatter',
+				'clangingscales', 'clangoroussoul', 'clangoroussoulblaze', 'disarmingvoice', 'echoedvoice', 'growl',
+				'howl', 'hypervoice', 'metalsound', 'nobleroar', 'overdrive', 'partingshot', 'relicsong', 'roar',
+				'round', 'screech', 'shadowpanic', 'sing', 'snarl', 'sparklingaria', 'supersonic', 'uproar',
+				'feverpitch', 'spectralscream', 'selfdestruct', 'explosion',
+			],
+		},
+		changeMessage: {
+			"The leadsingers voice fails...": ['throatchop'],
+			"The bar is closed and the crowd does NOT like it...": ['embargo'],
+			"The crowd is booing, they want action!": ['quash', 'slackoff', 'yawn'],
+			"The audience is not a fan of this friendly touchy-feely stuff...": ['playnice', 'babydolleyes', 'tickle'],
+			"The stunning dance makes the audience go wild!": [
+				'revelationdance', 'fierydance', 'petaldance', 'dragondance', 'quiverdance', 'aquabatics',
+				'swordsdance', 'featherdance',
+			],
+			"The song is getting the audience hyped!": [
+				'boomburst', 'bugbuzz', 'chatter', 'clangingscales', 'clangoroussoul', 'clangoroussoulblaze',
+				'disarmingvoice', 'echoedvoice', 'growl', 'howl', 'hypervoice', 'metalsound', 'nobleroar', 'overdrive',
+				'partingshot', 'relicsong', 'roar', 'round', 'screech', 'shadowpanic', 'sing', 'snarl', 'sparklingaria',
+				'supersonic', 'uproar', 'feverpitch', 'spectralscream', 'dragoncheer',
+			],
+			"The crowd is getting hyped!": ['drumbeating', 'firstimpression', 'workup', 'rollout', 'swagger'],
+			"The audience's full attention is on the stage!": [
+				'laserfocus', 'luckychant', 'focusenergy', 'spotlight', 'followme',
+			],
+			"The audience cheers for the explosive finish!!": ['selfdestruct', 'explosion'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	concertvenue4: {
+		name: "Concert Venue 4",
+		mimicry: 'Normal',
+		introMessage: "Let's get HYPED!",
+		naturePower: 'hypervoice',
+		secretPower: { chance: 30, volatileStatus: 'flinch' },
+		damageMods: {
+			1.5: [
+				'acid', 'acidspray', 'drumbeating', 'fakeout', 'rollout', 'firstimpression', 'dragontail',
+				'circlethrow',
+			],
+		},
+		accuracyMods: { 100: ['sing'] },
+		moveMessages: {
+			"Face melting!": ['acid', 'acidspray'],
+			"Rock and roll!": ['rollout'],
+			"An amazing drumsolo!": ['drumbeating'],
+			"What an opening act!": ['firstimpression', 'fakeout'],
+			"MOSHPIT!!!": ['dragontail', 'circlethrow'],
+		},
+		flagBoosts: { 1.5: ['sound'] },
+		flagMessages: { "Loud and clear!": ['sound'] },
+		fieldChange: {
+			concertvenue3: ['throatchop', 'embargo', 'quash', 'slackoff', 'yawn', 'playnice', 'babydolleyes', 'tickle'],
+		},
+		changeMessage: {
+			"The leadsingers voice fails...": ['throatchop'],
+			"The bar is closed and the crowd does NOT like it...": ['embargo'],
+			"The crowd is booing, they want action!": ['quash', 'slackoff', 'yawn'],
+			"The audience is not a fan of this friendly touchy-feely stuff...": ['playnice', 'babydolleyes', 'tickle'],
+		},
+		isNonstandard: 'Unobtainable',
+	},
+	backalley: {
+		name: "Back Alley",
+		mimicry: 'Steel',
+		introMessage: "Shifty eyes are all around...",
+		naturePower: 'beatup',
+		secretPower: { chance: 30, status: 'psn' },
+		damageMods: {
+			1.5: [
+				'steamroller', 'smog', 'beatup', 'payday', 'infestation', 'spectralthief', 'firstimpression',
+				'technoblast', 'shadowsneak', 'xscissor', 'furycutter', 'nightslash', 'sacredsword', 'airslash',
+				'aerialace', 'aircutter', 'leafblade', 'razorleaf', 'slash', 'cut', 'crosspoison', 'psychocut',
+				'razorshell', 'solarblade', 'behemothblade', 'ceaselessedge', 'stoneaxe', 'aquacutter', 'slashandburn',
+				'hexingslash', 'hornattack', 'furyattack', 'poisonsting', 'twineedle', 'pinmissile', 'peck',
+				'drillpeck', 'megahorn', 'poisonjab', 'needlearm', 'pluck', 'drillrun', 'hornleech', 'fellstinger',
+				'smartstrike', 'branchpoke', 'falsesurrender', 'glaciallance', 'gildedarrow', 'gildedhelix',
+				'quicksilverspear', 'dragonclaw', 'direclaw', 'shadowclaw', 'metalclaw', 'crushclaw', 'radiantclaw',
+			],
+		},
+		accuracyMods: { 0: ['smog', 'poisongas'] },
+		moveMessages: {
+			"The power of science is amazing!": ['technoblast'],
+			"A crowd is gathering!": ['beatup'],
+			"The city smog is suffocating!": ['smog'],
+			"Careful on the street!": ['steamroller'],
+			"Gotta make ends meet somehow...": ['payday', 'spectralthief', 'shadowsneak'],
+			"A frightening first impression!": ['firstimpression'],
+			"A knife glints in the dark!": [
+				'xscissor', 'furycutter', 'nightslash', 'sacredsword', 'airslash', 'aerialace', 'aircutter',
+				'leafblade', 'razorleaf', 'slash', 'cut', 'crosspoison', 'psychocut', 'razorshell', 'solarblade',
+				'behemothblade', 'ceaselessedge', 'stoneaxe', 'aquacutter', 'slashandburn', 'hexingslash', 'dragonclaw',
+				'direclaw', 'shadowclaw', 'metalclaw', 'crushclaw',
+			],
+			"Better watch your back...": [
+				'hornattack', 'furyattack', 'poisonsting', 'twineedle', 'pinmissile', 'peck', 'drillpeck', 'megahorn',
+				'poisonjab', 'needlearm', 'pluck', 'drillrun', 'hornleech', 'fellstinger', 'smartstrike', 'branchpoke',
+				'falsesurrender', 'glaciallance', 'gildedarrow', 'gildedhelix', 'quicksilverspear',
+			],
+		},
+		typeMods: { Dark: ['firstimpression'] },
+		typeBoosts: { 1.3: ['Poison', 'Bug', 'Steel'], 0.5: ['Fairy'] },
+		typeMessages: {
+			"The right tool for the job!": ['Steel'],
+			"In the cracks and the walls!": ['Bug'],
+			"All kinds of pollution strengthened the attack!": ['Poison'],
+			"This is no place for fairytales...": ['Fairy'],
+		},
+		fieldChange: { city: ['uproar', 'hypervoice', 'echoedvoice', 'boomburst'] },
+		changeMessage: { "Cops! Everyone scatter!": ['uproar', 'hypervoice', 'echoedvoice', 'boomburst'] },
+		isNonstandard: 'Unobtainable',
+	},
+	city: {
+		name: "City",
+		mimicry: 'Normal',
+		introMessage: "The streets are busy...",
+		naturePower: 'smog',
+		secretPower: { chance: 30, status: 'psn' },
+		damageMods: { 1.5: ['steamroller', 'smog', 'beatup', 'payday', 'firstimpression', 'technoblast'] },
+		accuracyMods: { 0: ['smog', 'poisongas'] },
+		moveMessages: {
+			"The power of science is amazing!": ['technoblast'],
+			"A crowd is gathering!": ['beatup'],
+			"The city smog is suffocating!": ['smog'],
+			"Careful on the street!": ['steamroller'],
+			"Working 9 to 5 for this!": ['payday'],
+			"An overwhelming first impression!": ['firstimpression'],
+		},
+		typeMods: { Normal: ['firstimpression'] },
+		typeBoosts: { 1.3: ['Poison', 'Bug', 'Steel'] },
+		typeMessages: {
+			"The power of science is amazing!": ['Steel'],
+			"In the cracks and the walls!": ['Bug'],
+			"All kinds of pollution strengthened the attack!": ['Poison'],
+		},
+		fieldChange: { backalley: ['thief', 'covet', 'pursuit'] },
+		changeMessage: { "The criminal ran into a backalley!": ['thief', 'covet', 'pursuit'] },
+		isNonstandard: 'Unobtainable',
+	},
+	deuxfinalis: {
+		name: "Deux Finalis",
+		mimicry: 'Normal',
+		introMessage: "Purifying mediums line the arena...",
+		naturePower: 'smellingsalts',
+		damageMods: {
+			2: ['doomdesire', 'lightofruin', 'oblivionwing', 'saltcure'],
+			1.5: [
+				'hyperspacefury', 'hyperspacehole', 'spacialrend', 'roaroftime', 'eternabeam', 'dynamaxcannon',
+				'shadowforce', 'phantomforce', 'bittermalice', 'judgment', 'ancientpower', 'diamondstorm',
+				'shadowsneak', 'bitterblade', 'technoblast', 'multipulse', 'lusterpurge', 'terastarstorm', 'shadowclaw',
+				'shadowball', 'coldtruth', 'hydrovortex', 'flashcannon',
+			],
+			1.2: ['darkpulse', 'nightdaze', 'brine', 'radiantclaw'],
+		},
+		accuracyMods: { 100: ['darkvoid', 'nightdaze', 'diamondstorm', 'scaleshot', 'ruination'] },
+		moveMessages: {
+			"The dimensions' barrier was torn apart!": [
+				'hyperspacefury', 'hyperspacehole', 'spacialrend', 'roaroftime', 'eternabeam', 'dynamaxcannon',
+			],
+			"The distortion above strengthened the attack!": [
+				'shadowball', 'shadowclaw', 'darkpulse', 'shadowsneak', 'nightdaze', 'bittermalice', 'bitterblade',
+				'shadowforce', 'phantomforce',
+			],
+			"The Lord's judgment is swift and merciless!": ['judgment', 'coldtruth'],
+			"The world was flooded!": ['hydrovortex'],
+			"All shall end...": ['lightofruin', 'doomdesire', 'oblivionwing'],
+			"The salt assimilated the target!": ['saltcure'],
+			"The purifying mediums merged with the attack!": [
+				'technoblast', 'ancientpower', 'brine', 'diamondstorm', 'lusterpurge', 'terastarstorm', 'flashcannon',
+			],
+		},
+		typeBoosts: { 1.5: ['Dark', 'Dragon'] },
+		typeMessages: {
+			"The darkness is here...": ['Dark'],
+			"The legendary energy resonated with the attack!": ['Dragon'],
+		},
 		isNonstandard: 'Unobtainable',
 	},
 };

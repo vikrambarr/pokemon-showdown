@@ -108,6 +108,48 @@ describe('Rejuvenation fields', () => {
 		});
 	});
 
+	describe('generated fields', () => {
+		it('should add a type to every move of a type with typeAddOns', () => {
+			createBattle(['Initial Field = Corrosive Field'], [
+				[{ species: 'Pichu', level: 5, moves: ['energyball'] }],
+				[{ species: 'Sylveon', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move energyball', 'move softboiled');
+			assert(battle.log.includes('|-supereffective|p2a: Sylveon|1'));
+		});
+
+		it('should boost moves by flag instead of by type with flagBoosts', () => {
+			createBattle(['Initial Field = Cave'], [
+				[{ species: 'Pichu', level: 5, moves: ['hypervoice'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			const basePower = record('BasePower');
+			battle.makeChoices('move hypervoice', 'move softboiled');
+			assert.deepEqual(basePower, [1.5]);
+			assert(messages().includes('ECHO-Echo-echo!'));
+		});
+
+		it('should let the listed Protect moves block status moves with statusShields', () => {
+			createBattle(['Initial Field = Fairy Tale Field'], [
+				[{ species: 'Aegislash', ability: 'stancechange', moves: ['kingsshield'] }],
+				[{ species: 'Machamp', moves: ['toxic'] }],
+			]);
+			battle.makeChoices('move kingsshield', 'move toxic');
+			assert.equal(battle.p1.active[0].status, '');
+			assert(battle.log.includes('|-activate|p1a: Aegislash|move: Protect'));
+		});
+
+		it('should end the field when a move breaks it', () => {
+			createBattle(['Initial Field = Misty Terrain Field'], [
+				[{ species: 'Pichu', moves: ['defog'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move defog', 'move softboiled');
+			assert.deepEqual(fields(), []);
+			assert(battle.log.includes('|-fieldend|Misty Terrain Field|[silent]'));
+		});
+	});
+
 	describe('Chess Board', () => {
 		it('should assign pieces at battle start', () => {
 			createBattle([], [[

@@ -65,11 +65,17 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			const field = this.dex.conditions.get(this.effectState.field);
 			const multiplier = Object.keys(field.damageMods || {})
 				.find(key => this.dex.countsAs('Moves', move.id, field.damageMods![key]));
-			const boost = Object.keys(field.typeBoosts || {}).find(key => field.typeBoosts![key].includes(move.type));
+			const flags = Object.keys(field.flagBoosts || {})
+				.filter(key => field.flagBoosts![key].some(flag => move.flags[flag as keyof ActiveMove['flags']]));
+			const boost = flags.length ? String(Math.max(...flags.map(Number))) :
+				Object.keys(field.typeBoosts || {}).find(key => field.typeBoosts![key].includes(move.type));
 			const messages = [
 				...Object.keys(field.moveMessages || {})
 					.filter(key => multiplier && this.dex.countsAs('Moves', move.id, field.moveMessages![key])),
-				...Object.keys(field.typeMessages || {}).filter(key => boost && field.typeMessages![key].includes(move.type)),
+				...flags.length ?
+					Object.keys(field.flagMessages || {})
+						.filter(key => field.flagMessages![key].some(flag => move.flags[flag as keyof ActiveMove['flags']])) :
+					Object.keys(field.typeMessages || {}).filter(key => boost && field.typeMessages![key].includes(move.type)),
 			];
 			for (const message of messages) {
 				if (!message.includes('{1}') && move.fieldMessages?.includes(message)) continue;
@@ -81,8 +87,11 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 		},
 		onEffectiveness(typeMod, target, type, move) {
 			const field = this.dex.conditions.get(this.effectState.field);
-			const types = Object.keys(field.typeMods || {})
+			let types = Object.keys(field.typeMods || {})
 				.filter(key => this.dex.countsAs('Moves', move.id, field.typeMods![key]));
+			if (!types.length) {
+				types = Object.keys(field.typeAddOns || {}).filter(key => field.typeAddOns![key].includes(move.type));
+			}
 			if (types.length) return types.reduce((sum, added) => sum + this.dex.getEffectiveness(added, type), typeMod);
 		},
 		onModifyMove(move) {
@@ -107,6 +116,13 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 				move.secondaries = [{ ...field.secretPower }];
 			}
 		},
+		onTryHit(target, source, move) {
+			const field = this.dex.conditions.get(this.effectState.field);
+			if (move.category !== 'Status' || target === source || !field.statusShields?.some(id => target.volatiles[id])) return;
+			if (this.checkMoveBypassesProtect(move, source, target)) return;
+			this.add('-activate', target, 'move: Protect');
+			return this.NOT_FAIL;
+		},
 		onModifyDamage(damage, source, target, move) {
 			const field = this.dex.conditions.get(this.effectState.field);
 			if (Object.values(field.fieldChange || {}).some(moves => this.dex.countsAs('Moves', move.id, moves))) {
@@ -122,7 +138,15 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			const message = Object.keys(field.changeMessage || {})
 				.find(key => this.dex.countsAs('Moves', move.id, field.changeMessage![key]));
 			if (message) this.add('-message', message);
-			this.field.addPseudoWeather(change, source, move);
+			if (change !== 'none') {
+				this.field.addPseudoWeather(change, source, move);
+			} else if (this.effectState.backup) {
+				this.field.addPseudoWeather(this.effectState.backup, source, move);
+			} else {
+				this.effectState.field = '';
+				this.add('-fieldend', field.name, '[silent]');
+				this.field.removePseudoWeather(field.id);
+			}
 		},
 	},
 	randomterrain: {
