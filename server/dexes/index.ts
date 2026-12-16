@@ -1566,6 +1566,18 @@ export const pushDex = mutation(async (
 			const old = loaded.formats.get(formatid);
 			if (JSON.stringify(old) !== JSON.stringify(data)) files.formats.set(formatid, validateFormat(loaded, data, old));
 		}
+		for (const type of RANDBATS_GAME_TYPES) {
+			for (const [id, sets] of files.randbats[type]) {
+				if (JSON.stringify(sets) === JSON.stringify(loaded.randbats[type].get(id))) continue;
+				if (!Array.isArray(sets) || sets.length > MAX_RANDBATS_SETS) {
+					throw new Chat.ErrorMessage(`A Pokemon can have at most ${MAX_RANDBATS_SETS} random sets.`);
+				}
+				files.randbats[type].set(id, Files.canonical(sets.map(set => randbatsSet(loaded, id, set))));
+			}
+		}
+		if (!unlimited && randbatsSize(files.randbats) > randbatsSize(loaded.randbats)) {
+			checkStorage(row, dataUsed(row.ownerid) - randbatsSize(loaded.randbats) + randbatsSize(files.randbats));
+		}
 		let added = 0;
 		for (const upload of files.uploads.values()) {
 			if (loaded.uploads.get(upload.uploadid)?.sha === upload.sha) continue;
