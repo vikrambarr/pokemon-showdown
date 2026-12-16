@@ -1621,7 +1621,9 @@ export const pushDex = mutation(async (
 					const original = entry.trackdex ? originalEffect(table, entry) as EffectEntry || undefined : undefined;
 					const effective = (effectiveOf(table, entry) || entry) as EffectEntry;
 					const before = old && (effectiveOf(table, old) || old) as EffectEntry;
-					const input: AnyObject = { name: effective.data.name, ...changes(effective.data, before?.data) };
+					const input: AnyObject = {
+						name: effective.data.name ?? built.data[table][id]?.name, ...changes(effective.data, before?.data),
+					};
 					if (!original && entry.inheritsfrom !== (old ? old.inheritsfrom : null) && !entry.inheritsfrom?.includes(':')) {
 						input.inheritsFrom = entry.inheritsfrom;
 					}
@@ -1635,9 +1637,15 @@ export const pushDex = mutation(async (
 				}
 			}
 			for (const [id, entry] of files.effects.TypeChart) {
-				if (same(entry, loaded.effects.TypeChart.get(id))) continue;
-				const { name, damageTaken, attacks, removed: gone } = (effectiveOf('TypeChart', entry) || entry).data;
-				const input = { name, damageTaken, attacks, ...(gone === undefined ? {} : { removed: gone }) };
+				const old = loaded.effects.TypeChart.get(id);
+				if (same(entry, old)) continue;
+				const after = (effectiveOf('TypeChart', entry) || entry).data;
+				const before = old && (effectiveOf('TypeChart', old) || old).data;
+				const input: AnyObject = {
+					name: after.name, damageTaken: changes(after.damageTaken, before?.damageTaken),
+					attacks: changes(after.attacks, before?.attacks),
+				};
+				if (after.removed !== before?.removed) input.removed = after.removed ?? null;
 				named(input, () => validateType(input, base, files.effects.TypeChart, built));
 			}
 		} finally {

@@ -119,6 +119,7 @@ function backend(
 		},
 	});
 	req.pipe(child.stdin);
+	req.on('close', () => child.stdin.end());
 	let head = Buffer.alloc(0);
 	child.stdout.on('data', (chunk: Buffer) => {
 		if (res.headersSent) return res.write(chunk);
