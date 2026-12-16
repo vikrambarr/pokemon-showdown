@@ -3652,7 +3652,119 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		counterIncreases: { 1: ['blizzard', 'sheercold', 'coldtruth'], 2: ['iceburn', 'freezeshock', 'glaciate'] },
 		counterMessages: { "A frightening chill goes down your spine...": ['blizzard', 'sheercold', 'coldtruth'] },
 		statusShields: ['obstruct'],
-		isNonstandard: 'Unobtainable',
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('rattled')) this.boost({ spe: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility('berserk')) this.boost({ spa: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility('angershell')) {
+				this.boost({ atk: 1, spa: 1, spe: 1, def: -1, spd: -1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility(['justified', 'angerpoint'])) this.boost({ atk: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility('pressure')) {
+				this.add('-message', `${pokemon.name} is exerting its pressure!`);
+				for (const foe of pokemon.foes()) this.boost({ def: -1, spd: -1 }, foe, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility(['unnerve', 'asoneglastrier', 'asonespectrier'])) {
+				for (const foe of pokemon.foes()) this.boost({ spe: -1 }, foe, pokemon, pokemon.getAbility());
+			}
+		},
+		onModifyType(move) {
+			if (this.dex.countsAs('Moves', move.id, 'rage')) move.type = 'Dark';
+		},
+		onModifyPriority(priority, source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'quash')) return priority + 1;
+		},
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, ['phantomforce', 'shadowforce'])) {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
+			if (this.dex.countsAs('Moves', move.id, ['dig', 'dive', 'fly', 'bounce', 'skydrop'])) {
+				this.damage(pokemon.baseMaxhp / 4, pokemon, pokemon);
+			}
+		},
+		onTrapPokemon(pokemon) {
+			if (pokemon.volatiles['embargo']) pokemon.tryTrap();
+			if (pokemon.hasType('Ghost') && !pokemon.hasAbility('shadowtag') &&
+				pokemon.foes().some(foe => foe.hasAbility('shadowtag') && foe.isAdjacent(pokemon))) {
+				pokemon.trapped = true;
+			}
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			if (target?.hasItem('souldew') && ['Latias', 'Latios'].includes(target.baseSpecies.baseSpecies) &&
+				['Ghost', 'Dark'].includes(move.type)) {
+				return type === target.getTypes()[0] ? -1 : 0;
+			}
+		},
+		onDamagingHit(damage, target, source, move) {
+			if (target.hasAbility('perishbody') && this.checkMoveMakesContact(move, source, target) && source.hp &&
+				!source.volatiles['trapped']) {
+				source.addVolatile('trapped', target, target.getAbility(), 'trapper');
+				this.add('-message', `${source.name} can no longer escape!`);
+			}
+		},
+		onAfterMoveSecondarySelf(source, target, move) {
+			if (source.hasAbility('darkaura') && move.totalDamage && source.hp) {
+				this.heal(move.totalDamage / 4, source, source, source.getAbility());
+				this.add('-message', `${source.name} restored a little HP using its Dark Aura!`);
+			}
+		},
+		onPseudoWeatherChange(target, source, status) {
+			if (['trickroom', 'magicroom', 'wonderroom', 'gravity'].includes(status.id) && this.field.pseudoWeather[status.id]) {
+				this.field.pseudoWeather[status.id].duration = this.random(3, 9);
+			}
+		},
+		onWeatherChange() {
+			if (!this.field.weatherState.duration || this.effectState.weather === this.field.weatherState) return;
+			this.effectState.weather = this.field.weatherState;
+			this.field.weatherState.duration = this.random(3, 9);
+		},
+		onTerrainChange() {
+			if (!this.field.terrainState.duration || this.effectState.terrain === this.field.terrainState) return;
+			this.effectState.terrain = this.field.terrainState;
+			this.field.terrainState.duration = this.random(3, 9);
+		},
+		onModifyDef(def, target) {
+			if (target.hasType('Ghost')) return this.chainModify(1.5);
+		},
+		onModifySpD(spd, target) {
+			if (target.hasType('Ghost')) return this.chainModify(1.5);
+		},
+		onModifyDamage(damage, source, target, move) {
+			if (target.hasAbility('shadowshield') && target.hp < target.maxhp && !move.ignoreAbility) return this.chainModify(0.5);
+		},
+		onDeductPP(target, source) {
+			if (target.hasAbility('pressure') && !target.isAlly(source)) return 2;
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (effect?.id !== 'beastboost') return;
+			let stat: BoostID;
+			for (stat in boost) boost[stat]! *= 2;
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'rage')) {
+				move.basePower = 60;
+				move.self = { boosts: { atk: 1 } };
+			}
+			if (this.dex.countsAs('Moves', move.id, 'dragonrage')) move.damage = 140;
+		},
+		onResidualOrder: 29,
+		onResidualSubOrder: 9,
+		onResidual(pokemon) {
+			if (pokemon.volatiles['healblock'] && !pokemon.hasAbility('magicguard')) {
+				this.add('-message', `${pokemon.name}'s Heal Block is draining its health!`);
+				this.damage(pokemon.baseMaxhp / 16, pokemon);
+			}
+			if ((pokemon.status === 'slp' || pokemon.hasAbility('comatose')) && !pokemon.hasAbility('magicguard')) {
+				this.add('-message', `${pokemon.name}'s dream is corrupted by the dimension!`);
+				this.damage(pokemon.baseMaxhp / 16, pokemon);
+			}
+			if (pokemon.hp && pokemon.hasAbility('download')) {
+				const type = this.sample(this.dex.types.names().filter(name => name !== 'Stellar'));
+				if (pokemon.setType(type)) this.add('-start', pokemon, 'typechange', type, '[from] ability: Download');
+			}
+		},
 	},
 	frozendimensionalfield: {
 		name: "Frozen Dimensional Field",
@@ -3730,7 +3842,169 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				'ragingfury',
 			],
 		},
-		isNonstandard: 'Unobtainable',
+		fixedMessage: "The frozen dimension remains unchanged.",
+		onFieldStart(field, source) {
+			if (this.field.isWeather('snowscape')) this.field.setWeather('hail', source);
+		},
+		onSetWeather(target, source, weather) {
+			if (weather.id !== 'snowscape') return;
+			this.field.setWeather('hail', source);
+			return false;
+		},
+		onWeatherChange() {
+			if (this.field.isWeather('hail') && this.field.weatherState.duration === 5) this.field.weatherState.duration = 8;
+		},
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('rattled')) this.boost({ spe: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility('berserk')) this.boost({ spa: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility('angershell')) {
+				this.boost({ atk: 1, spa: 1, spe: 1, def: -1, spd: -1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility(['justified', 'angerpoint'])) this.boost({ atk: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility('pressure')) {
+				this.add('-message', `${pokemon.name} is exerting its pressure!`);
+				for (const foe of pokemon.foes()) this.boost({ def: -1, spd: -1 }, foe, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility(['unnerve', 'asoneglastrier', 'asonespectrier'])) {
+				for (const foe of pokemon.foes()) this.boost({ spe: -1 }, foe, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility('hungerswitch') && pokemon.species.id === 'morpeko') {
+				pokemon.formeChange('Morpeko-Hangry', pokemon.getAbility());
+			}
+		},
+		onModifyType(move) {
+			if (this.dex.countsAs('Moves', move.id, 'rage')) move.type = 'Dark';
+		},
+		onModifyPriority(priority, source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'quash')) return priority + 1;
+		},
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, ['freezeshock', 'iceburn', 'phantomforce', 'shadowforce'])) {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
+		},
+		onTrapPokemon(pokemon) {
+			if (pokemon.volatiles['embargo']) pokemon.tryTrap();
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			if (target?.hasItem('souldew') && ['Latias', 'Latios'].includes(target.baseSpecies.baseSpecies) &&
+				['Ghost', 'Dark'].includes(move.type)) {
+				return type === target.getTypes()[0] ? -1 : 0;
+			}
+		},
+		onDamagingHit(damage, target, source, move) {
+			if (target.hasAbility('perishbody') && this.checkMoveMakesContact(move, source, target) && source.hp &&
+				!source.volatiles['trapped']) {
+				source.addVolatile('trapped', target, target.getAbility(), 'trapper');
+				this.add('-message', `${source.name} can no longer escape!`);
+			}
+		},
+		onAfterMoveSecondarySelf(source, target, move) {
+			if (source.hasAbility('darkaura') && move.totalDamage && source.hp) {
+				this.heal(move.totalDamage / 4, source, source, source.getAbility());
+				this.add('-message', `${source.name} restored a little HP using its Dark Aura!`);
+			}
+		},
+		onModifySpe(spe, pokemon) {
+			if (pokemon.hasAbility('slushrush') && !this.field.isWeather(['hail', 'snowscape'])) return this.chainModify(2);
+		},
+		onModifyAccuracy(accuracy, target) {
+			if (typeof accuracy === 'number' && target.hasAbility('snowcloak') && !this.suppressingAbility(target) &&
+				!this.field.isWeather(['hail', 'snowscape'])) {
+				return this.chainModify([3277, 4096]);
+			}
+		},
+		onModifyDef(def, target) {
+			if (target.hasType('Ghost')) this.chainModify(1.5);
+			if (target.hasType('Ice')) this.chainModify(1.2);
+			if (target.hasType('Fire')) this.chainModify(0.8);
+		},
+		onModifySpD(spd, target) {
+			if (target.hasType('Ghost')) this.chainModify(1.5);
+			if (target.hasType('Ice')) this.chainModify(1.2);
+			if (target.hasType('Fire')) this.chainModify(0.8);
+		},
+		onModifyAtk(atk, source, target, move) {
+			if (move.type !== 'Fire') return;
+			if (source.hasAbility('blaze') && source.hp <= source.maxhp / 3) this.chainModify(2, 3);
+			if (source.volatiles['flashfire']) this.chainModify(2, 3);
+			if (target.hasItem('nevermeltice')) this.chainModify(0.66);
+		},
+		onModifySpA(spa, source, target, move) {
+			if (source.hasAbility('solarpower') && ['sunnyday', 'desolateland'].includes(source.effectiveWeather())) {
+				this.chainModify(2, 3);
+			}
+			if (move.type !== 'Fire') return;
+			if (source.hasAbility('blaze') && source.hp <= source.maxhp / 3) this.chainModify(2, 3);
+			if (source.volatiles['flashfire']) this.chainModify(2, 3);
+			if (target.hasItem('nevermeltice')) this.chainModify(0.66);
+		},
+		onBasePower(basePower, source, target, move) {
+			if (move.typeChangerBoosted?.id === 'refrigerate') this.chainModify(1.25);
+			if (source.hasAbility('flareboost') && source.status === 'brn' && move.category === 'Special') this.chainModify(2, 3);
+		},
+		onSetStatus(status, target, source, effect) {
+			if (effect?.id === 'flamebody') return false;
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (!['beastboost', 'chillingneigh', 'asoneglastrier'].includes(effect?.id)) return;
+			let stat: BoostID;
+			for (stat in boost) boost[stat]! *= 2;
+		},
+		onDamagePriority: 1,
+		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'hail') return target.baseMaxhp / 8;
+			if (effect?.id === 'solarpower') return false;
+			if (effect?.effectType === 'Move' && effect.category === 'Special' && target.hasAbility('iceface') &&
+				target.species.id === 'eiscue' && !this.activeMove?.ignoreAbility) {
+				this.add('-activate', target, 'ability: Ice Face');
+				target.abilityState.busted = true;
+				return 0;
+			}
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'rage')) {
+				move.basePower = 60;
+				move.self = { boosts: { atk: 1 } };
+			}
+			if (this.dex.countsAs('Moves', move.id, 'dragonrage')) move.damage = 140;
+			if (this.dex.countsAs('Moves', move.id, 'auroraveil')) move.onTry = undefined;
+			if (this.dex.countsAs('Moves', move.id, 'snarl')) move.secondaries = [{ chance: 100, boosts: { spa: -2 } }];
+			if (this.dex.countsAs('Moves', move.id, 'powertrip')) {
+				move.basePowerCallback = function (pokemon) {
+					return 40 * (pokemon.positiveBoosts() + 1);
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'partingshot')) {
+				move.onHit = function (target, source) {
+					if (!this.boost({ atk: -1, spa: -1, spe: -1 }, target, source) && !target.hasAbility('mirrorarmor')) {
+						delete move.selfSwitch;
+					}
+				};
+			}
+		},
+		onFieldResidualOrder: 1,
+		onFieldResidual() {
+			for (const id of ['trickroom', 'gravity', 'wonderroom', 'magicroom']) {
+				if (this.field.pseudoWeather[id]?.duration) this.field.pseudoWeather[id].duration++;
+			}
+			if (this.field.terrainState.duration) this.field.terrainState.duration++;
+		},
+		onResidualOrder: 29,
+		onResidualSubOrder: 9,
+		onResidual(pokemon) {
+			if (pokemon.hasAbility('icebody')) this.heal(pokemon.baseMaxhp / 16, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.volatiles['healblock'] && !pokemon.hasAbility('magicguard')) {
+				this.add('-message', `${pokemon.name}'s Heal Block is draining its health!`);
+				this.damage(pokemon.baseMaxhp / 16, pokemon);
+			}
+			if (pokemon.hasAbility('hungerswitch') && pokemon.species.id === 'morpeko') {
+				pokemon.formeChange('Morpeko-Hangry', pokemon.getAbility());
+			}
+		},
 	},
 	hauntedfield: {
 		name: "Haunted Field",
