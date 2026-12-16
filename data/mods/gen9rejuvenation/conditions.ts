@@ -1538,9 +1538,12 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			this.field.addPseudoWeather('desertfield', source);
 		},
 		onBasePower(basePower, source, target, move) {
-			if (move.type === 'Grass' && source.isGrounded() && this.field.isTerrain('grassyterrain')) {
-				return this.chainModify([4096, 5325]);
+			if (!this.field.isTerrain('grassyterrain')) return;
+			if (['earthquake', 'bulldoze', 'magnitude'].includes(move.id) && target.isGrounded() &&
+				!target.isSemiInvulnerable()) {
+				return this.chainModify(2);
 			}
+			if (move.type === 'Grass' && source.isGrounded()) return this.chainModify([4096, 5325]);
 		},
 		onModifyAtk(atk, source, target, move) {
 			if (source.hasAbility('overgrow') && move.type === 'Grass' && source.hp > source.maxhp / 3) {
@@ -4111,7 +4114,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			}
 		},
 		onDamage(damage, target, source, effect) {
-			if (effect?.id === 'saltcure') return target.baseMaxhp / (target.hasType(['Water', 'Steel']) ? 3 : 6);
+			if (effect?.id === 'saltcure') return target.baseMaxhp / (target.hasType(['Water', 'Steel']) ? 4 : 8);
 		},
 		onResidualOrder: 11,
 		onResidual(pokemon) {
@@ -5195,6 +5198,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onNegateImmunity: false,
 		onEffectivenessPriority: 1,
 		onEffectiveness(typeMod, target, type, move) {
+			if (move && this.dex.countsAs('Moves', move.id, 'freezedry') && type === 'Water') return;
 			if (move && this.dex.getImmunity(move, type) === false) return 1;
 			return -typeMod;
 		},
@@ -6971,7 +6975,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			}
 		},
 		onDamage(damage, target, source, effect) {
-			if (effect?.id === 'saltcure') return target.baseMaxhp / (target.hasType(['Water', 'Steel']) ? 3 : 6);
+			if (effect?.id === 'saltcure') return target.baseMaxhp / (target.hasType(['Water', 'Steel']) ? 4 : 8);
 		},
 		onResidualOrder: 29,
 		onResidualSubOrder: 9,
