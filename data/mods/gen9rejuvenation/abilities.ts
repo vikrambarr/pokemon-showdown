@@ -419,6 +419,9 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		shortDesc: "Non-Water foes lose 2/16, 3/16, then 1/16 of their maximum HP in a three-turn cycle.",
 	},
 	wildfire: {
+		onModifyMove(move) {
+			if (move.type === 'Fire' && this.field.pseudoWeather['infernalfield']) move.ignoreAbility = true;
+		},
 		onModifyDamage(damage, source, target) {
 			if (target.status === 'brn' || this.field.pseudoWeather['infernalfield']) return this.chainModify(1.5);
 		},
@@ -457,6 +460,21 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 				this.field.pseudoWeather['shortcircuitfield'] || this.field.isTerrain('electricterrain')) {
 				return this.chainModify(1.5);
 			}
+		},
+	},
+	firemane: {
+		inherit: true,
+		onModifyAtk(atk, attacker, defender, move) {
+			if (move.type !== 'Fire') return;
+			const pseudoWeather = this.field.pseudoWeather;
+			return this.chainModify(pseudoWeather['volcanicfield'] || pseudoWeather['volcanictop'] ||
+				pseudoWeather['infernalfield'] ? 2 : 1.5);
+		},
+		onModifySpA(atk, attacker, defender, move) {
+			if (move.type !== 'Fire') return;
+			const pseudoWeather = this.field.pseudoWeather;
+			return this.chainModify(pseudoWeather['volcanicfield'] || pseudoWeather['volcanictop'] ||
+				pseudoWeather['infernalfield'] ? 2 : 1.5);
 		},
 	},
 	hadronengine: {
