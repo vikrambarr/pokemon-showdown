@@ -48,6 +48,7 @@ declare module '../../../sim/dex-moves' {
 	}
 }
 
+const CIRCUIT_ROLLS = [0.8, 1.5, 0.5, 1.2, 2];
 const CRYSTAL_ROLLS = ['Fire', 'Water', 'Grass', 'Psychic'];
 const OMNI_STATS = ['atk', 'def', 'spa', 'spd', 'spe'];
 
@@ -1879,7 +1880,81 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		typeMods: {
 			Electric: ['surf', 'muddywater', 'magnetbomb', 'gyroball', 'flashcannon', 'geargrind', 'steelbeam'],
 		},
-		isNonstandard: 'Unobtainable',
+		gulpMissile: 'cramorantgorging',
+		onFieldStart() {
+			this.formatData.roll ||= 0;
+		},
+		onModifySpe(spe, pokemon) {
+			if (pokemon.hasAbility('surgesurfer') && !this.field.isTerrain('electricterrain')) return this.chainModify(2);
+		},
+		onModifySpA(spa, pokemon) {
+			if (pokemon.hasAbility(['plus', 'minus']) && !pokemon.allies().some(ally => ally.hasAbility(['plus', 'minus']))) {
+				return this.chainModify(1.5);
+			}
+		},
+		onBasePower(basePower, source, target, move) {
+			if (move.typeChangerBoosted?.id === 'galvanize') this.chainModify(5, 3);
+			if (move.type !== 'Electric') return;
+			const roll = this.formatData.roll % CIRCUIT_ROLLS.length;
+			this.formatData.roll = (roll + 1) % CIRCUIT_ROLLS.length;
+			this.add('-message', ["Bzzt.", "Bzzapp!", "Bzt...", "Bzap!", "BZZZAPP!"][roll]);
+			return this.chainModify(CIRCUIT_ROLLS[roll]);
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			if (move.type === 'Steel' && this.activePokemon?.hasAbility('steelworker') && !this.dex.countsAs('Moves', move.id, [
+				'magnetbomb', 'gyroball', 'flashcannon', 'geargrind', 'steelbeam',
+			])) return typeMod + this.dex.getEffectiveness('Electric', type);
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (!['lightningrod', 'motordrive'].includes(effect?.id)) return;
+			const roll = this.formatData.roll % CIRCUIT_ROLLS.length;
+			this.formatData.roll = (roll + 1) % CIRCUIT_ROLLS.length;
+			const stat = effect.id === 'lightningrod' ? 'spa' : 'spe';
+			boost[stat] = [1, 2, 0, 1, 3][roll];
+			if (!boost[stat]) delete boost[stat];
+		},
+		onTryHealPriority: 1,
+		onTryHeal(damage, target, source, effect) {
+			if (effect?.id !== 'voltabsorb') return;
+			const roll = this.formatData.roll % CIRCUIT_ROLLS.length;
+			this.formatData.roll = (roll + 1) % CIRCUIT_ROLLS.length;
+			return target.baseMaxhp * CIRCUIT_ROLLS[roll] / 4;
+		},
+		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'steelbeam' && target === source) return target.maxhp;
+		},
+		onDamagingHit(damage, target, source, move) {
+			if (target.hasAbility('static') && this.checkMoveMakesContact(move, source, target) && this.randomChance(3, 7)) {
+				source.trySetStatus('par', target, target.getAbility());
+			}
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'flash')) move.boosts = { accuracy: -2 };
+			if (this.dex.countsAs('Moves', move.id, 'metalsound')) move.boosts = { spd: -3 };
+		},
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, ['shadowforce', 'phantomforce'])) {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
+		},
+		onAfterMove(source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'magnetrise') && this.lastSuccessfulMoveThisTurn === move.id &&
+				source.volatiles['magnetrise']) {
+				source.volatiles['magnetrise'].duration = 8;
+			}
+		},
+		onFieldResidualOrder: 2,
+		onFieldResidual() {
+			for (const pokemon of this.getAllActive()) {
+				if (pokemon.hasAbility('voltabsorb') && pokemon.hp < pokemon.maxhp) {
+					this.add('-message', `${pokemon.name} absorbed stray electricity!`);
+					this.heal(pokemon.baseMaxhp / 16, pokemon, pokemon, this.effect);
+				}
+			}
+		},
 	},
 	wasteland: {
 		name: "Wasteland",
@@ -3335,7 +3410,166 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		keepBackup: ['terastarstorm'],
 		statusShields: ['burningbulwark'],
-		isNonstandard: 'Unobtainable',
+		fixedMessage: "The terrain had no solid ground to attach...",
+		onFieldStart() {
+			if (!this.field.weather) return;
+			this.add('-message', "The weather disappeared into space!");
+			this.field.clearWeather();
+		},
+		onSetWeather() {
+			this.add('-message', "The weather drifted off into space...");
+			return false;
+		},
+		onFieldEnd() {
+			for (const pokemon of this.getAllActive()) {
+				for (const id of ['protosynthesis', 'quarkdrive']) {
+					if (pokemon.volatiles[id]?.newWorld) pokemon.removeVolatile(id);
+				}
+			}
+		},
+		onPseudoWeatherChange(target, source, status) {
+			if (['trickroom', 'magicroom', 'wonderroom'].includes(status.id) && this.field.pseudoWeather[status.id]) {
+				this.field.pseudoWeather[status.id].duration = 8;
+			}
+			if (status.id !== 'gravity' || !this.field.pseudoWeather['gravity']) return;
+			this.add('-message', "The world's matter reformed!");
+			this.field.pseudoWeather['rejuvenationfields'].temp = this.field.pseudoWeather['gravity'].duration;
+			this.field.addPseudoWeather('starlightarena', source);
+		},
+		onEntry(pokemon) {
+			for (const id of ['protosynthesis', 'quarkdrive']) {
+				if (!pokemon.hasAbility(id) || pokemon.volatiles[id]) continue;
+				pokemon.addVolatile(id);
+				if (pokemon.volatiles[id]) Object.assign(pokemon.volatiles[id], { fromBooster: true, newWorld: true });
+			}
+		},
+		onMimicry() {
+			return this.sample(this.dex.types.names().filter(type => type !== 'Stellar'));
+		},
+		onResidual(pokemon) {
+			this.runEvent('TerrainChange', pokemon);
+			if (!pokemon.hasAbility(['multitype', 'rkssystem'])) return;
+			const type = this.sample(this.dex.types.names().filter(name => name !== 'Stellar'));
+			if (pokemon.getTypes().join() !== type && pokemon.setType(type)) this.add('-start', pokemon, 'typechange', type);
+		},
+		onModifySpe(spe, pokemon) {
+			if (pokemon.isGrounded()) return this.chainModify(0.75);
+		},
+		onModifyAtk(atk, source) {
+			if (source.hasAbility('orichalcumpulse') && !['sunnyday', 'desolateland'].includes(source.effectiveWeather())) {
+				this.chainModify([5461, 4096]);
+			}
+			if (!source.hasAbility('tabletsofruin') && this.getAllActive().some(pokemon => pokemon.hasAbility('tabletsofruin'))) {
+				this.chainModify(8, 9);
+			}
+		},
+		onModifySpA(spa, source) {
+			if (source.hasAbility('hadronengine') && !this.field.isTerrain('electricterrain')) this.chainModify([5461, 4096]);
+			if (!source.hasAbility('vesselofruin') && this.getAllActive().some(pokemon => pokemon.hasAbility('vesselofruin'))) {
+				this.chainModify(8, 9);
+			}
+		},
+		onModifyDef(def, target) {
+			if (!target.isGrounded()) this.chainModify(0.9);
+			if (!target.hasAbility('swordofruin') && this.getAllActive().some(pokemon => pokemon.hasAbility('swordofruin'))) {
+				this.chainModify(8, 9);
+			}
+		},
+		onModifySpD(spd, target) {
+			if (!target.isGrounded()) this.chainModify(0.9);
+			if (!target.hasAbility('beadsofruin') && this.getAllActive().some(pokemon => pokemon.hasAbility('beadsofruin'))) {
+				this.chainModify(8, 9);
+			}
+		},
+		onBasePower(basePower, source) {
+			for (const ally of source.alliesAndSelf()) {
+				if (ally.hasAbility('victorystar')) this.chainModify(1.5);
+			}
+		},
+		onModifyDamage(damage, source, target, move) {
+			if (target.hasAbility('shadowshield') && target.getMoveHitData(move).typeMod > 0) return this.chainModify(0.75);
+		},
+		onModifyType(move) {
+			if (this.dex.countsAs('Moves', move.id, 'terrainpulse') && this.field.isTerrain('')) {
+				move.type = this.sample(this.dex.types.names().filter(type => type !== 'Stellar'));
+			}
+		},
+		onModifyMovePriority: -1,
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'cosmicpower')) move.boosts = { def: 2, spd: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'flash')) move.boosts = { accuracy: -2 };
+			if (this.dex.countsAs('Moves', move.id, 'camouflage')) {
+				move.onHit = function (target) {
+					const type = this.sample(this.dex.types.names().filter(name => name !== 'Stellar'));
+					if (target.getTypes().join() === type || !target.setType(type)) return false;
+					this.add('-start', target, 'typechange', type);
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'takeheart')) {
+				move.onHit = function (pokemon) {
+					const success = !!this.boost({ spa: 2, spd: 2 });
+					return pokemon.cureStatus() || success;
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'moonlight')) {
+				move.onHit = function (pokemon) {
+					if (!this.heal(this.modify(pokemon.maxhp, 0.75))) {
+						this.add('-fail', pokemon, 'heal');
+						return this.NOT_FAIL;
+					}
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, ['junglehealing', 'lunarblessing'])) {
+				move.onHit = function (pokemon) {
+					const success = !!this.heal(this.modify(pokemon.maxhp, 0.33));
+					return pokemon.cureStatus() || success;
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, ['naturesmadness', 'ruination'])) {
+				move.damageCallback = function (pokemon, target) {
+					return this.clampIntRange(Math.floor(target.maxhp / 2), 1);
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'guardianofalola')) {
+				move.damageCallback = function (pokemon, target) {
+					const hp75 = Math.floor(target.maxhp * 3 / 4);
+					if (PROTECTS.some(id => target.volatiles[id]) || target.side.getSideCondition('matblock')) {
+						this.add('-zbroken', target);
+						return this.clampIntRange(Math.ceil(hp75 / 4 - 0.5), 1);
+					}
+					return this.clampIntRange(hp75, 1);
+				};
+			}
+		},
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'meteorbeam')) {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
+		},
+		onAfterMove(source, target, move) {
+			if (this.lastSuccessfulMoveThisTurn !== move.id) return;
+			if (this.dex.countsAs('Moves', move.id, 'lunardance')) {
+				this.effectState[`lunardance${source.side.id}${source.position}`] = true;
+			}
+			if (this.dex.countsAs('Moves', move.id, 'heartswap') && source.hp && target?.hp && !target.volatiles['substitute']) {
+				const averagehp = Math.floor((target.hp + source.hp) / 2) || 1;
+				target.sethp(Math.min(averagehp, target.maxhp));
+				this.add('-sethp', target, target.getHealth, '[from] move: Heart Swap', '[silent]');
+				source.sethp(Math.min(averagehp, source.maxhp));
+				this.add('-sethp', source, source.getHealth, '[from] move: Heart Swap');
+			}
+		},
+		onSwitchInPriority: -3,
+		onSwitchIn(pokemon) {
+			if (!this.effectState[`lunardance${pokemon.side.id}${pokemon.position}`]) return;
+			delete this.effectState[`lunardance${pokemon.side.id}${pokemon.position}`];
+			pokemon.side.removeSlotCondition(pokemon, 'lunardance');
+			this.boost({ atk: 1, def: 1, spa: 1, spd: 1, spe: 1 }, pokemon, pokemon);
+			this.add('-message', `${pokemon.name} became cloaked in mystical moonlight!`);
+		},
 	},
 	inversefield: {
 		name: "Inverse Field",
