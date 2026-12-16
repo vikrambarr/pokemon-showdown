@@ -1738,4 +1738,106 @@ describe('Rejuvenation fields', () => {
 			assert.equal(battle.field.weatherState.duration, 7);
 		});
 	});
+
+	describe('Dragon\'s Den', () => {
+		it('should melt hail, block status for Amulet Coin holders and boost Magma Armor and Shell Armor on entry', () => {
+			createBattle(['Initial Field = Dragon\'s Den'], [
+				[{ species: 'Camerupt', ability: 'magmaarmor', item: 'amuletcoin', moves: ['hail', 'sleeptalk'] }],
+				[{ species: 'Torkoal', ability: 'shellarmor', moves: ['toxic', 'flamethrower'] }],
+			]);
+			const camerupt = battle.p1.active[0];
+			assert.statStage(camerupt, 'def', 1);
+			assert.statStage(camerupt, 'spd', 1);
+			assert.statStage(battle.p2.active[0], 'def', 1);
+			battle.makeChoices('move hail', 'move toxic');
+			assert(!battle.field.weather);
+			assert(messages().includes('The hail is melting in the heat...'));
+			assert.equal(camerupt.status, '');
+			assert(messages().includes('The Amulet Coin prevents Camerupt from being inflicted with status on Dragon\'s Den!'));
+			battle.makeChoices('move sleeptalk', 'move flamethrower');
+			assert.fullHP(camerupt);
+		});
+
+		it('should boost Dragon defenses and Dragon\'s Maw, and remove Multiscale\'s Dragon weaknesses', () => {
+			createBattle(['Initial Field = Dragon\'s Den'], [
+				[{ species: 'Regidrago', ability: 'dragonsmaw', moves: ['dragonclaw', 'strength', 'bounce'] }],
+				[{ species: 'Dragonite', ability: 'multiscale', moves: ['sleeptalk'] }],
+			]);
+			const dragonite = battle.p2.active[0];
+			const atk = record('ModifyAtk');
+			const def = record('ModifyDef');
+			const types = record('BasePower', (basePower, source, target, move) => move.type);
+			battle.makeChoices('move dragonclaw', 'move sleeptalk');
+			close(atk[0], 2);
+			close(def[0], 1.3);
+			assert(!battle.log.some(line => line.startsWith('|-supereffective|')));
+			battle.makeChoices('move strength', 'move sleeptalk');
+			assert.equal(types[1], 'Rock');
+			full(dragonite);
+			battle.makeChoices('move bounce', 'move sleeptalk');
+			assert(!battle.p1.active[0].volatiles['twoturnmove']);
+			assert(dragonite.hp < dragonite.maxhp);
+		});
+
+		it('should boost Dragon Dance, Coil, Noble Roar, Clangorous Soul, Scale Shot, Dragon Cheer and Berserk', () => {
+			createBattle(['Initial Field = Dragon\'s Den'], [
+				[{ species: 'Kommo-o', level: 1, moves: ['dragondance', 'coil', 'nobleroar', 'clangoroussoul', 'scaleshot'] }],
+				[{ species: 'Drampa', ability: 'berserk', moves: ['sleeptalk'] }],
+			]);
+			const kommoo = battle.p1.active[0];
+			const drampa = battle.p2.active[0];
+			battle.makeChoices('move dragondance', 'move sleeptalk');
+			assert.statStage(kommoo, 'atk', 2);
+			assert.statStage(kommoo, 'spe', 2);
+			kommoo.clearBoosts();
+			battle.makeChoices('move coil', 'move sleeptalk');
+			assert.statStage(kommoo, 'accuracy', 2);
+			kommoo.clearBoosts();
+			battle.makeChoices('move nobleroar', 'move sleeptalk');
+			assert.statStage(drampa, 'atk', -2);
+			assert.statStage(drampa, 'spa', -2);
+			drampa.clearBoosts();
+			battle.makeChoices('move clangoroussoul', 'move sleeptalk');
+			assert.statStage(kommoo, 'spd', 2);
+			assert.equal(kommoo.hp, kommoo.maxhp - Math.floor(kommoo.maxhp / 2));
+			battle.makeChoices('move clangoroussoul', 'move sleeptalk');
+			assert.statStage(kommoo, 'spd', 2);
+			kommoo.clearBoosts();
+			drampa.hp = Math.floor(drampa.maxhp / 2) + 1;
+			battle.makeChoices('move scaleshot', 'move sleeptalk');
+			assert.statStage(kommoo, 'def', 0);
+			assert.statStage(kommoo, 'spe', 1);
+			assert.statStage(drampa, 'spa', 2);
+			battle.destroy();
+			createBattle(['Initial Field = Dragon\'s Den'], [
+				[{ species: 'Kommo-o', moves: ['dragoncheer'] }, { species: 'Blissey', moves: ['pound'] }],
+				[{ species: 'Chansey', moves: ['sleeptalk'] }, { species: 'Chansey', moves: ['sleeptalk'] }],
+			], { gameType: 'doubles', exact: true });
+			const crit = record('ModifyCritRatio', critRatio => critRatio);
+			battle.makeChoices('move dragoncheer -2, move pound 1', 'move sleeptalk, move sleeptalk');
+			assert.equal(crit.pop(), 3);
+		});
+
+		it('should always shed skin with a heal and stat changes, and strengthen Magma Storm\'s trap', () => {
+			createBattle(['Initial Field = Dragon\'s Den'], [
+				[{ species: 'Dragonair', ability: 'shedskin', moves: ['sleeptalk'] }],
+				[{ species: 'Heatran', level: 1, moves: ['magmastorm', 'sleeptalk'] }],
+			], { forceRandomChance: true });
+			const dragonair = battle.p1.active[0];
+			dragonair.setStatus('par');
+			dragonair.hp = 1;
+			battle.makeChoices('move sleeptalk', 'move sleeptalk');
+			assert.equal(dragonair.status, '');
+			assert(messages().includes('Dragonair\'s scaled sheen glimmers brightly!'));
+			assert.equal(dragonair.hp, 1 + Math.floor(dragonair.maxhp / 4));
+			assert.statStage(dragonair, 'spe', 1);
+			assert.statStage(dragonair, 'spd', -1);
+			full(dragonair);
+			battle.makeChoices('move sleeptalk', 'move magmastorm');
+			full(dragonair);
+			const before = dragonair.hp;
+			battle.makeChoices('move sleeptalk', 'move sleeptalk');
+			assert.equal(before - dragonair.hp, Math.floor(dragonair.maxhp / 6));
+		});
+	});
 });

@@ -2283,7 +2283,113 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The lava solidified!": ['oceanicoperetta', 'hydrovortex'],
 			"The mist-ical energy altered the surroundings!": ['mistball'],
 		},
-		isNonstandard: 'Unobtainable',
+		onFieldStart() {
+			if (!['hail', 'snowscape'].includes(this.field.weather)) return;
+			this.add('-message', this.field.weather === 'hail' ? "The hail melted away!" : "The snow melted away!");
+			this.field.clearWeather();
+		},
+		onSetWeather(target, source, weather) {
+			if (!['hail', 'snowscape'].includes(weather.id)) return;
+			this.add('-message', weather.id === 'hail' ? "The hail melted away." : "The snow melted away.");
+			return false;
+		},
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('magmaarmor')) this.boost({ def: 1, spd: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility('shellarmor')) this.boost({ def: 1 }, pokemon, pokemon, pokemon.getAbility());
+		},
+		onSetStatus(status, target, source, effect) {
+			if (!target.hasItem('amuletcoin')) return;
+			if ((effect as Move)?.status) {
+				this.add('-message', `The Amulet Coin prevents ${target.name} from being inflicted with status on Dragon's Den!`);
+			}
+			return false;
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (effect?.id === 'berserk' && boost.spa) boost.spa = 2;
+		},
+		onBasePower(basePower, source, target, move) {
+			if (move.typeChangerBoosted?.id === 'dragonize') this.chainModify(1.25);
+		},
+		onModifyAtk(atk, source, target, move) {
+			if (source.hasAbility('dragonsmaw') && move.type === 'Dragon') this.chainModify(4, 3);
+		},
+		onModifySpA(atk, source, target, move) {
+			if (source.hasAbility('dragonsmaw') && move.type === 'Dragon') this.chainModify(4, 3);
+		},
+		onModifyDef(def, target) {
+			if (target.hasType('Dragon')) this.chainModify(1.3);
+			if (target.hasAbility('marvelscale') && !target.status) this.chainModify(1.5);
+		},
+		onModifySpD(spd, target) {
+			if (target.hasType('Dragon')) this.chainModify(1.3);
+		},
+		onModifyCritRatio(critRatio, source) {
+			if (source.volatiles['dragoncheer']) return critRatio + 1;
+		},
+		onModifyType(move) {
+			if (this.dex.countsAs('Moves', move.id, ['strength', 'rockclimb'])) move.type = 'Rock';
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			if (move.id === 'stealthrock') return this.dex.getEffectiveness('Fire', type);
+			if (typeMod > 0 && target && !this.suppressingAbility(target) &&
+				((type === 'Dragon' && target.hasAbility('multiscale')) || (type === 'Steel' && target.hasAbility('goodasgold')))) {
+				return 0;
+			}
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'coil')) move.boosts = { atk: 2, def: 2, accuracy: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'dragondance')) move.boosts = { atk: 2, spe: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'nobleroar')) move.boosts = { atk: -2, spa: -2 };
+			if (this.dex.countsAs('Moves', move.id, 'scaleshot')) move.selfBoost = { boosts: { spe: 1 } };
+			if (this.dex.countsAs('Moves', move.id, 'clangoroussoul')) {
+				move.boosts = { atk: 2, def: 2, spa: 2, spd: 2, spe: 2 };
+				move.onTry = function (source) {
+					if (source.hp <= Math.floor(source.maxhp / 2) || source.maxhp === 1) return false;
+				};
+				move.onHit = function (pokemon) {
+					this.directDamage(Math.floor(pokemon.maxhp / 2));
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'ficklebeam')) {
+				move.onBasePower = function (basePower, pokemon) {
+					if (this.randomChance(5, 10)) {
+						this.attrLastMove('[anim] Fickle Beam All Out');
+						this.add('-activate', pokemon, 'move: Fickle Beam');
+						return this.chainModify(2);
+					}
+				};
+			}
+		},
+		onTryHit(target, source, move) {
+			if (move.type === 'Fire' && target !== source && target.hasAbility('magmaarmor') && !this.suppressingAbility(target)) {
+				this.add('-immune', target, '[from] ability: Magma Armor');
+				return null;
+			}
+		},
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, ['fly', 'bounce'])) {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
+		},
+		onDamage(damage, target, source, effect) {
+			const trap = target.volatiles['partiallytrapped'];
+			if (effect?.id === 'partiallytrapped' && this.dex.countsAs('Moves', trap.sourceEffect.id, 'magmastorm')) {
+				return target.baseMaxhp / (trap.boundDivisor === 8 ? 6 : 4);
+			}
+		},
+		onResidualOrder: 5,
+		onResidualSubOrder: 2,
+		onResidual(pokemon) {
+			if (!pokemon.hasAbility('shedskin') || !pokemon.status) return;
+			this.add('-activate', pokemon, 'ability: Shed Skin');
+			pokemon.cureStatus();
+			this.add('-message', `${pokemon.name}'s scaled sheen glimmers brightly!`);
+			this.heal(pokemon.baseMaxhp / 4, pokemon, pokemon, pokemon.getAbility());
+			this.boost({ spe: 1, spa: 1, def: -1, spd: -1 }, pokemon, pokemon, pokemon.getAbility());
+		},
 	},
 	flowergarden1: {
 		name: "Flower Garden 1",
