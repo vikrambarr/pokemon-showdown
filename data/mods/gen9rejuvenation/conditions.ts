@@ -1846,7 +1846,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (this.dex.countsAs('Moves', move.id, 'sweetscent')) move.boosts = { evasion: -2, def: -1, spd: -1 };
 		},
 		onHit(target, source, move) {
-			const wish = source.side.slotConditions[source.position]['wish'];
+			const wish = source.side.slotConditions[source.position]?.['wish'];
 			if (this.dex.countsAs('Moves', move.id, 'wish') && wish?.startingTurn === this.getOverflowedTurnCount()) {
 				wish.hp = source.maxhp * 0.75;
 			}
@@ -2319,7 +2319,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (this.dex.countsAs('Moves', move.id, 'sonicboom')) this.add('-message', "It's a Sonic Rainboom!");
 		},
 		onHit(target, source, move) {
-			const wish = source.side.slotConditions[source.position]['wish'];
+			const wish = source.side.slotConditions[source.position]?.['wish'];
 			if (this.dex.countsAs('Moves', move.id, 'wish') && wish?.startingTurn === this.getOverflowedTurnCount()) {
 				wish.hp = source.maxhp * 0.75;
 			}
@@ -3500,7 +3500,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (trap && this.dex.countsAs('Moves', trap.sourceEffect.id, 'sandtomb')) this.boost({ accuracy: -1 }, pokemon);
 		},
 		onSuppressAbility(suppressed, pokemon) {
-			if (pokemon.ability === 'zenmode') return true;
+			if (pokemon.ability === 'zenmode' && pokemon.baseSpecies.name === 'Darmanitan') return true;
 		},
 		onUpdate(pokemon) {
 			if (pokemon.baseSpecies.name !== 'Darmanitan' || pokemon.transformed) return;
@@ -3928,10 +3928,10 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				].includes(move.type) ? 'Special' : 'Physical';
 				if (move.category === 'Special') {
 					const user = move.overrideOffensivePokemon === 'target' ? target : pokemon;
-					if (!move.overrideOffensiveStat && user && user.getStat('spd') > user.getStat('spa')) {
+					if (!move.overrideOffensiveStat && user && user.getStat('spd', false, true) > user.getStat('spa', false, true)) {
 						move.overrideOffensiveStat = 'spd';
 					}
-					if (!move.overrideDefensiveStat && target && target.getStat('spa') > target.getStat('spd')) {
+					if (!move.overrideDefensiveStat && target && target.getStat('spa', false, true) > target.getStat('spd', false, true)) {
 						move.overrideDefensiveStat = 'spa';
 					}
 				}
@@ -4264,7 +4264,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			}
 		},
 		onHit(target, source, move) {
-			const wish = source.side.slotConditions[source.position]['wish'];
+			const wish = source.side.slotConditions[source.position]?.['wish'];
 			if (this.dex.countsAs('Moves', move.id, 'wish') && wish?.startingTurn === this.getOverflowedTurnCount()) {
 				wish.hp = source.maxhp * 0.75;
 			}
@@ -4635,7 +4635,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onHit(target, source, move) {
 			if (this.dex.countsAs('Moves', move.id, ['sweetkiss', 'drainingkiss']) && target.status === 'slp') target.cureStatus();
-			const wish = source.side.slotConditions[source.position]['wish'];
+			const wish = source.side.slotConditions[source.position]?.['wish'];
 			if (this.dex.countsAs('Moves', move.id, 'wish') && wish?.startingTurn === this.getOverflowedTurnCount()) {
 				wish.hp = source.maxhp * 0.75;
 			}
@@ -5112,7 +5112,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			}
 		},
 		onHit(target, source, move) {
-			const wish = source.side.slotConditions[source.position]['wish'];
+			const wish = source.side.slotConditions[source.position]?.['wish'];
 			if (this.dex.countsAs('Moves', move.id, 'wish') && wish?.startingTurn === this.getOverflowedTurnCount()) {
 				wish.hp = source.maxhp * 0.75;
 			}
@@ -5464,7 +5464,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			}
 		},
 		onSuppressAbility(suppressed, pokemon) {
-			if (pokemon.ability === 'zenmode') return true;
+			if (pokemon.ability === 'zenmode' && pokemon.baseSpecies.name === 'Darmanitan') return true;
 		},
 		onUpdate(pokemon) {
 			if (pokemon.baseSpecies.name !== 'Darmanitan' || pokemon.transformed) return;
@@ -7155,10 +7155,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			for (stat in boost) boost[stat]! *= 2;
 		},
 		onModifyMove(move, pokemon, defender) {
-			if (this.dex.countsAs('Moves', move.id, ['judgment', 'multiattack', 'technoblast']) && defender &&
-				pokemon.getStat('atk', false, true) - defender.getStat('def', false, true) >
-				pokemon.getStat('spa', false, true) - defender.getStat('spd', false, true)) {
-				move.category = 'Physical';
+			if (this.dex.countsAs('Moves', move.id, ['judgment', 'multiattack', 'technoblast']) && defender) {
+				move.category = pokemon.getStat('atk', false, true) - defender.getStat('def', false, true) >
+					pokemon.getStat('spa', false, true) - defender.getStat('spd', false, true) ? 'Physical' : 'Special';
 			}
 			if (this.dex.countsAs('Moves', move.id, 'scaleshot')) move.selfBoost = { boosts: { spe: 1 } };
 			if (this.dex.countsAs('Moves', move.id, 'clangingscales')) delete move.selfBoost;
