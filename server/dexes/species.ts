@@ -74,7 +74,9 @@ function number(value: unknown, field: string, integer = false) {
 }
 
 function text(value: unknown, field: string) {
-	if (typeof value !== 'string' || !value.trim()) throw new Chat.ErrorMessage(`"${field}" must be some text.`);
+	if (typeof value !== 'string' || !value.trim() || /\p{Cc}/u.test(value)) {
+		throw new Chat.ErrorMessage(`"${field}" must be some text on one line.`);
+	}
 	return value.trim();
 }
 
@@ -162,8 +164,8 @@ export function validateName(input: unknown, what: string) {
 	if (typeof input !== 'string') throw new Chat.ErrorMessage(`A ${what} needs a name.`);
 	const name = input.trim();
 	if (name.length > 40) throw new Chat.ErrorMessage(`Names can be at most 40 characters.`);
-	if (name !== Chat.stripFormatting(name) || /[|,[\]{}@<>&"]/.test(name)) {
-		throw new Chat.ErrorMessage(`Names can't contain formatting or any of: | , [ ] { } @ < > & "`);
+	if (name !== Chat.stripFormatting(name) || /[|,[\]{}@<>&"\p{Cc}]/u.test(name)) {
+		throw new Chat.ErrorMessage(`Names can't contain line breaks, formatting or any of: | , [ ] { } @ < > & "`);
 	}
 	if (!/[a-z]/i.test(name)) throw new Chat.ErrorMessage(`Names need at least one letter.`);
 	return name;

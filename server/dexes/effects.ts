@@ -95,8 +95,8 @@ const oneOf = (...options: unknown[]): Check => (value, field) => {
 let unlimited = false;
 
 const text = (max: number): Check => (value, field) => {
-	if (typeof value !== 'string' || !value.trim() || (!unlimited && value.length > max)) {
-		fail(field, `must be text, at most ${max} characters.`);
+	if (typeof value !== 'string' || !value.trim() || /\p{Cc}/u.test(value) || (!unlimited && value.length > max)) {
+		fail(field, `must be text on one line, at most ${max} characters.`);
 	}
 	return value.trim();
 };

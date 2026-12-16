@@ -526,10 +526,10 @@ const KINDS: { [kind: string]: string } = {
 const FREE_TEXT = ['desc', 'shortDesc', 'evoCondition'];
 const shapes = new WeakMap<ModdedDex, Map<string, Set<string>>>();
 const kindOf = (value: unknown) => (Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value);
-const html = (value: unknown): boolean => (typeof value === 'string' ? /[<>&"]/.test(value) : !!value &&
-	typeof value === 'object' && Object.entries(value).some(([key, each]) => /[<>&"]/.test(key) || html(each)));
+const has = (value: unknown, pattern: RegExp): boolean => (typeof value === 'string' ? pattern.test(value) : !!value &&
+	typeof value === 'object' && Object.entries(value).some(([key, each]) => pattern.test(key) || has(each, pattern)));
 
-function problemOf(dex: ModdedDex, table: Table, data: AnyObject) {
+function problemsOf(dex: ModdedDex, table: Table, data: AnyObject) {
 	if (!shapes.has(dex)) {
 		const found = new Map<string, Set<string>>();
 		const add = (key: string, value: unknown) => {
@@ -541,8 +541,9 @@ function problemOf(dex: ModdedDex, table: Table, data: AnyObject) {
 			for (const entry of [Dex, dex].flatMap(each => Object.values(each.data[source as Table])) as AnyObject[]) {
 				for (const [field, value] of Object.entries(entry)) {
 					add(`${name}.${field}`, value);
-					for (const each of isObject(value) || Array.isArray(value) ? Object.values(value) : []) {
+					for (const [key, each] of isObject(value) || Array.isArray(value) ? Object.entries(value) : []) {
 						add(`${name}.${field}.`, each);
+						if (isObject(value)) add(`${name}.${field}.${key}`, each);
 					}
 				}
 			}
@@ -551,21 +552,26 @@ function problemOf(dex: ModdedDex, table: Table, data: AnyObject) {
 	}
 	const found = shapes.get(dex)!;
 	const kinds = (key: string) => [...found.get(key)!].map(kind => KINDS[kind]).filter(Boolean).join(' or ');
+	const problems = [];
 	if (/<[a-z!/?]/i.test(typeof data.evoCondition === 'string' ? data.evoCondition : '')) {
-		return `evoCondition can't contain HTML.`;
+		problems.push(`evoCondition can't contain HTML.`);
 	}
 	for (const [field, value] of Object.entries(data)) {
-		if (!FREE_TEXT.includes(field) && (/[<>&"]/.test(field) || html(value))) return `${field} can't contain HTML.`;
+		if (has({ [field]: value }, /\p{Cc}/u)) problems.push(`${field} can't contain line breaks.`);
+		if (!FREE_TEXT.includes(field) && has({ [field]: value }, /[<>&"]/)) problems.push(`${field} can't contain HTML.`);
+		if (!FREE_TEXT.includes(field) && has({ [field]: value }, /\|/)) problems.push(`${field} can't contain |.`);
 		const outer = `${table}.${field}`;
 		if (value === null || !found.has(outer)) continue;
-		if (!found.get(outer)!.has(kindOf(value))) return `${field} must be ${kinds(outer)}.`;
+		if (!found.get(outer)!.has(kindOf(value))) {
+			problems.push(`${field} must be ${kinds(outer)}.`);
+			continue;
+		}
 		for (const [key, each] of Object.entries(found.has(`${outer}.`) && typeof value === 'object' ? value : {})) {
-			if (each !== null && !found.get(`${outer}.`)!.has(kindOf(each))) {
-				return `${field}.${key} must be ${kinds(`${outer}.`)}.`;
-			}
+			const inner = isObject(value) && found.has(`${outer}.${key}`) ? `${outer}.${key}` : `${outer}.`;
+			if (each !== null && !found.get(inner)!.has(kindOf(each))) problems.push(`${field}.${key} must be ${kinds(inner)}.`);
 		}
 	}
-	return '';
+	return problems;
 }
 
 function compile(
@@ -594,15 +600,18 @@ function compile(
 		!shown.TypeChart.has(toID(name)) && !base.data.TypeChart[toID(name)];
 	for (const table of TABLES.slice(1) as (EffectTable | 'TypeChart')[]) {
 		for (const [id, { data }] of shown[table] as Map<ID, Entry>) {
-			const typed = table === 'Items' && Object.entries({
+			const typed = table !== 'Items' ? [] : Object.entries({
 				'naturalGift.type': data.naturalGift?.type, onPlate: data.onPlate, onMemory: data.onMemory,
 				onDrive: data.onDrive, zMoveType: data.zMoveType,
-			}).find(([, type]) => missingType(type));
-			const problem = problemOf(base, table, data) ||
-				(toID(data.name ?? id) !== id ? `name doesn't match its id.` : '') ||
-				(typed ? `${typed[0]} is ${typed[1]}, which isn't a type in this dex.` : '') ||
-				([data.multihit].flat().some(hits => hits > 10) ? `multihit can be at most 10.` : '');
-			if (problem) fail(`${id}'s ${problem}`, () => shown[table].delete(id));
+			}).filter(([, type]) => missingType(type));
+			const found = [
+				...problemsOf(base, table, data), toID(data.name ?? id) !== id && `name doesn't match its id.`,
+				data.name !== (base.data[table] as AnyObject)[id]?.name && /[,[\]{}@]/.test(data.name) &&
+				`name can't contain , [ ] { } @.`,
+				...typed.map(([field, type]) => `${field} is ${type}, which isn't a type in this dex.`),
+				[data.multihit].flat().some(hits => hits > 10) && `multihit can be at most 10.`,
+			];
+			for (const problem of found.filter(Boolean)) fail(`${id}'s ${problem}`, () => shown[table].delete(id));
 		}
 	}
 	const custom = sorted(listed).map(([id]) => id).filter(id => !base.data.Pokedex[id]);
@@ -647,26 +656,24 @@ function compile(
 	for (let dropped = true; dropped;) {
 		dropped = false;
 		for (const [id, species] of Object.entries(resolved.Pokedex)) {
-			const problem = problemOf(base, 'Pokedex', {
-				...resolved.Learnsets[id], ...resolved.FormatsData[id], ...species, learnset: null,
-			}) || (toID(species.name) !== id ? `name doesn't match its id.` : '');
-			const missing = !problem && species.types?.find(type => type !== '???' && !TypeChart[toID(type)] &&
+			const shape = [
+				...problemsOf(base, 'Pokedex', { ...resolved.Learnsets[id], ...resolved.FormatsData[id], ...species, learnset: null }),
+				toID(species.name) !== id && `name doesn't match its id.`,
+				species.name !== base.data.Pokedex[id]?.name && /[,[\]{}@]/.test(species.name) && `name can't contain , [ ] { } @.`,
+				species.requiredAbility && !species.battleOnly && `requiredAbility needs battleOnly.`,
+				Array.isArray(species.battleOnly) && !Array.isArray(base.data.Pokedex[id]?.battleOnly) &&
+				`battleOnly must be one Pokemon.`,
+			].filter(Boolean).map(problem => `${id}'s ${problem}`);
+			const missing = !shape.length && species.types?.find(type => type !== '???' && !TypeChart[toID(type)] &&
 				!base.data.TypeChart[toID(type)] && !base.data.Pokedex[id]?.types.includes(type));
 			const baseSpecies = species.baseSpecies || '';
-			if (problem) {
-				fail(`${id}'s ${problem}`, drop(id));
-			} else if (!species.types?.length) {
-				fail(`${species.name || id} no longer has what a Pokemon needs.`, drop(id));
-			} else if (missing) {
-				fail(`${species.name} is ${missing} type, which isn't in this dex.`, drop(id));
-			} else if (baseSpecies && !exists(baseSpecies)) {
-				fail(`${species.name} is a forme of ${baseSpecies}, which isn't in this dex.`, drop(id));
-			} else if (species.requiredAbility && !species.battleOnly) {
-				fail(`${id}'s requiredAbility needs battleOnly.`, drop(id));
-			} else {
-				continue;
-			}
-			dropped = true;
+			const found = shape.length ? shape : [
+				!species.types?.length && `${species.name || id} no longer has what a Pokemon needs.`,
+				missing && `${species.name} is ${missing} type, which isn't in this dex.`,
+				baseSpecies && !exists(baseSpecies) && `${species.name} is a forme of ${baseSpecies}, which isn't in this dex.`,
+			].filter(Boolean) as string[];
+			for (const problem of found) fail(problem, drop(id));
+			if (found.length) dropped = true;
 		}
 	}
 	for (const species of Object.values(resolved.Pokedex) as AnyObject[]) {
