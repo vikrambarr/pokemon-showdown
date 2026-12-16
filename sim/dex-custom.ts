@@ -48,7 +48,7 @@ export type DexData = DexLayer | { hash: string, format?: FormatData, engine?: s
 const NOT_INHERITED = ['num', 'name', 'gen', 'isNonstandard'];
 const MERGED_TABLES = ['Pokedex', 'Learnsets', 'FormatsData', 'TypeChart', ...EFFECT_TABLES] as const;
 export const UNSAFE = ['__proto__', 'constructor', 'prototype'];
-export const REPLACED = ['megaStone', 'boosts', 'boost'];
+export const REPLACED = ['megaStone', 'boosts', 'boost', 'anim'];
 
 export const isObject = (value: unknown): value is AnyObject => (
 	!!value && typeof value === 'object' && !Array.isArray(value)

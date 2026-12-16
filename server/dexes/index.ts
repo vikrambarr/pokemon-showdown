@@ -562,7 +562,7 @@ function problemsOf(dex: ModdedDex, table: Table, data: AnyObject, open: boolean
 		if (!FREE_TEXT.includes(field) && has({ [field]: value }, /[<>&"]/)) problems.push(`${field} can't contain HTML.`);
 		if (!FREE_TEXT.includes(field) && has({ [field]: value }, /\|/)) problems.push(`${field} can't contain |.`);
 		const outer = `${table}.${field}`;
-		if (!open && !found.has(outer) && ![...FREE_TEXT, 'name', 'num'].includes(field) &&
+		if (!open && !found.has(outer) && ![...FREE_TEXT, 'name', 'num', 'anim'].includes(field) &&
 			!['Conditions', 'TypeChart'].includes(table)) {
 			problems.push(`${field} isn't something ${table} has.`);
 		}

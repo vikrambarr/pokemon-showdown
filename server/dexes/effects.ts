@@ -145,9 +145,103 @@ const move = slot('ref', { tables: ['Moves'], form: 'name' });
 const species = slot('ref', { tables: ['Pokedex'], form: 'name' });
 const boosts = record(slot('stat', { value: 'atk', key: true }), int());
 const fraction = list(int(), 2);
-const animation: Check = (value, field) => {
-	if (typeof value !== 'string' || !(Dex.data.Moves as AnyObject)[value]) fail(field, `must be a move ID.`);
+const animMove: Check = (value, field) => {
+	if (typeof value !== 'string' || !Object.hasOwn(Dex.data.Moves, value)) fail(field, `must be a move ID.`);
 	return value;
+};
+const exact = (fields: Fields, required: string[] = []): Check => (value, field, data) => {
+	if (!isObject(value)) fail(field, `must be an object.`);
+	for (const key of required) {
+		if (value[key] === undefined) fail(`${field}.${key}`, `is needed.`);
+	}
+	return Object.fromEntries(Object.keys(value).map(key => {
+		if (!Object.hasOwn(fields, key)) fail(`${field}.${key}`, `isn't something you can set.`);
+		return [key, fields[key](value[key], `${field}.${key}`, data, undefined)];
+	}));
+};
+export const ANIM_EFFECTS = [
+	'wisp', 'purplewisp', 'waterwisp', 'mudwisp', 'blackwisp', 'fireball', 'bluefireball', 'icicle', 'pinkicicle',
+	'lightning', 'rocks', 'rock1', 'rock2', 'rock3', 'leaf1', 'leaf2', 'bone', 'caltrop', 'greenmetal1', 'greenmetal2',
+	'poisoncaltrop', 'shadowball', 'energyball', 'electroball', 'mistball', 'iceball', 'flareball', 'moon', 'pokeball',
+	'fist', 'fist1', 'foot', 'topbite', 'bottombite', 'web', 'leftclaw', 'rightclaw', 'leftslash', 'rightslash',
+	'leftchop', 'rightchop', 'angry', 'heart', 'pointer', 'sword', 'impact', 'stare', 'shine', 'feather', 'shell',
+	'petal', 'gear', 'alpha', 'omega', 'rainbow', 'zsymbol', 'ultra', 'hitmark',
+];
+export const ANIM_EASES = [
+	'linear', 'swing', 'decel', 'accel', 'ballistic', 'ballistic2', 'ballistic2Back', 'ballistic2Under', 'ballisticUp',
+];
+export const ANIM_BACKGROUNDS = [
+	'bg-space.jpg', 'weather-electricterrain.png', 'weather-hail.png', 'weather-psychicterrain.png',
+	'weather-raindance.jpg', 'weather-sunnyday.jpg', 'weather-trickroom.png',
+];
+const animTime = num(0, 3000);
+const animOffset = num(-600, 600);
+const animScale = num(0, 6);
+const who = oneOf('attacker', 'defender');
+const at: Check = (value, field, data) => {
+	const result = exact({
+		of: who, x: animOffset, left: animOffset, y: animOffset, z: animOffset,
+		scale: animScale, xscale: animScale, yscale: animScale, opacity: num(0, 1), time: animTime,
+	}, ['of'])(value, field, data, undefined) as AnyObject;
+	if (result.x !== undefined && result.left !== undefined) fail(field, `can't have both "x" and "left".`);
+	return result;
+};
+const color: Check = (value, field) => {
+	if (typeof value !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value)) fail(field, `must be a colour like "#ffcc00".`);
+	return value;
+};
+const ease = oneOf(...ANIM_EASES);
+const after = oneOf('fade', 'explode');
+const ANIM_STEPS: { [kind: string]: Check } = {
+	move: exact({ move: animMove, on: who }),
+	effect: exact({ effect: oneOf(...ANIM_EFFECTS), from: at, to: at, ease, after }, ['from', 'to']),
+	copy: exact({ copy: who, from: at, to: at, ease, after }, ['from', 'to']),
+	sprite: exact({ sprite: who, to: at, ease, delay: animTime }, ['to']),
+	background: exact({
+		background: either(color, (value, field, data) => {
+			if (!Array.isArray(value) || value.length !== 2) fail(field, `must be a colour, two colours or {fx}.`);
+			return value.map((entry, i) => color(entry, `${field}.${i}`, data, undefined));
+		}, exact({ fx: oneOf(...ANIM_BACKGROUNDS) }, ['fx'])),
+		duration: animTime, opacity: num(0, 1), delay: animTime,
+	}, ['duration']),
+	wait: exact({ wait: animTime }),
+};
+const animSteps: Check = (value, field, data) => {
+	if (!Array.isArray(value) || value.length > 32) fail(field, `must be a list of at most 32 steps.`);
+	const steps = value.map((step, i) => {
+		const kinds = isObject(step) ? Object.keys(ANIM_STEPS).filter(kind => Object.hasOwn(step, kind)) : [];
+		if (kinds.length !== 1) fail(`${field}.${i}`, `must be one of: ${Object.keys(ANIM_STEPS).join(', ')}.`);
+		return ANIM_STEPS[kinds[0]](step, `${field}.${i}`, data, undefined) as AnyObject;
+	});
+	let offset = 0;
+	const ends = [0];
+	const sprites: { [who: string]: number } = {};
+	for (const step of steps) {
+		if (step.wait !== undefined) offset += step.wait;
+		if (step.move) ends.push(offset + 1000);
+		if (step.sprite) {
+			sprites[step.sprite] = (sprites[step.sprite] || 0) + (step.delay || 0) + (step.to.time ?? 500);
+			ends.push(sprites[step.sprite]);
+		}
+		if (step.background) ends.push((step.delay || 0) + step.duration);
+		if (step.from) {
+			const extra = step.after === 'explode' ? 200 : step.after === 'fade' ? 100 : 0;
+			ends.push(offset + (step.to.time || (step.from.time || 0) + 500) + extra);
+		}
+	}
+	if (Math.max(offset, ...ends) > 3000) fail(field, `must play within 3000 ms.`);
+	return steps;
+};
+const anim: Check = (value, field, data) => {
+	if (typeof value === 'string') return animMove(value, field, data, undefined);
+	const result = exact({
+		steps: animSteps, prepare: either(animMove, animSteps),
+	}, ['steps'])(value, field, data, undefined) as AnyObject;
+	const steps = [...result.steps, ...Array.isArray(result.prepare) ? result.prepare : []];
+	if (!result.steps.length || steps.length > 32) fail(field, `must have 1 to 32 steps.`);
+	if (steps.filter(step => step.move).length > 3) fail(field, `can play at most 3 other moves.`);
+	if (JSON.stringify(result).length > 4096) fail(field, `must be at most 4096 characters of JSON.`);
+	return result;
 };
 const desc = (short: number) => ({ desc: text(1024), shortDesc: text(short) });
 const nonstandard = oneOf(...used('Moves', entry => entry.isNonstandard), 'Custom');
@@ -171,7 +265,7 @@ export const EDITABLE: { [table in EffectTable]: string[] } = {
 		'secondary', 'secondaries', 'self', 'boosts', 'selfBoost', 'status', 'volatileStatus', 'sideCondition', 'slotCondition',
 		'pseudoWeather', 'weather', 'terrain', 'multihit', 'selfSwitch', 'selfdestruct', 'ignoreImmunity', 'overrideOffensiveStat',
 		'overrideDefensiveStat', 'overrideOffensivePokemon', 'overrideDefensivePokemon', 'damage', 'ohko', 'condition',
-		...MOVE_BOOLEANS, 'desc', 'shortDesc', 'animations',
+		...MOVE_BOOLEANS, 'desc', 'shortDesc', 'anim',
 	],
 	Abilities: ['flags', 'suppressWeather', 'desc', 'shortDesc'],
 	Items: [
@@ -200,7 +294,7 @@ const FIELDS: { [table in EffectTable]: Fields } = {
 		maxMove: object({ basePower: int() }),
 		contestType: oneOf(...used('Moves', entry => entry.contestType)), isNonstandard: nonstandard, gen: int(),
 		...Object.fromEntries([...MOVE_BOOLEANS, ...OFFICIAL_MOVE_BOOLEANS].map(field => [field, bool])), ...desc(55),
-		animations: list(animation, 2),
+		anim,
 	},
 	Abilities: {
 		rating: num(), suppressWeather: bool, isNonstandard: nonstandard, gen: int(), ...desc(90),
