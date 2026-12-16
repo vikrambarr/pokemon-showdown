@@ -1,0 +1,541 @@
+'use strict';
+
+const assert = require('./../assert');
+const { Dex } = require('./../../dist/sim/dex');
+const { Battle } = require('./../../dist/sim/battle');
+const { fusedEngine } = require('./../../dist/sim/dex-custom');
+
+let battle;
+
+function createBattle(rules, teams, options = {}) {
+	const dex = fusedEngine(Dex, 'championsgen9rejuvenation');
+	const format = new Dex.Format({
+		name: 'Rejuvenation Test', mod: dex.currentMod, effectType: 'Format', gameType: options.gameType || 'singles',
+		ruleset: ['Rejuvenation Fields', ...rules],
+	});
+	battle = new Battle({ format, seed: [1, 2, 3, 4], debug: true, forceRandomChance: options.forceRandomChance });
+	for (const [i, team] of teams.entries()) {
+		const sets = options.exact ? team : [...team, { species: 'Ditto', moves: ['transform'] }];
+		battle.setPlayer(`p${i + 1}`, { team: sets.map(set => ({ level: 50, ...set })) });
+	}
+	return battle;
+}
+
+function close(actual, expected) {
+	assert(Math.abs(actual - expected) < 0.001, `${actual} is not ${expected}`);
+}
+
+function fields() {
+	return Object.keys(battle.field.pseudoWeather).filter(id => battle.dex.conditions.get(id).mimicry);
+}
+
+function record(event, value = function () { return this.event.modifier; }) {
+	const seen = [];
+	battle.onEvent(event, battle.format, -100, function (...args) {
+		seen.push(value.apply(this, args));
+	});
+	return seen;
+}
+
+function messages() {
+	return battle.log.filter(line => line.startsWith('|-message|')).map(line => line.slice(10));
+}
+
+function full(pokemon) {
+	pokemon.hp = pokemon.maxhp;
+}
+
+describe('Rejuvenation fields', () => {
+	afterEach(() => {
+		battle.destroy();
+	});
+
+	describe('field layer', () => {
+		it('should keep one field at a time and announce changes as silent field lines', () => {
+			createBattle(['Initial Field = Chess Board'], [
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+				[{ species: 'Chansey', moves: ['softboiled'] }],
+			]);
+			assert.deepEqual(fields(), ['chessboard']);
+			assert(battle.log.includes('|-fieldstart|Chess Board|[silent]'));
+			assert(battle.log.includes('|-message|Opening variation set.'));
+			battle.field.addPseudoWeather('mountain', battle.p1.active[0]);
+			assert.deepEqual(fields(), ['mountain']);
+			assert(battle.log.indexOf('|-fieldend|Chess Board|[silent]') < battle.log.indexOf('|-fieldstart|Mountain|[silent]'));
+		});
+
+		it('should start a random complete field with Random Terrain, and none without it', () => {
+			createBattle(['Random Terrain'], [
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+				[{ species: 'Chansey', moves: ['softboiled'] }],
+			]);
+			assert.equal(fields().length, 1);
+			assert(!battle.dex.conditions.get(fields()[0]).isNonstandard);
+			battle.destroy();
+			createBattle(['Random Terrain', '!Random Terrain'], [
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+				[{ species: 'Chansey', moves: ['softboiled'] }],
+			]);
+			assert.deepEqual(fields(), []);
+		});
+
+		it('should reject an Initial Field that is not a field', () => {
+			createBattle([], [
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+				[{ species: 'Chansey', moves: ['softboiled'] }],
+			]);
+			const format = new Dex.Format({
+				name: 'Bad Field', mod: battle.dex.currentMod, effectType: 'Format', ruleset: ['Initial Field = Tackle'],
+			});
+			assert.throws(() => battle.dex.formats.getRuleTable(format), /Unknown field/);
+		});
+
+		it('should use the field for Nature Power, Secret Power and Camouflage, and the terrain over it', () => {
+			createBattle(['Initial Field = Chess Board'], [
+				[{ species: 'Pichu', moves: ['naturepower', 'secretpower', 'camouflage', 'electricterrain'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			const secondaries = record('ModifyMove', move => move.id === 'secretpower' && move.secondaries);
+			battle.makeChoices('move naturepower', 'move softboiled');
+			assert(battle.log.some(line => line.startsWith('|move|p1a: Pichu|Ancient Power|')));
+			battle.makeChoices('move secretpower', 'move softboiled');
+			assert.statStage(battle.p2.active[0], 'def', -1);
+			battle.makeChoices('move camouflage', 'move softboiled');
+			assert.deepEqual(battle.p1.active[0].getTypes(), ['Psychic']);
+			battle.makeChoices('move electricterrain', 'move softboiled');
+			battle.makeChoices('move secretpower', 'move softboiled');
+			assert.deepEqual(secondaries.filter(Boolean).map(moveSecondaries => moveSecondaries[0].status), [undefined, 'par']);
+		});
+	});
+
+	describe('Chess Board', () => {
+		it('should assign pieces at battle start', () => {
+			createBattle([], [[
+				{ species: 'Blissey', moves: ['softboiled'] },
+				{ species: 'Shuckle', moves: ['softboiled'] },
+				{ species: 'Alakazam', moves: ['softboiled'] },
+				{ species: 'Jolteon', moves: ['softboiled'] },
+				{ species: 'Snorlax', item: 'kingsrock', moves: ['softboiled'] },
+				{ species: 'Mew', moves: ['softboiled'] },
+			], [
+				{ species: 'Blissey', moves: ['softboiled'] },
+				{ species: 'Steelix', moves: ['softboiled'] },
+				{ species: 'Pichu', moves: ['softboiled'] },
+				{ species: 'Mew', moves: ['softboiled'] },
+			]], { exact: true });
+			assert.deepEqual(battle.p1.pokemon.map(pokemon => pokemon.m.piece), ['pawn', 'rook', 'bishop', 'knight', 'king', 'queen']);
+			assert.deepEqual(battle.p2.pokemon.map(pokemon => pokemon.m.piece), ['pawn', 'rook', 'king', 'queen']);
+		});
+
+		it('should boost pieces and Stall or Stance Change users as they enter', () => {
+			createBattle(['Initial Field = Chess Board'], [[
+				{ species: 'Sableye', ability: 'stall', moves: ['softboiled'] },
+				{ species: 'Pichu', moves: ['softboiled'] },
+				{ species: 'Alakazam', moves: ['softboiled'] },
+				{ species: 'Aegislash', ability: 'stancechange', moves: ['shadowsneak', 'kingsshield'] },
+			], [
+				{ species: 'Blissey', moves: ['softboiled'] },
+			]]);
+			assert.statStage(battle.p1.active[0], 'def', 1);
+			assert(messages().includes('Sableye is playing defensively!'));
+			battle.makeChoices('switch 3', 'move softboiled');
+			assert(messages().includes('Alakazam became a Bishop and took the diagonal!'));
+			assert.statStage(battle.p1.active[0], 'atk', 1);
+			assert.statStage(battle.p1.active[0], 'spa', 1);
+			battle.makeChoices('switch 4', 'move softboiled');
+			const aegislash = battle.p1.active[0];
+			assert(messages().includes('Aegislash became a Rook and took the open file!'));
+			assert.statStage(aegislash, 'def', 2);
+			assert.statStage(aegislash, 'spd', 1);
+			battle.makeChoices('move shadowsneak', 'move softboiled');
+			assert.statStage(aegislash, 'atk', 1);
+			assert.statStage(aegislash, 'def', 1);
+			battle.makeChoices('move kingsshield', 'move softboiled');
+			assert.statStage(aegislash, 'atk', 0);
+			assert.statStage(aegislash, 'def', 2);
+		});
+
+		it('should boost chess moves, add Rock to them, and scale them by the target', () => {
+			createBattle(['Initial Field = Chess Board'], [
+				[{ species: 'Pichu', level: 5, moves: ['strength', 'barrage', 'feint'] }],
+				[{ species: 'Charizard', ability: 'blaze', moves: ['sleeptalk'] }, { species: 'Porygon', ability: 'adaptability', moves: ['sleeptalk'] }],
+			]);
+			const basePower = record('BasePower');
+			battle.makeChoices('move strength', 'move sleeptalk');
+			assert(battle.log.includes('|-supereffective|p2a: Charizard|2'));
+			assert(messages().includes('The chess piece slammed forward!'));
+			full(battle.p2.active[0]);
+			battle.makeChoices('move barrage', 'move sleeptalk');
+			full(battle.p2.active[0]);
+			battle.p2.active[0].addVolatile('confusion');
+			battle.makeChoices('move strength', 'move sleeptalk');
+			assert.deepEqual(basePower.slice(0, 2), [1.5, 2]);
+			assert.equal(basePower[basePower.length - 1], 3);
+			battle.makeChoices('move feint', 'switch 2');
+			assert(messages().includes('En passant!'));
+			battle.makeChoices('move strength', 'move sleeptalk');
+			assert.equal(basePower[basePower.length - 1], 0.75);
+		});
+
+		it('should give the Queen 1.5x and a Knight 3x against the Queen', () => {
+			createBattle(['Initial Field = Chess Board'], [
+				[
+					{ species: 'Blissey', moves: ['softboiled'] }, { species: 'Snorlax', item: 'kingsrock', moves: ['tackle'] },
+					{ species: 'Jolteon', moves: ['tackle'] }, { species: 'Pichu', moves: ['tackle'] },
+				],
+				[{ species: 'Blissey', moves: ['softboiled'] }, { species: 'Shuckle', moves: ['tackle'] }],
+			], { exact: true });
+			const basePower = record('BasePower');
+			battle.makeChoices('switch 4', 'switch 2');
+			battle.makeChoices('move tackle', 'move tackle');
+			assert.deepEqual(basePower, [1.5, 1.5]);
+			assert(messages().includes('The Queen is dominating the board!'));
+			battle.makeChoices('switch 3', 'move tackle');
+			basePower.length = 0;
+			battle.makeChoices('move tackle', 'move tackle');
+			assert.deepEqual(basePower, [3, 1.5]);
+			assert(messages().includes('An unblockable attack on the Queen!'));
+		});
+
+		it('should move the King first, and let a Pawn hang on once and ignore OHKO moves', () => {
+			createBattle(['Initial Field = Chess Board'], [
+				[{ species: 'Shuckle', moves: ['tackle'] }, { species: 'Pichu', level: 100, moves: ['tackle', 'sheercold', 'closecombat'] }],
+				[{ species: 'Jolteon', moves: ['splash'] }],
+			]);
+			battle.makeChoices('switch 2', 'move splash');
+			battle.makeChoices('move tackle', 'move splash');
+			const order = battle.log.filter(line => line.startsWith('|move|')).slice(-2);
+			assert(order[0].startsWith('|move|p1a: Pichu|'));
+			battle.makeChoices('move sheercold', 'move splash');
+			assert(battle.log.includes('|-immune|p2a: Jolteon'));
+			const jolteon = battle.p2.active[0];
+			full(jolteon);
+			battle.p1.active[0].boostBy({ atk: 6 });
+			battle.makeChoices('move closecombat', 'move splash');
+			assert.equal(jolteon.hp, 1);
+			assert(messages().includes('Jolteon hung on the edge of the board!'));
+			battle.makeChoices('move tackle', 'move splash');
+			assert.fainted(jolteon);
+		});
+
+		it('should make King\'s Shield block status moves and lower both attacking stats', () => {
+			createBattle(['Initial Field = Chess Board'], [
+				[{ species: 'Aegislash', ability: 'stancechange', moves: ['kingsshield', 'softboiled'] }],
+				[{ species: 'Machamp', moves: ['toxic', 'tackle'] }],
+			]);
+			battle.makeChoices('move kingsshield', 'move toxic');
+			assert.equal(battle.p1.active[0].status, '');
+			assert(battle.log.includes('|-activate|p1a: Aegislash|move: Protect'));
+			battle.makeChoices('move softboiled', 'move tackle');
+			battle.makeChoices('move kingsshield', 'move tackle');
+			assert.statStage(battle.p2.active[0], 'atk', -1);
+			assert.statStage(battle.p2.active[0], 'spa', -1);
+		});
+
+		it('should let Kowtow Cleave through Protect at a quarter of the damage', () => {
+			createBattle(['Initial Field = Chess Board'], [
+				[{ species: 'Kingambit', moves: ['kowtowcleave'] }],
+				[{ species: 'Blissey', moves: ['protect'] }],
+			]);
+			battle.makeChoices('move kowtowcleave', 'move protect');
+			assert(battle.log.includes('|-zbroken|p2a: Blissey'));
+			assert(battle.p2.active[0].hp < battle.p2.active[0].maxhp);
+		});
+
+		it('should boost Calm Mind, Nasty Plot, No Retreat and Trick Room', () => {
+			createBattle(['Initial Field = Chess Board'], [
+				[{ species: 'Mew', moves: ['calmmind', 'nastyplot', 'noretreat', 'trickroom'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			const mew = battle.p1.active[0];
+			battle.makeChoices('move calmmind', 'move softboiled');
+			assert.statStage(mew, 'spa', 2);
+			assert.statStage(mew, 'spd', 2);
+			battle.makeChoices('move nastyplot', 'move softboiled');
+			assert.statStage(mew, 'spa', 5);
+			battle.makeChoices('move noretreat', 'move softboiled');
+			assert.deepEqual([mew.boosts.atk, mew.boosts.def, mew.boosts.spa, mew.boosts.spd, mew.boosts.spe], [2, -1, 6, 1, 2]);
+			assert(!mew.volatiles['noretreat']);
+			battle.makeChoices('move trickroom', 'move softboiled');
+			assert.equal(battle.field.pseudoWeather.trickroom.duration, 7);
+		});
+
+		it('should fail chess moves for Klutz users, and taunt with False Surrender', () => {
+			createBattle(['Initial Field = Chess Board'], [
+				[{ species: 'Lopunny', ability: 'klutz', moves: ['strength', 'falsesurrender'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move strength', 'move softboiled');
+			assert(messages().includes('It was too much of a klutz to move the chess piece.'));
+			assert.fullHP(battle.p2.active[0]);
+			battle.makeChoices('move falsesurrender', 'move softboiled');
+			assert(battle.p2.active[0].volatiles['taunt']);
+		});
+
+		it('should let Poltergeist hit a target without an item', () => {
+			createBattle(['Initial Field = Chess Board'], [
+				[{ species: 'Pichu', moves: ['poltergeist'] }],
+				[{ species: 'Alakazam', moves: ['sleeptalk'] }],
+			]);
+			battle.makeChoices('move poltergeist', 'move sleeptalk');
+			assert(messages().includes('The Chess piece came to life!'));
+			assert(battle.p2.active[0].hp < battle.p2.active[0].maxhp);
+		});
+
+		it('should modify attacking stats and crit ratio by ability', () => {
+			createBattle(['Initial Field = Chess Board'], [
+				[{ species: 'Toxapex', ability: 'merciless', moves: ['tackle'] }, { species: 'Milotic', ability: 'competitive', moves: ['surf'] }],
+				[{ species: 'Blissey', moves: ['growl'] }, { species: 'Staraptor', ability: 'reckless', moves: ['tackle'] }],
+			]);
+			const critRatio = record('ModifyCritRatio', critRatio => critRatio);
+			const blissey = battle.p2.active[0];
+			blissey.hp = Math.floor(blissey.maxhp / 2);
+			battle.makeChoices('move tackle', 'move growl');
+			assert.equal(critRatio[0], 3);
+			battle.makeChoices('switch 2', 'move growl');
+			const milotic = battle.p1.active[0];
+			assert.statStage(milotic, 'atk', -1);
+			assert.statStage(milotic, 'spa', 0);
+			milotic.hp = Math.floor(milotic.maxhp / 2);
+			const spa = record('ModifySpA');
+			battle.makeChoices('move surf', 'switch 2');
+			close(spa[0], 1 + (1 - milotic.hp / milotic.maxhp) / 0.8);
+			assert.equal(critRatio[critRatio.length - 1], 2);
+		});
+
+		it('should fork with a Knight in doubles and castle once per side', () => {
+			createBattle(['Initial Field = Chess Board'], [[
+				{ species: 'Blissey', moves: ['softboiled'] },
+				{ species: 'Chansey', moves: ['softboiled'] },
+				{ species: 'Jolteon', moves: ['rockslide', 'allyswitch'] },
+				{ species: 'Snorlax', item: 'kingsrock', moves: ['softboiled'] },
+				{ species: 'Mew', moves: ['softboiled'] },
+			], [
+				{ species: 'Blissey', moves: ['softboiled'] },
+				{ species: 'Chansey', moves: ['softboiled'] },
+				{ species: 'Mew', moves: ['softboiled'] },
+			]], { gameType: 'doubles', exact: true });
+			battle.makeChoices('switch 3, move softboiled', 'move softboiled, move softboiled');
+			const spread = record('SpreadHit', () => true);
+			const damage = record('ModifyDamage');
+			battle.makeChoices('move rockslide, move softboiled', 'move softboiled, move softboiled');
+			assert.deepEqual(spread, []);
+			assert.deepEqual(damage, [1.25, 1.25]);
+			assert.equal(messages().filter(message => message === 'The knight forked the opponents!').length, 1);
+			const [jolteon, chansey] = battle.p1.active;
+			battle.makeChoices('move allyswitch, move softboiled', 'move softboiled, move softboiled');
+			assert(messages().includes('O-O!'));
+			assert(messages().includes('Jolteon castled with Chansey!'));
+			assert.statStage(jolteon, 'def', 1);
+			assert.statStage(jolteon, 'spd', 1);
+			assert.statStage(chansey, 'atk', 1);
+			assert.statStage(chansey, 'spa', 1);
+			battle.makeChoices('move softboiled, move rockslide', 'move softboiled, move softboiled');
+			battle.makeChoices('move softboiled, move allyswitch', 'move softboiled, move softboiled');
+			assert.equal(battle.p1.active[0], jolteon);
+			assert.equal(messages().filter(message => message.includes('castled')).length, 1);
+			assert.statStage(jolteon, 'def', 1);
+		});
+	});
+
+	describe('Mountain', () => {
+		it('should boost listed moves, Rock and Flying moves, with messages', () => {
+			createBattle(['Initial Field = Mountain'], [
+				[{ species: 'Pichu', moves: ['hypervoice', 'vitalthrow', 'rockslide'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			const basePower = record('BasePower');
+			battle.makeChoices('move hypervoice', 'move softboiled');
+			battle.makeChoices('move vitalthrow', 'move softboiled');
+			battle.makeChoices('move rockslide', 'move softboiled');
+			assert.deepEqual(basePower, [1.5, 1.5, 1.5]);
+			assert.deepEqual(messages().slice(-3), [
+				'Yodelayheehoo~', 'Blissey was thrown partway down the mountain!', 'The mountain strengthened the attack!',
+			]);
+		});
+
+		it('should make Thunder never miss and boost Aerilate, Long Reach and Rocky Payload', () => {
+			createBattle(['Initial Field = Mountain'], [
+				[
+					{ species: 'Pichu', moves: ['thunder'] }, { species: 'Pinsir', ability: 'aerilate', moves: ['return'] },
+					{ species: 'Decidueye', ability: 'longreach', moves: ['leafblade'] }, { species: 'Garganacl', ability: 'rockypayload', moves: ['rockslide'] },
+				],
+				[{ species: 'Shuckle', moves: ['sleeptalk'] }],
+			]);
+			const accuracy = record('ModifyMove', move => move.id === 'thunder' && move.accuracy);
+			battle.makeChoices('move thunder', 'move sleeptalk');
+			assert.deepEqual(accuracy.filter(Boolean), [true]);
+			const basePower = record('BasePower');
+			battle.makeChoices('switch 2', 'move sleeptalk');
+			battle.makeChoices('move return', 'move sleeptalk');
+			assert.equal(basePower[0], 2.25);
+			const atk = record('ModifyAtk');
+			full(battle.p2.active[0]);
+			battle.makeChoices('switch 3', 'move sleeptalk');
+			battle.makeChoices('move leafblade', 'move sleeptalk');
+			assert.equal(atk[0], 1.5);
+			full(battle.p2.active[0]);
+			battle.makeChoices('switch 4', 'move sleeptalk');
+			battle.makeChoices('move rockslide', 'move sleeptalk');
+			assert.equal(atk[1], 2);
+		});
+
+		it('should turn into Snowy Mountain, Sky Field or Volcanic Top on the listed moves, boosting them 1.3x', () => {
+			createBattle(['Initial Field = Mountain'], [
+				[{ species: 'Pichu', moves: ['blizzard', 'fly', 'eruption'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move blizzard', 'move softboiled');
+			assert.deepEqual(fields(), ['snowymountain']);
+			assert(messages().includes('The mountain was covered in snow!'));
+			battle.field.addPseudoWeather('mountain', battle.p1.active[0]);
+			battle.makeChoices('move fly', 'move softboiled');
+			assert.deepEqual(fields(), ['mountain']);
+			battle.makeChoices('move fly', 'move softboiled');
+			assert.deepEqual(fields(), ['skyfield']);
+			assert(messages().includes('The battle was taken to the skies!'));
+			battle.field.addPseudoWeather('mountain', battle.p1.active[0]);
+			const damage = record('ModifyDamage');
+			battle.makeChoices('move eruption', 'move softboiled');
+			close(damage[0], 1.3);
+			assert.deepEqual(fields(), ['volcanictop']);
+			assert(messages().includes('The mountain erupted!'));
+		});
+
+		it('should turn into Snowy Mountain after three turns of snow', () => {
+			createBattle(['Initial Field = Mountain'], [
+				[{ species: 'Mew', moves: ['snowscape', 'softboiled'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move snowscape', 'move softboiled');
+			battle.makeChoices('move softboiled', 'move softboiled');
+			assert.deepEqual(fields(), ['mountain']);
+			battle.makeChoices('move softboiled', 'move softboiled');
+			assert.deepEqual(fields(), ['snowymountain']);
+		});
+
+		it('should lengthen Tailwind and Sunny Day, and add strong winds', () => {
+			createBattle(['Initial Field = Mountain'], [
+				[
+					{ species: 'Talonflame', ability: 'galewings', moves: ['tailwind', 'gust', 'roost', 'sunnyday'] },
+					{ species: 'Kilowattrel', ability: 'windrider', moves: ['softboiled'] },
+				],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move tailwind', 'move softboiled');
+			assert.equal(battle.p1.sideConditions.tailwind.duration, 5);
+			assert(battle.field.isWeather('deltastream'));
+			assert.equal(battle.field.weatherState.duration, 5);
+			assert(battle.log.includes('|-weather|DeltaStream'));
+			const basePower = record('BasePower');
+			battle.makeChoices('move gust', 'move softboiled');
+			assert.equal(basePower[0], 3.375);
+			assert(messages().includes('The windy weather strengthened the attack!'));
+			const talonflame = battle.p1.active[0];
+			talonflame.hp = talonflame.maxhp - 1;
+			const priority = record('ModifyPriority', (priority, pokemon, target, move) => move.id === 'roost' && priority);
+			battle.makeChoices('move roost', 'move softboiled');
+			assert.equal(priority.filter(value => value !== false)[0], 1);
+			battle.makeChoices('switch 2', 'move softboiled');
+			assert.statStage(battle.p1.active[0], 'atk', 2);
+			battle.field.clearWeather();
+			battle.makeChoices('switch 2', 'move softboiled');
+			battle.makeChoices('move sunnyday', 'move softboiled');
+			assert.equal(battle.field.weatherState.duration, 7);
+		});
+	});
+
+	describe('Dark Crystal Cavern', () => {
+		it('should raise Dark and Ghost defenses and Prism Armor, and shield Shadow Shield from super effective hits', () => {
+			createBattle(['Initial Field = Dark Crystal Cavern'], [
+				[{ species: 'Pichu', moves: ['tackle', 'shadowball'] }],
+				[
+					{ species: 'Umbreon', moves: ['sleeptalk'] }, { species: 'Necrozma', ability: 'prismarmor', moves: ['sleeptalk'] },
+					{ species: 'Lunala', ability: 'shadowshield', moves: ['sleeptalk'] },
+				],
+			]);
+			const def = record('ModifyDef');
+			battle.makeChoices('move tackle', 'move sleeptalk');
+			assert.equal(def[0], 1.5);
+			battle.makeChoices('move tackle', 'switch 2');
+			close(def[1], 1.33);
+			battle.makeChoices('move tackle', 'switch 3');
+			const lunala = battle.p2.active[0];
+			lunala.hp = lunala.maxhp - 1;
+			const damage = record('ModifyDamage');
+			battle.makeChoices('move shadowball', 'move sleeptalk');
+			assert.equal(damage[0], 0.75);
+		});
+
+		it('should boost listed moves with messages, give Tera Starstorm Dark and make Dark Void hit', () => {
+			createBattle(['Initial Field = Dark Crystal Cavern'], [
+				[{ species: 'Pichu', level: 5, moves: ['shadowball', 'prismaticlaser', 'terastarstorm', 'darkvoid'] }],
+				[{ species: 'Cresselia', moves: ['sleeptalk'] }],
+			]);
+			const basePower = record('BasePower');
+			const accuracy = record('ModifyMove', move => move.id === 'darkvoid' && move.accuracy);
+			battle.makeChoices('move shadowball', 'move sleeptalk');
+			full(battle.p2.active[0]);
+			battle.makeChoices('move terastarstorm', 'move sleeptalk');
+			assert(battle.log.includes('|-supereffective|p2a: Cresselia|1'));
+			full(battle.p2.active[0]);
+			battle.makeChoices('move darkvoid', 'move sleeptalk');
+			assert.deepEqual(accuracy.filter(Boolean), [100]);
+			battle.makeChoices('move prismaticlaser', 'move sleeptalk');
+			assert.deepEqual(basePower, [1.5, 1.5, 2]);
+			assert.deepEqual(messages().slice(-3), [
+				'The darkness strengthened the attack!', 'The crystals\' light strengthened the attack!', 'The crystal split the attack!',
+			]);
+		});
+
+		it('should change healing, Flash, Aurora Veil and Solar Beam', () => {
+			createBattle(['Initial Field = Dark Crystal Cavern'], [
+				[{ species: 'Cresselia', moves: ['moonlight', 'synthesis', 'flash', 'auroraveil'] }],
+				[{ species: 'Venusaur', moves: ['solarbeam', 'sunnyday'] }],
+			]);
+			const cresselia = battle.p1.active[0];
+			cresselia.hp = 1;
+			battle.makeChoices('move moonlight', 'move solarbeam');
+			assert.equal(cresselia.hp, 1 + battle.modify(cresselia.maxhp, 0.75));
+			assert(!battle.log.some(line => line.startsWith('|-prepare|')));
+			assert(battle.log.includes('|-fail|p2a: Venusaur'));
+			cresselia.hp = 1;
+			battle.makeChoices('move synthesis', 'move solarbeam');
+			assert.equal(cresselia.hp, 1 + battle.modify(cresselia.maxhp, 0.25));
+			battle.makeChoices('move flash', 'move solarbeam');
+			assert.statStage(battle.p2.active[0], 'accuracy', -2);
+			battle.makeChoices('move auroraveil', 'move sunnyday');
+			assert(battle.p1.sideConditions.auroraveil);
+		});
+
+		it('should light up into a Crystal Cavern while the sun lasts', () => {
+			createBattle(['Initial Field = Dark Crystal Cavern'], [
+				[{ species: 'Mew', moves: ['sunnyday', 'softboiled'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move sunnyday', 'move softboiled');
+			assert.deepEqual(fields(), ['crystalcavern']);
+			assert(messages().includes('The sun lit up the crystal cavern!'));
+			for (let turn = 2; turn <= 4; turn++) {
+				battle.makeChoices('move softboiled', 'move softboiled');
+				assert.deepEqual(fields(), ['crystalcavern']);
+			}
+			battle.makeChoices('move softboiled', 'move softboiled');
+			assert(!battle.field.weather);
+			assert.deepEqual(fields(), ['darkcrystalcavern']);
+			assert(messages().includes('The terrain returned to normal.'));
+		});
+
+		it('should shatter into a Cave on Earthquake, boosting it 1.3x', () => {
+			createBattle(['Initial Field = Dark Crystal Cavern'], [
+				[{ species: 'Pichu', moves: ['earthquake'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			const damage = record('ModifyDamage');
+			battle.makeChoices('move earthquake', 'move softboiled');
+			close(damage[0], 1.3);
+			assert.deepEqual(fields(), ['cave']);
+			assert(messages().includes('The dark crystals were shattered!'));
+		});
+	});
+});

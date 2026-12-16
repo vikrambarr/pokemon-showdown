@@ -1,0 +1,157 @@
+import type { FieldEventMethods } from '../../../sim/dex-conditions';
+
+declare module '../../../sim/dex-formats' {
+	interface FormatData extends FieldEventMethods {
+		onPseudoWeatherChangePriority?: number;
+	}
+}
+
+export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable = {
+	rejuvenationfields: {
+		effectType: 'Rule',
+		name: 'Rejuvenation Fields',
+		desc: "Rejuvenation field effects: one field at a time, and a temporary field returns to the field it covered when it ends.",
+		onBattleStart() {
+			for (const side of this.sides) {
+				const team = side.pokemon;
+				team[team.length - 1].m.piece = 'queen';
+				for (const pokemon of team.filter(ally => ally.hp).slice(0, side.active.length)) {
+					pokemon.m.piece ||= 'pawn';
+				}
+				const king = [...team].sort((a, b) => +!!a.m.piece - +!!b.m.piece ||
+					+(a.ability !== 'supremeoverlord') - +(b.ability !== 'supremeoverlord') ||
+					+(a.item !== 'kingsrock') - +(b.item !== 'kingsrock') || a.maxhp - b.maxhp)[0];
+				king.m.piece ||= 'king';
+				for (const pokemon of team) {
+					const stat = pokemon.getBestStat(true, true);
+					pokemon.m.piece ||= ['atk', 'spa'].includes(stat) ? 'bishop' : ['def', 'spd'].includes(stat) ? 'rook' : 'knight';
+				}
+			}
+		},
+		onPseudoWeatherChangePriority: 1,
+		onPseudoWeatherChange(target, source, status) {
+			if (!status.mimicry) return;
+			const state = this.field.pseudoWeather[status.id];
+			const old = this.field.pseudoWeather[this.effectState.field];
+			if (old) {
+				if (status.id === this.effectState.backup) {
+					this.effectState.backup = '';
+				} else if (!old.temp) {
+					if (state.temp) this.effectState.backup = old.id;
+				} else if (!old.permanentOnChange) {
+					state.temp ||= old.temp;
+				}
+				this.add('-fieldend', this.dex.conditions.get(old.id).name, '[silent]');
+				this.field.removePseudoWeather(old.id);
+			}
+			this.effectState.field = status.id;
+			this.add('-fieldstart', status.name, '[silent]');
+		},
+		onFieldResidualOrder: 27,
+		onFieldResidualSubOrder: 6,
+		onFieldResidual() {
+			const state = this.field.pseudoWeather[this.effectState.field];
+			if (!state?.temp || --state.temp) return;
+			this.add('-message', "The terrain returned to normal.");
+			if (this.effectState.backup) {
+				this.field.addPseudoWeather(this.effectState.backup, state.source);
+			} else {
+				this.effectState.field = '';
+				this.add('-fieldend', this.dex.conditions.get(state.id).name, '[silent]');
+				this.field.removePseudoWeather(state.id);
+			}
+		},
+		onBasePower(basePower, source, target, move) {
+			const field = this.dex.conditions.get(this.effectState.field);
+			const multiplier = Object.keys(field.damageMods || {})
+				.find(key => this.dex.countsAs('Moves', move.id, field.damageMods![key]));
+			const boost = Object.keys(field.typeBoosts || {}).find(key => field.typeBoosts![key].includes(move.type));
+			const messages = [
+				...Object.keys(field.moveMessages || {})
+					.filter(key => multiplier && this.dex.countsAs('Moves', move.id, field.moveMessages![key])),
+				...Object.keys(field.typeMessages || {}).filter(key => boost && field.typeMessages![key].includes(move.type)),
+			];
+			for (const message of messages) {
+				if (!message.includes('{1}') && move.fieldMessages?.includes(message)) continue;
+				(move.fieldMessages ||= []).push(message);
+				this.add('-message', message.replace('{1}', target.name).replace('{2}', source.name));
+			}
+			if (multiplier) this.chainModify(Number(multiplier));
+			if (boost) this.chainModify(Number(boost));
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			const field = this.dex.conditions.get(this.effectState.field);
+			const types = Object.keys(field.typeMods || {})
+				.filter(key => this.dex.countsAs('Moves', move.id, field.typeMods![key]));
+			if (types.length) return types.reduce((sum, added) => sum + this.dex.getEffectiveness(added, type), typeMod);
+		},
+		onModifyMove(move) {
+			const field = this.dex.conditions.get(this.effectState.field);
+			const accuracy = Object.keys(field.accuracyMods || {})
+				.find(key => this.dex.countsAs('Moves', move.id, field.accuracyMods![key]));
+			if (accuracy) move.accuracy = Number(accuracy) || true;
+			if (!this.field.isTerrain('')) return;
+			if (field.mimicry && this.dex.countsAs('Moves', move.id, 'camouflage')) {
+				move.onHit = function (target) {
+					if (target.getTypes().join() === field.mimicry || !target.setType(field.mimicry!)) return false;
+					this.add('-start', target, 'typechange', field.mimicry);
+				};
+			}
+			if (field.naturePower && this.dex.countsAs('Moves', move.id, 'naturepower')) {
+				move.onTryHit = function (target, pokemon) {
+					this.actions.useMove(field.naturePower!, pokemon, { target });
+					return null;
+				};
+			}
+			if (field.secretPower && this.dex.countsAs('Moves', move.id, 'secretpower')) {
+				move.secondaries = [{ ...field.secretPower }];
+			}
+		},
+		onModifyDamage(damage, source, target, move) {
+			const field = this.dex.conditions.get(this.effectState.field);
+			if (Object.values(field.fieldChange || {}).some(moves => this.dex.countsAs('Moves', move.id, moves))) {
+				return this.chainModify(1.3);
+			}
+		},
+		onAfterMove(source, target, move) {
+			if (source.volatiles['twoturnmove'] && source.volatiles[move.id]) return;
+			const field = this.dex.conditions.get(this.effectState.field);
+			const change = Object.keys(field.fieldChange || {})
+				.find(key => this.dex.countsAs('Moves', move.id, field.fieldChange![key]));
+			if (!change) return;
+			const message = Object.keys(field.changeMessage || {})
+				.find(key => this.dex.countsAs('Moves', move.id, field.changeMessage![key]));
+			if (message) this.add('-message', message);
+			this.field.addPseudoWeather(change, source, move);
+		},
+	},
+	randomterrain: {
+		effectType: 'Rule',
+		name: 'Random Terrain',
+		desc: "A random Rejuvenation field is set at the start of the battle.",
+		onBattleStart() {
+			if (this.ruleTable.valueRules.has('initialfield')) return;
+			const fields = Object.keys(this.dex.data.Conditions).map(id => this.dex.conditions.get(id))
+				.filter(field => field.mimicry && !field.isNonstandard);
+			const field = this.sample(fields);
+			this.field.addPseudoWeather(field, null, this.dex.formats.get('randomterrain'));
+			if (field.introMessage) this.add('-message', field.introMessage);
+		},
+	},
+	initialfield: {
+		effectType: 'Rule',
+		name: 'Initial Field',
+		desc: `Sets this Rejuvenation field at the start of the battle. Usage: Initial Field = [Field], e.g. "Initial Field = Chess Board"`,
+		hasValue: true,
+		onValidateRule(value) {
+			const field = this.dex.conditions.get(value);
+			if (!field.mimicry) throw new Error(`Unknown field "${value}"`);
+			return field.name;
+		},
+		onBattleStart() {
+			const field = this.dex.conditions.get(this.ruleTable.valueRules.get('initialfield'));
+			this.field.addPseudoWeather(field, null, this.dex.formats.get('initialfield'));
+			if (field.introMessage) this.add('-message', field.introMessage);
+		},
+	},
+};
