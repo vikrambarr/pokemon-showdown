@@ -1017,8 +1017,6 @@ export function formatDetails(formatid: string, draft?: AnyObject) {
 		return ruleTable.has('-tag:allpokemon');
 	};
 	const removed = (table: ListTable, id: ID) => !!loaded.data.lists?.[table]?.removed.includes(id);
-	const isBanned = (kind: string, effect: { id: ID, isNonstandard?: string | null }) =>
-		!effect.isNonstandard || ruleTable.has(`-${kind}:${effect.id}`);
 	const set = {
 		name: 'Set', species: 'Pikachu', moves: [], ability: '', item: '', evs: {}, ivs: {}, level: 100, nature: '',
 	} as unknown as PokemonSet;
@@ -1036,27 +1034,20 @@ export function formatDetails(formatid: string, draft?: AnyObject) {
 			outright.push(species.id);
 		}
 	}
-	set.name = 'Set';
-	set.species = 'Pikachu';
-	for (const move of dex.moves.all()) {
-		if (!move.exists || removed('Moves', move.id) || legal.move.includes(move.id) || banned.move.includes(move.id)) continue;
-		if (!validator.checkMove(set, move, {})) legal.move.push(move.id);
-		else if (isBanned('move', move)) banned.move.push(move.id);
+	for (const [kind, table, effects, validate] of [
+		['move', 'Moves', dex.moves.all(), validator.checkMove],
+		['ability', 'Abilities', dex.abilities.all(), validator.checkAbility],
+		['item', 'Items', dex.items.all(), validator.checkItem],
+	] as const) {
+		for (const effect of effects) {
+			if (!effect.exists || !effect.id || removed(table, effect.id) || legal[kind].includes(effect.id)) continue;
+			if (!validate.call(validator, set, effect as any, {})) legal[kind].push(effect.id);
+			else if ((!effect.isNonstandard || ruleTable.has(`-${kind}:${effect.id}`)) && !banned[kind].includes(effect.id)) {
+				banned[kind].push(effect.id);
+			}
+		}
 	}
-	for (const ability of dex.abilities.all()) {
-		if (!ability.exists || removed('Abilities', ability.id)) continue;
-		if (!validator.checkAbility(set, ability, {})) legal.ability.push(ability.id);
-		else if (isBanned('ability', ability)) banned.ability.push(ability.id);
-	}
-	for (const item of dex.items.all()) {
-		if (!item.exists || !item.id || removed('Items', item.id)) continue;
-		if (!validator.checkItem(set, item, {})) legal.item.push(item.id);
-		else if (isBanned('item', item)) banned.item.push(item.id);
-	}
-	const bans: {
-		tags: { [tagid: string]: { state: string, source?: string } },
-		other: { name: string, state: string, desc?: string, source?: string }[],
-	} = { tags: {}, other: [] };
+	const bans = { tags: {} as { [tagid: string]: AnyObject }, other: [] as AnyObject[] };
 	const titleCase = (text: string) => text.replace(/(?:^|[\s-])[a-z]/g, match => match.toUpperCase());
 	for (const [rule, source] of ruleTable) {
 		if (!/^[-+*]/.test(rule)) continue;
