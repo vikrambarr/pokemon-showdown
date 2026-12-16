@@ -1840,4 +1840,132 @@ describe('Rejuvenation fields', () => {
 			assert.equal(before - dragonair.hp, Math.floor(dragonair.maxhp / 6));
 		});
 	});
+
+	describe('Deep Earth', () => {
+		it('should change Heavy Metal, Light Metal, Slow Start, Iron Ball and Magnet on entry', () => {
+			createBattle(['Initial Field = Deep Earth'], [
+				[
+					{ species: 'Aggron', ability: 'heavymetal', item: 'ironball', moves: ['sleeptalk'] },
+					{ species: 'Regigigas', ability: 'slowstart', item: 'magnet', moves: ['sleeptalk'] },
+				],
+				[{ species: 'Scizor', ability: 'lightmetal', moves: ['sleeptalk'] }],
+			]);
+			const aggron = battle.p1.active[0];
+			assert.statStage(aggron, 'def', 1);
+			assert.statStage(aggron, 'spe', -3);
+			assert.equal(aggron.getStat('spe', true), aggron.storedStats.spe);
+			assert.statStage(battle.p2.active[0], 'spe', 1);
+			battle.makeChoices('switch 2', 'move sleeptalk');
+			const regigigas = battle.p1.active[0];
+			assert.statStage(regigigas, 'atk', 1);
+			assert.statStage(regigigas, 'spe', -6);
+			assert.statStage(regigigas, 'evasion', -6);
+			assert.statStage(regigigas, 'spa', 1);
+			assert(messages().includes('Slow but powerful!'));
+			assert.equal(regigigas.getStat('atk', true), regigigas.storedStats.atk);
+		});
+
+		it('should double weight, halve Ground moves against Ground types and scale power with priority', () => {
+			createBattle(['Initial Field = Deep Earth'], [
+				[{ species: 'Zygarde', level: 1, moves: ['earthquake', 'extremespeed', 'coreenforcer', 'heavyslam'] }],
+				[{ species: 'Sandslash', moves: ['sleeptalk'] }],
+			]);
+			const zygarde = battle.p1.active[0];
+			const sandslash = battle.p2.active[0];
+			assert.equal(zygarde.getWeight(), zygarde.weighthg * 2);
+			const power = record('BasePower');
+			battle.makeChoices('move earthquake', 'move sleeptalk');
+			assert(battle.log.some(line => line.startsWith('|-resisted|')));
+			close(power[0], 1);
+			full(sandslash);
+			battle.makeChoices('move extremespeed', 'move sleeptalk');
+			close(power[1], 0.7);
+			assert(messages().includes('The intense pull slowed the attack...'));
+			full(sandslash);
+			battle.makeChoices('move coreenforcer', 'move sleeptalk');
+			close(power[2], 2 * 1.3);
+			assert(messages().includes('Slow and heavy!'));
+			full(sandslash);
+			const heavy = record('BasePower', basePower => basePower);
+			battle.makeChoices('move heavyslam', 'move sleeptalk');
+			assert.equal(heavy[0], 120);
+		});
+
+		it('should make Gravity a move that halves HP and Topsy-Turvy a weight-based Ground attack', () => {
+			createBattle(['Initial Field = Deep Earth'], [
+				[{ species: 'Malamar', moves: ['gravity', 'topsyturvy', 'swordsdance'] }],
+				[{ species: 'Snorlax', moves: ['sleeptalk', 'curse'] }, { species: 'Umbreon', moves: ['sleeptalk'] }],
+			]);
+			const snorlax = battle.p2.active[0];
+			battle.makeChoices('move gravity', 'move sleeptalk');
+			assert.equal(snorlax.hp, snorlax.maxhp - Math.floor(snorlax.maxhp / 2));
+			full(snorlax);
+			const power = record('BasePower', (basePower, source, target, move) => [basePower, move.type, move.category]);
+			battle.makeChoices('move swordsdance', 'move curse');
+			battle.makeChoices('move topsyturvy', 'move sleeptalk');
+			assert.deepEqual(power[0], [120, 'Ground', 'Physical']);
+			assert.statStage(snorlax, 'atk', -1);
+			assert.statStage(snorlax, 'spe', 1);
+			battle.makeChoices('move swordsdance', 'switch 2');
+			battle.makeChoices('move gravity', 'move sleeptalk');
+			assert.fullHP(battle.p2.active[0]);
+			assert.deepEqual(fields(), ['deepearth']);
+			assert(battle.field.pseudoWeather['gravity']);
+		});
+
+		it('should let Magnet Rise raise Speed, and change Seismic Toss, Gyro Ball, Geomancy, Autotomize and Eerie Impulse', () => {
+			createBattle(['Initial Field = Deep Earth'], [
+				[{ species: 'Mew', moves: ['magnetrise', 'seismictoss', 'gyroball', 'geomancy', 'autotomize', 'eerieimpulse'] }],
+				[{ species: 'Blissey', ability: 'pressure', moves: ['sleeptalk'] }],
+			]);
+			const mew = battle.p1.active[0];
+			const blissey = battle.p2.active[0];
+			battle.makeChoices('move magnetrise', 'move sleeptalk');
+			assert.statStage(mew, 'spe', 2);
+			assert(!mew.volatiles['magnetrise']);
+			assert(messages().includes('Mew uses electromagnetism to move faster!'));
+			mew.clearBoosts();
+			battle.makeChoices('move seismictoss', 'move sleeptalk');
+			assert.equal(blissey.hp, blissey.maxhp - 75);
+			assert.equal(mew.getMoveData('seismictoss').pp, mew.getMoveData('seismictoss').maxpp - 3);
+			const power = record('BasePower', basePower => basePower);
+			battle.makeChoices('move gyroball', 'move sleeptalk');
+			assert.equal(power[0], 150);
+			battle.makeChoices('move geomancy', 'move sleeptalk');
+			assert.statStage(mew, 'spa', 2);
+			mew.clearBoosts();
+			battle.makeChoices('move autotomize', 'move sleeptalk');
+			assert.statStage(mew, 'spe', 3);
+			battle.makeChoices('move eerieimpulse', 'move sleeptalk');
+			assert.statStage(blissey, 'spa', -3);
+		});
+
+		it('should boost every stat when Power Construct activates', () => {
+			createBattle(['Initial Field = Deep Earth'], [
+				[{ species: 'Zygarde', ability: 'powerconstruct', moves: ['sleeptalk'] }],
+				[{ species: 'Blissey', moves: ['sleeptalk'] }],
+			]);
+			const zygarde = battle.p1.active[0];
+			battle.makeChoices('move sleeptalk', 'move sleeptalk');
+			assert.statStage(zygarde, 'atk', 0);
+			zygarde.hp = Math.floor(zygarde.maxhp / 2);
+			battle.makeChoices('move sleeptalk', 'move sleeptalk');
+			assert.equal(zygarde.species.id, 'zygardecomplete');
+			assert(messages().includes('The Core\'s energy empowered Zygarde!'));
+			assert.statStage(zygarde, 'atk', 1);
+			assert.statStage(zygarde, 'spe', 1);
+			battle.makeChoices('move sleeptalk', 'move sleeptalk');
+			assert.statStage(zygarde, 'atk', 1);
+		});
+
+		it('should let Mold Breaker Ground moves hit the floating abilities', () => {
+			createBattle(['Initial Field = Deep Earth'], [
+				[{ species: 'Excadrill', ability: 'moldbreaker', moves: ['earthquake'] }],
+				[{ species: 'Magnezone', ability: 'magnetpull', moves: ['sleeptalk'] }],
+			]);
+			assert(messages().includes('The strong magnetism causes Magnezone to float!'));
+			battle.makeChoices('move earthquake', 'move sleeptalk');
+			assert(battle.p2.active[0].hp < battle.p2.active[0].maxhp);
+		});
+	});
 });

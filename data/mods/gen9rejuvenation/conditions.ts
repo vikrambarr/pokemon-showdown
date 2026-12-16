@@ -2190,7 +2190,6 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The earth empowered the attack!": ['Rock', 'Ground'],
 		},
 		typeConditions: { nonGroundTarget: ['Ground'] },
-		isNonstandard: 'Unobtainable',
 		onFieldStart(field, source) {
 			if (source?.side) this.field.addPseudoWeather('gravity', source);
 			if (this.field.pseudoWeather['gravity']) this.field.pseudoWeather['gravity'].duration = 0;
@@ -2203,7 +2202,151 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onAirborne(relayVar, pokemon) {
 			if (pokemon.volatiles['ingrain'] || pokemon.volatiles['smackdown']) return;
+			if (this.activeMove?.ignoreAbility && this.activePokemon !== pokemon) return;
 			if (pokemon.hasAbility(['magnetpull', 'contrary', 'unaware', 'oblivious'])) return true;
+		},
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('lightmetal')) this.boost({ spe: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility('heavymetal')) {
+				this.add('-message', `${pokemon.name}'s weight makes it harder to be moved!`);
+				this.boost({ def: 1, spe: -1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility('slowstart')) {
+				if (pokemon.abilityState.counter) this.add('-end', pokemon, 'Slow Start', '[silent]');
+				delete pokemon.abilityState.counter;
+				this.add('-message', "Slow but powerful!");
+				this.boost({ atk: 1, def: 1, spd: 1, spe: -6, evasion: -6 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility('magnetpull')) this.add('-message', `The strong magnetism causes ${pokemon.name} to float!`);
+			if (pokemon.hasAbility(['unaware', 'oblivious'])) {
+				this.add('-message', `${pokemon.name} fails to notice the intense gravity...`);
+			}
+			if (pokemon.hasAbility('contrary')) this.add('-message', "Gravity's just a theory, after all...");
+			if (pokemon.hasItem('ironball')) this.boost({ spe: -2 }, pokemon, pokemon, pokemon.getItem());
+			if (pokemon.hasItem('magnet')) {
+				this.add('-message', `${pokemon.name}'s Magnet is affected by the magnetic field!`);
+				this.boost({ spe: -1, spa: 1 }, pokemon, pokemon, pokemon.getItem());
+			}
+		},
+		onModifyWeight(weighthg, pokemon) {
+			return weighthg * (this.activeMove && this.activePokemon === pokemon &&
+				this.dex.countsAs('Moves', this.activeMove.id, ['heavyslam', 'heatcrash']) ? 4 : 2);
+		},
+		onModifySpe(spe, pokemon) {
+			if (pokemon.hasItem('floatstone')) return this.chainModify(1.2);
+			if (pokemon.hasItem('ironball')) return this.chainModify(2);
+		},
+		onModifyPriority(priority, source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'coreenforcer')) return priority - 1;
+		},
+		onDeductPP(target, source) {
+			if (target.hasAbility('pressure') && !target.isAlly(source)) return 2;
+		},
+		onDisableMovePriority: -1,
+		onDisableMove(pokemon) {
+			for (const moveSlot of pokemon.moveSlots) {
+				if (this.dex.countsAs('Moves', moveSlot.id, 'magnetrise') && moveSlot.disabledSource === 'Gravity') {
+					moveSlot.disabled = false;
+				}
+			}
+		},
+		onBeforeMovePriority: 7,
+		onBeforeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'magnetrise')) move.flags = { ...move.flags, gravity: undefined };
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (effect?.effectType !== 'Move' || !this.dex.countsAs('Moves', effect.id, ['rototiller', 'magneticflux'])) return;
+			let stat: BoostID;
+			for (stat in boost) boost[stat]! *= 2;
+		},
+		onBasePower(basePower, source, target, move) {
+			if (source.allies().some(ally => ally.hasAbility('powerspot'))) this.chainModify(15, 13);
+			if (!move.priority) return;
+			const message = move.priority > 0 ? "The intense pull slowed the attack..." : "Slow and heavy!";
+			if (!move.fieldMessages?.includes(message)) {
+				(move.fieldMessages ||= []).push(message);
+				this.add('-message', message);
+			}
+			this.chainModify(move.priority > 0 ? 0.7 : 1.3);
+		},
+		onModifyType(move) {
+			if (this.dex.countsAs('Moves', move.id, 'topsyturvy')) move.type = 'Ground';
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			if (move.type === 'Ground' && type === 'Ground') return -1;
+		},
+		onModifyMovePriority: 1,
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'autotomize')) move.boosts = { spe: 3 };
+			if (this.dex.countsAs('Moves', move.id, 'eerieimpulse')) move.boosts = { spa: -3 };
+			if (this.dex.countsAs('Moves', move.id, ['crushgrip', 'wringout', 'hardpress', 'gyroball'])) {
+				move.basePower = this.dex.countsAs('Moves', move.id, 'gyroball') ? 150 :
+					this.dex.countsAs('Moves', move.id, 'hardpress') ? 100 : 120;
+				move.basePowerCallback = undefined;
+			}
+			if (this.dex.countsAs('Moves', move.id, 'seismictoss')) {
+				move.damageCallback = function (pokemon) {
+					return Math.floor(pokemon.level * 1.5);
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'psywave')) {
+				move.damageCallback = function (pokemon) {
+					return this.random(100, 201) * pokemon.level / 100;
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'magnetrise')) {
+				move.flags = { ...move.flags, gravity: undefined };
+				move.onTry = undefined;
+				move.volatileStatus = undefined;
+				move.boosts = { spe: 2 };
+			}
+			if (this.dex.countsAs('Moves', move.id, 'gravity')) {
+				move.category = 'Physical';
+				move.target = 'allAdjacentFoes';
+				move.pseudoWeather = undefined;
+				move.ignoreImmunity = false;
+				move.flags = { ...move.flags, protect: 1 };
+				move.damageCallback = function (pokemon, target) {
+					return Math.floor(target.hp / 2);
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'topsyturvy')) {
+				move.category = 'Physical';
+				move.target = 'allAdjacent';
+				move.ignoreImmunity = false;
+				move.flags = { ...move.flags, reflectable: undefined };
+				move.basePowerCallback = function (pokemon, target) {
+					const weighthg = target.getWeight();
+					return weighthg >= 2000 ? 120 : weighthg >= 1000 ? 100 : weighthg >= 500 ? 80 : weighthg >= 250 ? 60 :
+						weighthg >= 100 ? 40 : 20;
+				};
+			}
+		},
+		onPrepareHit(source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'seismictoss')) this.add('-message', "Slammed into the ground!");
+			if (this.dex.countsAs('Moves', move.id, 'psywave')) this.add('-message', "The Core's magical forces are immense!");
+			if (this.dex.countsAs('Moves', move.id, 'magnetrise')) {
+				this.add('-message', `${source.name} uses electromagnetism to move faster!`);
+			}
+		},
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'geomancy')) {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
+		},
+		onFieldResidualOrder: 28,
+		onFieldResidual() {
+			for (const pokemon of this.getAllActive()) pokemon.m.forme = pokemon.species.id;
+		},
+		onResidualOrder: 29,
+		onResidualSubOrder: 9,
+		onResidual(pokemon) {
+			if (!pokemon.hasAbility('powerconstruct') || pokemon.m.forme === pokemon.species.id) return;
+			this.add('-message', `The Core's energy empowered ${pokemon.name}!`);
+			this.boost({ atk: 1, def: 1, spa: 1, spd: 1, spe: 1 }, pokemon, pokemon, pokemon.getAbility());
 		},
 	},
 	fairytalefield: {
