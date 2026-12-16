@@ -1213,6 +1213,19 @@ function engineDigest(mod: string) {
 	return engineDigests.get(dex)!;
 }
 
+function inheritedView(loaded: LoadedDex) {
+	const view: AnyObject = {};
+	for (const parent of parentsOf(loaded).reverse()) {
+		const own: AnyObject = clientData(parent);
+		const parentView = inheritedView(parent);
+		for (const table of [...EFFECT_TABLES, 'TypeChart']) Object.assign(parentView[table] ||= {}, own[table]);
+		for (const table in parentView) {
+			for (const id in parentView[table]) (view[table] ||= {})[id] = { ...view[table]?.[id], ...parentView[table][id] };
+		}
+	}
+	return view;
+}
+
 export function clientData(loaded: LoadedDex) {
 	const { hash, dexid, name, mod, parents, species, Pokedex, Learnsets, FormatsData, evolutions, sprites: kept = {}, images } = loaded.data;
 	const used = (table: Table) => Object.entries(kept[table] || {}).flatMap(([id, keys]) => (
@@ -1224,11 +1237,30 @@ export function clientData(loaded: LoadedDex) {
 		(speciesSprites[speciesid] ||= {})[kind] = uploadid;
 	}
 	const { TypeChart: engineTypes, ...effects } = engineData(mod);
-	const TypeChart = engineTypes || loaded.data.TypeChart ? { ...engineTypes, ...loaded.data.TypeChart } : undefined;
+	const types: AnyObject = { ...engineTypes };
+	const base = baseOf(loaded.row);
+	const engine = Dex.mod(mod).includeData().data;
+	const engines = ancestorsOf(loaded).filter(other => other.row.mod !== mod)
+		.map(other => Dex.mod(other.row.mod).includeData().data);
+	const inherited = inheritedView(loaded);
+	for (const table of [...EFFECT_TABLES, 'TypeChart'] as const) {
+		for (const [id, entry] of Object.entries(inherited[table] || {}) as [string, AnyObject][]) {
+			const data = base.data[table][id];
+			if ((table === 'TypeChart' ? types : effects[table])?.[id] || !data) continue;
+			if (!engines.some(other => JSON.stringify(other[table][id]) !== JSON.stringify(engine[table][id]))) continue;
+			const text = table === 'TypeChart' ? {} : describeText(base, table, { data: {} }, id as ID);
+			const effect = { ...JSON.parse(JSON.stringify(data)), ...text };
+			if (Object.keys(entry).some(key => JSON.stringify(entry[key]) !== JSON.stringify(effect[key]))) {
+				(table === 'TypeChart' ? types : effects[table] ||= {})[id] = effect;
+			}
+		}
+	}
+	const TypeChart = Object.keys(types).length || loaded.data.TypeChart ?
+		{ ...types, ...loaded.data.TypeChart } : undefined;
 	for (const table of EFFECT_TABLES) {
 		for (const [id, edit] of Object.entries(loaded.data.effects?.[table] || {})) {
 			const effect = JSON.parse(JSON.stringify(loaded.dex.data[table][id]));
-			(effects[table] ||= {})[id] = { ...effect, ...describeText(baseOf(loaded.row), table, edit, id as ID) };
+			(effects[table] ||= {})[id] = { ...effect, ...describeText(base, table, edit, id as ID) };
 		}
 	}
 	const itemSprites = Object.fromEntries(EFFECT_TABLES.flatMap(used).filter(([, key]) => key === 'item').map(([id, , uploadid]) => [id, uploadid]));
