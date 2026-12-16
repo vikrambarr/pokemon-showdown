@@ -174,6 +174,10 @@ const FLOWER_GARDEN: import('../../../sim/dex-conditions').ModdedConditionData =
 		for (stat in boost) boost[stat]! *= 2;
 	},
 	onModifyMove(move) {
+		if (Number(this.effect.id.slice(-1)) === 5 && move.target !== 'self' &&
+			(move.flags['powder'] || this.dex.countsAs('Moves', move.id, ['petaldance', 'petalblizzard']))) {
+			move.target = 'allAdjacentFoes';
+		}
 		const stage = Number(this.effect.id.slice(-1));
 		if (this.dex.countsAs('Moves', move.id, 'growth')) move.boosts = stage >= 3 ? { atk: 3, spa: 3 } : { atk: 2, spa: 2 };
 		if (this.dex.countsAs('Moves', move.id, 'sweetscent') && stage >= 3) {
@@ -332,6 +336,10 @@ const CONCERT_VENUE: import('../../../sim/dex-conditions').ModdedConditionData =
 		this.field.addPseudoWeather(`concertvenue${stage + 1}`, source);
 	},
 	onAfterMove(source, target, move) {
+		if (this.dex.countsAs('Moves', move.id, 'roar') && this.lastSuccessfulMoveThisTurn !== move.id &&
+			!this.canSwitch(target.side)) {
+			this.boost({ atk: 2 }, source, source, move);
+		}
 		const stage = Number(this.effect.id.slice(-1));
 		if (this.dex.countsAs('Moves', move.id, 'encore') && target?.volatiles['encore'] &&
 			this.lastSuccessfulMoveThisTurn === move.id) {
@@ -1540,6 +1548,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onBasePowerPriority: 30,
 		onBasePower(basePower, source, target, move) {
+			if (move.category === 'Special' && source.allies().some(ally => ally.hasAbility('battery'))) {
+				this.chainModify(15, 13);
+			}
 			if (move.typeChangerBoosted?.id === 'galvanize') this.chainModify(5, 4);
 			if (move.type === 'Electric' && source.isGrounded() && !source.isSemiInvulnerable() &&
 				this.field.isTerrain('electricterrain')) {
@@ -3895,8 +3906,8 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 					'Fire', 'Water', 'Grass', 'Electric', 'Ice', 'Psychic', 'Dragon', 'Dark', 'Shadow',
 				].includes(move.type) ? 'Special' : 'Physical';
 				if (move.category === 'Special') {
-					if (!move.overrideOffensiveStat && !move.overrideOffensivePokemon &&
-						pokemon.getStat('spd') > pokemon.getStat('spa')) {
+					const user = move.overrideOffensivePokemon === 'target' ? target : pokemon;
+					if (!move.overrideOffensiveStat && user && user.getStat('spd') > user.getStat('spa')) {
 						move.overrideOffensiveStat = 'spd';
 					}
 					if (!move.overrideDefensiveStat && target && target.getStat('spa') > target.getStat('spd')) {
