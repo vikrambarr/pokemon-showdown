@@ -12,6 +12,7 @@ declare module '../../../sim/dex-conditions' {
 		) => string | void;
 		readonly onChargeMovePriority?: number;
 		readonly onAfterMovePriority?: number;
+		readonly onEmergencyExitPriority?: number;
 	}
 	interface Condition {
 		mimicry?: string;
@@ -4645,7 +4646,12 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		introMessage: "!trats elttaB",
 		naturePower: 'trickroom',
 		secretPower: { chance: 30, volatileStatus: 'confusion' },
-		isNonstandard: 'Unobtainable',
+		onNegateImmunity: false,
+		onEffectivenessPriority: 1,
+		onEffectiveness(typeMod, target, type, move) {
+			if (move && this.dex.getImmunity(move, type) === false) return 1;
+			return -typeMod;
+		},
 	},
 	psychicterrainfield: {
 		name: "Psychic Terrain Field",
@@ -5528,7 +5534,90 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				'throatchop',
 			],
 		},
-		isNonstandard: 'Unobtainable',
+		onEntry(pokemon) {
+			if (pokemon.hasAbility(['battlearmor', 'shellarmor'])) this.boost({ def: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility(['mirrorarmor', 'magicguard'])) this.boost({ spd: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility(['noguard', 'justified'])) {
+				this.boost({ atk: 1, spa: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+		},
+		onSwitchInPriority: -3,
+		onSwitchIn(pokemon) {
+			if (pokemon.hasAbility('intrepidsword') && !pokemon.m.entryBoost) {
+				this.boost({ atk: 1, spa: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility('dauntlessshield') && !pokemon.m.entryBoost) {
+				this.boost({ def: 1, spd: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			delete pokemon.m.entryBoost;
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (effect?.id === 'kingsshield' && boost.atk) boost.spa = boost.atk;
+			if (effect?.id === 'intrepidsword' && !boost.spa) {
+				boost.spa = 1;
+				target.m.entryBoost = true;
+			}
+			if (effect?.id === 'dauntlessshield' && !boost.spd) {
+				boost.spd = 1;
+				target.m.entryBoost = true;
+			}
+		},
+		onAfterEachBoost(boost, target, source) {
+			if (!source || target.isAlly(source) || !Object.values(boost).some(value => value < 0)) return;
+			if (target.hasAbility('defiant')) this.boost({ def: 2 }, target, target, null, false, true);
+			if (target.hasAbility('competitive')) this.boost({ spd: 2 }, target, target, null, false, true);
+		},
+		onDragOut(pokemon) {
+			this.add('-message', `${pokemon.name} stands their ground in the arena!!`);
+			return null;
+		},
+		onEmergencyExitPriority: 1,
+		onEmergencyExit(originalHp, target) {
+			if (!target.hp || target.hp > target.maxhp / 2 || originalHp <= target.maxhp / 2) return;
+			if (target.hasAbility('wimpout')) this.add('-message', `${target.name} has nowhere to run!`);
+			if (target.hasAbility('emergencyexit')) this.boost({ spe: 2 }, target, target, target.getAbility());
+			return false;
+		},
+		onFaint(target, source, effect) {
+			if (!source?.hp || effect?.effectType !== 'Move' || source === target) return;
+			const stats = ['atk', 'def', 'spa', 'spd', 'spe'] as const;
+			const best = stats.reduce((a, b) => target.storedStats[b] > target.storedStats[a] ? b : a);
+			this.boost({ [best]: 1 }, source, source);
+		},
+		onModifyCritRatio(critRatio, source, target) {
+			if (target.hasAbility(['rattled', 'wimpout']) && !target.side.sideConditions['luckychant']) return 5;
+		},
+		onBasePower(basePower, source, target, move) {
+			if (source.hasAbility('skilllink') && move.multihit) return this.chainModify(1.2);
+		},
+		onTryHit(target, source, move) {
+			if (move.ohko && target.hasAbility('stalwart') && !move.ignoreAbility) {
+				this.add('-immune', target, '[from] ability: Stalwart');
+				return null;
+			}
+		},
+		onDamagePriority: -30,
+		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'spikyshield') return target.baseMaxhp / 4;
+			if (target.hasAbility('wonderguard') && effect?.effectType !== 'Move') return false;
+			if (target.hasAbility('stalwart') && target.hp === target.maxhp && damage >= target.hp &&
+				effect?.effectType === 'Move' && !this.activeMove?.ignoreAbility) {
+				this.add('-ability', target, 'Stalwart');
+				return target.hp - 1;
+			}
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'howl')) move.boosts = { atk: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'swordsdance')) move.boosts = { atk: 3 };
+			if (this.dex.countsAs('Moves', move.id, 'flatter')) move.boosts = { spa: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'swagger')) move.boosts = { atk: 3 };
+			if (this.dex.countsAs('Moves', move.id, 'noretreat')) move.boosts = { atk: 2, def: 2, spa: 2, spd: 2, spe: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'roar')) move.self = { boosts: { atk: 2 } };
+			if (this.dex.countsAs('Moves', move.id, 'firstimpression')) {
+				move.flags = { ...move.flags };
+				delete move.flags['protect'];
+			}
+		},
 		onSwitchOrder() {
 			return 200;
 		},
@@ -5941,7 +6030,96 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		typeConditions: { physical: ['Dark'] },
 		fieldChange: { city: ['uproar', 'hypervoice', 'echoedvoice', 'boomburst'] },
 		changeMessage: { "Cops! Everyone scatter!": ['uproar', 'hypervoice', 'echoedvoice', 'boomburst'] },
-		isNonstandard: 'Unobtainable',
+		onEntry(pokemon) {
+			if (pokemon.hasAbility(['pickpocket', 'merciless'])) {
+				this.add('-message', "Merciless cutpurses get ready to strike!");
+				this.boost({ atk: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility('magician')) {
+				this.add('-message', "The street magician plays its tricks!");
+				this.boost({ spa: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility(['anticipation', 'forewarn'])) {
+				this.add('-message', `${pokemon.name} is getting ready to defend itself!`);
+				this.boost({ def: 1, spd: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility('rattled')) {
+				this.add('-message', `The gloomy backalley makes ${pokemon.name} ready to bolt!`);
+				this.boost({ spe: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (!pokemon.hasAbility('frisk') || pokemon.item) return;
+			for (const foe of pokemon.foes()) {
+				if (!foe.item || foe.volatiles['substitute'] || foe.hasAbility('stickyhold')) continue;
+				const item = foe.takeItem(pokemon);
+				if (!item) continue;
+				this.add('-message', "Don't mind if I do!");
+				if (!pokemon.setItem(item)) {
+					foe.item = item.id;
+					continue;
+				}
+				this.add('-item', pokemon, item, '[from] ability: Frisk', `[of] ${foe}`);
+				break;
+			}
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (effect?.id === 'defiant' && boost.atk) boost.atk = 3;
+			if (effect?.id === 'download') {
+				let stat: BoostID;
+				for (stat in boost) boost[stat]! *= 2;
+			}
+		},
+		onModifyAtk(atk, source) {
+			if (source.hasAbility('hustle')) return this.chainModify(7, 6);
+		},
+		onModifyAccuracy(accuracy, target, source, move) {
+			if (typeof accuracy === 'number' && source.hasAbility('hustle') && move.category === 'Physical') {
+				return this.chainModify(0.8375);
+			}
+		},
+		onBasePower(basePower, source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, ['thief', 'covet']) && target.item && !source.item &&
+				!target.volatiles['substitute'] && !target.hasAbility('stickyhold')) {
+				return this.chainModify(2);
+			}
+		},
+		onModifyMovePriority: -2,
+		onModifyMove(move, pokemon) {
+			if (pokemon.hasAbility('stench') &&
+				!this.dex.moves.get(move.id).secondaries?.some(secondary => secondary.volatileStatus === 'flinch')) {
+				for (const secondary of move.secondaries || []) {
+					if (secondary.volatileStatus === 'flinch') secondary.chance = 20;
+				}
+			}
+			if (this.dex.countsAs('Moves', move.id, 'nastyplot')) move.boosts = { spa: 3 };
+			if (this.dex.countsAs('Moves', move.id, 'snarl')) move.secondaries = [{ chance: 100, boosts: { spa: -2 } }];
+			if (this.dex.countsAs('Moves', move.id, 'smokescreen')) move.boosts = { accuracy: -2 };
+			if (this.dex.countsAs('Moves', move.id, 'faketears')) move.boosts = { spd: -3 };
+			if (this.dex.countsAs('Moves', move.id, 'partingshot')) {
+				move.onHit = function (target, source) {
+					if (!this.boost({ atk: -2, spa: -2 }, target, source) && !target.hasAbility('mirrorarmor')) {
+						delete move.selfSwitch;
+					}
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'corrosivegas')) move.boosts = { atk: -1, def: -1, spa: -1, spd: -1, spe: -1 };
+			if (this.dex.countsAs('Moves', move.id, 'poisongas')) move.status = 'tox' as ID;
+			if (this.dex.countsAs('Moves', move.id, 'smog')) move.secondaries = [{ chance: 40, status: 'tox' }];
+		},
+		onAfterMove(source, target, move) {
+			if (!target || this.lastSuccessfulMoveThisTurn !== move.id || !source.hp) return;
+			if (this.dex.countsAs('Moves', move.id, 'pursuit') && !target.hp) this.boost({ spe: 1 }, source, source, move);
+			if (!target.hp) return;
+			if (this.dex.countsAs('Moves', move.id, 'trick') && this.boost({ spa: -1 }, target, source, move)) {
+				this.boost({ spa: 1 }, source, source, move);
+			}
+			if (this.dex.countsAs('Moves', move.id, 'switcheroo') && this.boost({ atk: -1 }, target, source, move)) {
+				this.boost({ atk: 1 }, source, source, move);
+			}
+		},
+		onTryHealPriority: 1,
+		onTryHeal(damage, target) {
+			if (damage < target.maxhp) return Math.floor(damage * 0.67);
+		},
 	},
 	city: {
 		name: "City",
