@@ -69,6 +69,160 @@ const CHESS_MOVES = [
 	'strength', 'ancientpower', 'psychic', 'continentalcrush', 'secretpower', 'shatteredpsyche', 'barrage',
 ];
 
+const FLOWER_GARDEN: import('../../../sim/dex-conditions').ModdedConditionData = {
+	onEntry(pokemon) {
+		const stage = Number(this.effect.id.slice(-1));
+		if (stage === 5 || pokemon.m.garden === pokemon.previouslySwitchedIn ||
+			!pokemon.hasAbility(['flowergift', 'flowerveil', 'drought', 'drizzle', 'orichalcumpulse', 'grassysurge'])) {
+			return;
+		}
+		pokemon.m.garden = pokemon.previouslySwitchedIn;
+		this.add('-ability', pokemon, pokemon.getAbility());
+		this.add('-message', `${pokemon.name} grew the garden!`);
+		this.field.addPseudoWeather(`flowergarden${Math.min(5, stage + (pokemon.hasAbility('ripen') ? 2 : 1))}`, pokemon);
+	},
+	onFieldChange(change, source) {
+		const stage = Number(this.effect.id.slice(-1));
+		if (source.hasAbility('ripen') && stage <= 3 && change === `flowergarden${stage + 1}`) {
+			return `flowergarden${stage + 2}`;
+		}
+		return change;
+	},
+	onDamagingHit(damage, target) {
+		const stage = Number(this.effect.id.slice(-1));
+		if (stage === 5 || !target.hasAbility('seedsower')) return;
+		this.add('-message', `${target.name} grew the garden!`);
+		this.field.addPseudoWeather(`flowergarden${Math.min(5, stage + (target.hasAbility('ripen') ? 2 : 1))}`, target);
+	},
+	onEffectiveness(typeMod, target, type, move) {
+		const stage = Number(this.effect.id.slice(-1));
+		if (stage >= 2 && type === 'Grass' && this.dex.countsAs('Moves', move.id, 'cut')) return 1;
+		if (stage >= 4 && type === 'Grass' && typeMod > 0) return 0;
+	},
+	onModifyDamage(damage, source, target, move) {
+		if (Number(this.effect.id.slice(-1)) >= 3 && !move.ignoreAbility && target.alliesAndSelf()
+			.some(ally => ally.hasAbility('flowerveil') && (ally === target || target.hasType('Grass')))) {
+			return this.chainModify(0.75);
+		}
+	},
+	onModifyAtk(atk, source, target, move) {
+		const stage = Number(this.effect.id.slice(-1));
+		if (!['sunnyday', 'desolateland'].includes(source.effectiveWeather()) && source.alliesAndSelf()
+			.some(ally => ally.hasAbility('flowergift') && ally.baseSpecies.baseSpecies === 'Cherrim')) {
+			this.chainModify(1.5);
+		}
+		if (source.hasAbility('swarm') && move.type === 'Bug') {
+			this.chainModify([1.5, 1.5, 1.8, 1.8, 2][stage - 1] / (source.hp > source.maxhp / 3 ? 1 : 1.5));
+		}
+		if (source.hasAbility('overgrow') && move.type === 'Grass' && (stage >= 3 ||
+			(stage === 2 && source.hp <= Math.floor(source.maxhp * 0.67)))) {
+			this.chainModify([1.5, 1.5, 1.5, 1.8, 2][stage - 1] / (source.hp > source.maxhp / 3 ? 1 : 1.5));
+		}
+	},
+	onModifySpA(spa, source, target, move) {
+		const stage = Number(this.effect.id.slice(-1));
+		if (source.hasAbility('swarm') && move.type === 'Bug') {
+			this.chainModify([1.5, 1.5, 1.8, 1.8, 2][stage - 1] / (source.hp > source.maxhp / 3 ? 1 : 1.5));
+		}
+		if (source.hasAbility('overgrow') && move.type === 'Grass' && (stage >= 3 ||
+			(stage === 2 && source.hp <= Math.floor(source.maxhp * 0.67)))) {
+			this.chainModify([1.5, 1.5, 1.5, 1.8, 2][stage - 1] / (source.hp > source.maxhp / 3 ? 1 : 1.5));
+		}
+	},
+	onModifySpD(spd, pokemon) {
+		if (!['sunnyday', 'desolateland'].includes(pokemon.effectiveWeather()) && pokemon.alliesAndSelf()
+			.some(ally => ally.hasAbility('flowergift') && ally.baseSpecies.baseSpecies === 'Cherrim')) {
+			return this.chainModify(1.5);
+		}
+	},
+	onModifySpe(spe, pokemon) {
+		if (Number(this.effect.id.slice(-1)) >= 4 && pokemon.hasAbility('chlorophyll') &&
+			!['sunnyday', 'desolateland'].includes(pokemon.effectiveWeather())) {
+			return this.chainModify(2);
+		}
+	},
+	onSetStatus(status, target, source, effect) {
+		if (Number(this.effect.id.slice(-1)) < 2 || !target.hasAbility('leafguard') || this.activeMove?.ignoreAbility ||
+			['sunnyday', 'desolateland'].includes(target.effectiveWeather())) {
+			return;
+		}
+		if ((effect as Move)?.status) this.add('-immune', target, '[from] ability: Leaf Guard');
+		return false;
+	},
+	onTryAddVolatile(status, target) {
+		if (Number(this.effect.id.slice(-1)) >= 2 && status.id === 'yawn' && target.hasAbility('leafguard') &&
+			!this.activeMove?.ignoreAbility) {
+			this.add('-immune', target, '[from] ability: Leaf Guard');
+			return null;
+		}
+	},
+	onChangeBoost(boost, target, source, effect) {
+		if (effect?.id !== 'cottondown' || Number(this.effect.id.slice(-1)) < 2) return;
+		let stat: BoostID;
+		for (stat in boost) boost[stat]! *= 2;
+	},
+	onModifyMove(move) {
+		const stage = Number(this.effect.id.slice(-1));
+		if (this.dex.countsAs('Moves', move.id, 'growth')) move.boosts = stage >= 3 ? { atk: 3, spa: 3 } : { atk: 2, spa: 2 };
+		if (this.dex.countsAs('Moves', move.id, 'sweetscent') && stage >= 3) {
+			move.boosts = { evasion: -2, def: 2 - stage, spd: 2 - stage };
+		}
+		if (this.dex.countsAs('Moves', move.id, 'rototiller')) {
+			move.onHitField = function (target, source) {
+				let success = false;
+				for (const pokemon of this.getAllActive()) {
+					if (pokemon === source || (pokemon.hasType('Grass') && pokemon.isGrounded())) {
+						success = !!this.boost({ atk: 2, spa: 2 }, pokemon, source) || success;
+					}
+				}
+				return success;
+			};
+		}
+		if (this.dex.countsAs('Moves', move.id, 'flowershield') && stage >= 2) {
+			move.onHitField = function (target, source) {
+				let success = false;
+				for (const pokemon of this.getAllActive()) {
+					if (pokemon === source || pokemon.hasType('Grass')) {
+						success = !!this.boost(stage >= 3 ? { def: 2, spd: 2 } : { def: 1, spd: 1 }, pokemon, source, move) || success;
+					}
+				}
+				return success;
+			};
+		}
+		if (this.dex.countsAs('Moves', move.id, 'floralhealing') && stage >= 3) {
+			move.onHit = function (target) {
+				if (!this.heal(target.baseMaxhp)) {
+					this.add('-fail', target, 'heal');
+					return this.NOT_FAIL;
+				}
+			};
+		}
+	},
+	onDamage(damage, target, source, effect) {
+		const stage = Number(this.effect.id.slice(-1));
+		const trap = target.volatiles['partiallytrapped'];
+		if (stage >= 3 && effect?.id === 'partiallytrapped' &&
+			this.dex.countsAs('Moves', trap.sourceEffect.id, 'infestation')) {
+			return target.baseMaxhp / [6, 4, 3, 2][stage - (trap.boundDivisor === 8 ? 3 : 2)];
+		}
+	},
+	onTryHealPriority: 1,
+	onTryHeal(damage, target, source, effect) {
+		const stage = Number(this.effect.id.slice(-1));
+		if (effect?.id === 'ingrain' && stage >= 2) return damage * (stage >= 4 ? 4 : 2);
+	},
+	onResidualOrder: 28,
+	onResidualSubOrder: 1,
+	onResidual(pokemon) {
+		if (Number(this.effect.id.slice(-1)) >= 2 && pokemon.hasAbility('harvest') && pokemon.hp && !pokemon.item &&
+			this.dex.items.get(pokemon.lastItem).isBerry) {
+			pokemon.setItem(pokemon.lastItem);
+			pokemon.lastItem = '';
+			this.add('-item', pokemon, pokemon.getItem(), '[from] ability: Harvest');
+		}
+	},
+};
+
 export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDataTable = {
 	deltastream: {
 		inherit: true,
@@ -4110,7 +4264,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			'growth', 'flowershield', 'raindance', 'sunnyday', 'rototiller', 'ingrain', 'grassyterrain', 'watersport',
 			'bloomdoom',
 		],
-		isNonstandard: 'Unobtainable',
+		...FLOWER_GARDEN,
 	},
 	flowergarden2: {
 		name: "Flower Garden 2",
@@ -4137,7 +4291,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			],
 			"The acid melted the bloom!": ['aciddownpour'],
 		},
-		isNonstandard: 'Unobtainable',
+		...FLOWER_GARDEN,
 	},
 	flowergarden3: {
 		name: "Flower Garden 3",
@@ -4185,7 +4339,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			],
 			"The acid melted the bloom!": ['aciddownpour'],
 		},
-		isNonstandard: 'Unobtainable',
+		...FLOWER_GARDEN,
 	},
 	flowergarden4: {
 		name: "Flower Garden 4",
@@ -4231,7 +4385,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			],
 			"The acid melted the bloom!": ['aciddownpour'],
 		},
-		isNonstandard: 'Unobtainable',
+		...FLOWER_GARDEN,
 	},
 	flowergarden5: {
 		name: "Flower Garden 5",
@@ -4269,7 +4423,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The garden was cut down a bit!": ['cut', 'xscissor', 'breakingswipe'],
 			"The acid melted the bloom!": ['aciddownpour'],
 		},
-		isNonstandard: 'Unobtainable',
+		...FLOWER_GARDEN,
 	},
 	starlightarena: {
 		name: "Starlight Arena",
@@ -6249,11 +6403,6 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.add('-message', "All stat changes have been cleared!");
 			}
 			if (pokemon.hasAbility('rattled')) this.boost({ spe: 1 }, pokemon, pokemon, pokemon.getAbility());
-			if (pokemon.hasAbility('berserk')) this.boost({ spa: 1 }, pokemon, pokemon, pokemon.getAbility());
-			if (pokemon.hasAbility('angershell')) {
-				this.boost({ atk: 1, spa: 1, spe: 1, def: -1, spd: -1 }, pokemon, pokemon, pokemon.getAbility());
-			}
-			if (pokemon.hasAbility(['justified', 'angerpoint'])) this.boost({ atk: 1 }, pokemon, pokemon, pokemon.getAbility());
 			if (pokemon.hasAbility('pressure')) {
 				this.add('-message', `${pokemon.name} is exerting its pressure!`);
 				for (const foe of pokemon.foes()) this.boost({ def: -1, spd: -1 }, foe, pokemon, pokemon.getAbility());
