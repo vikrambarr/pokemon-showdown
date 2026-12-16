@@ -46,6 +46,11 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			}
 			this.effectState.field = status.id;
 			this.add('-fieldstart', status.name, '[silent]');
+			for (const pokemon of this.getAllActive()) this.singleEvent('Entry', status, state, pokemon);
+		},
+		onSwitchIn(pokemon) {
+			const field = this.dex.conditions.get(this.effectState.field);
+			this.singleEvent('Entry', field, this.field.pseudoWeather[field.id], pokemon);
 		},
 		onFieldResidualOrder: 27,
 		onFieldResidualSubOrder: 6,
@@ -81,8 +86,17 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 				.find(key => this.dex.countsAs('Moves', move.id, field.damageMods![key]));
 			const flags = Object.keys(field.flagBoosts || {})
 				.filter(key => field.flagBoosts![key].some(flag => move.flags[flag as keyof ActiveMove['flags']]));
-			const boost = flags.length ? String(Math.max(...flags.map(Number))) :
+			let boost = flags.length ? String(Math.max(...flags.map(Number))) :
 				Object.keys(field.typeBoosts || {}).find(key => field.typeBoosts![key].includes(move.type));
+			const condition = Object.keys(field.typeConditions || {}).find(key => field.typeConditions![key].includes(move.type));
+			if (!flags.length && (this.dex.countsAs('Moves', move.id, field.typeExceptions?.[move.type] || []) ||
+				(condition === 'grounded' && !source.isGrounded()) || (condition === 'targetGrounded' && !target.isGrounded()) ||
+				(condition === 'special' && move.category !== 'Special') ||
+				(condition === 'physical' && move.category !== 'Physical') ||
+				(condition === 'noncontact' && this.checkMoveMakesContact(move, source, target)) ||
+				(condition === 'nonGroundTarget' && target.hasType('Ground')))) {
+				boost = undefined;
+			}
 			const messages = [
 				...Object.keys(field.moveMessages || {})
 					.filter(key => multiplier && this.dex.countsAs('Moves', move.id, field.moveMessages![key])),
@@ -100,6 +114,7 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			if (boost) this.chainModify(Number(boost));
 		},
 		onEffectiveness(typeMod, target, type, move) {
+			if (move.category === 'Status') return;
 			const field = this.dex.conditions.get(this.effectState.field);
 			let types = Object.keys(field.typeMods || {})
 				.filter(key => this.dex.countsAs('Moves', move.id, field.typeMods![key]));
@@ -139,9 +154,15 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 		},
 		onModifyDamage(damage, source, target, move) {
 			const field = this.dex.conditions.get(this.effectState.field);
-			if (Object.values(field.fieldChange || {}).some(moves => this.dex.countsAs('Moves', move.id, moves))) {
-				return this.chainModify(1.3);
+			const change = Object.keys(field.fieldChange || {})
+				.find(key => this.dex.countsAs('Moves', move.id, field.fieldChange![key]));
+			if (!change) return;
+			if (field.changeCounter?.[change]) {
+				const increase = Object.keys(field.counterIncreases || {})
+					.find(key => this.dex.countsAs('Moves', move.id, field.counterIncreases![key]));
+				if ((this.field.pseudoWeather[field.id][change] || 0) + Number(increase || 0) < field.changeCounter[change]) return;
 			}
+			return this.chainModify(1.3);
 		},
 		onAfterMove(source, target, move) {
 			if (source.volatiles['twoturnmove'] && source.volatiles[move.id]) return;
@@ -149,6 +170,19 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			const change = Object.keys(field.fieldChange || {})
 				.find(key => this.dex.countsAs('Moves', move.id, field.fieldChange![key]));
 			if (!change) return;
+			const state = this.field.pseudoWeather[field.id];
+			if (field.changeCounter?.[change]) {
+				const increase = Object.keys(field.counterIncreases || {})
+					.find(key => this.dex.countsAs('Moves', move.id, field.counterIncreases![key]));
+				state[change] = (state[change] || 0) + Number(increase || 0);
+				if (state[change] < field.changeCounter[change]) {
+					const counterMessage = Object.keys(field.counterMessages || {})
+						.find(key => this.dex.countsAs('Moves', move.id, field.counterMessages![key]));
+					if (counterMessage) this.add('-message', counterMessage);
+					return;
+				}
+			}
+			if (!state.temp && this.dex.countsAs('Moves', move.id, field.keepBackup || [])) this.effectState.backup = field.id;
 			const message = Object.keys(field.changeMessage || {})
 				.find(key => this.dex.countsAs('Moves', move.id, field.changeMessage![key]));
 			if (message) this.add('-message', message);

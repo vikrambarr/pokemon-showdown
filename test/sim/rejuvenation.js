@@ -190,6 +190,85 @@ describe('Rejuvenation fields', () => {
 		});
 	});
 
+	describe('field counters and conditions', () => {
+		it('should boost a type only while its type condition holds', () => {
+			createBattle(['Initial Field = Volcanic Field'], [
+				[{ species: 'Arcanine', moves: ['flamethrower'] }, { species: 'Charizard', moves: ['flamethrower'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			const basePower = record('BasePower');
+			battle.makeChoices('move flamethrower', 'move softboiled');
+			battle.makeChoices('switch 2', 'move softboiled');
+			battle.makeChoices('move flamethrower', 'move softboiled');
+			assert.deepEqual(basePower, [1.5, 1]);
+			assert.equal(messages().filter(message => message === 'The blaze amplified the attack!').length, 1);
+			battle.destroy();
+			createBattle(['Initial Field = Cave'], [
+				[{ species: 'Pidgeot', moves: ['airslash', 'wingattack'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			const cave = record('BasePower');
+			battle.makeChoices('move airslash', 'move softboiled');
+			battle.makeChoices('move wingattack', 'move softboiled');
+			assert.deepEqual(cave, [0.5, 1]);
+		});
+
+		it('should leave the listed moves out of a type boost', () => {
+			createBattle(['Initial Field = Volcanic Top'], [
+				[{ species: 'Vaporeon', moves: ['waterpulse', 'scald'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			const basePower = record('BasePower');
+			battle.makeChoices('move waterpulse', 'move softboiled');
+			battle.makeChoices('move scald', 'move softboiled');
+			close(basePower[0], 0.9);
+			close(basePower[1], 1.5);
+		});
+
+		it('should count uses toward a field change, boosting only the use that changes it', () => {
+			createBattle(['Initial Field = Cave'], [
+				[{ species: 'Typhlosion', moves: ['heatwave'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			const damage = record('ModifyDamage');
+			battle.makeChoices('move heatwave', 'move softboiled');
+			assert.deepEqual(fields(), ['cave']);
+			assert.equal(messages().pop(), 'The cave is heating up...');
+			battle.makeChoices('move heatwave', 'move softboiled');
+			assert.deepEqual(fields(), ['volcanicfield']);
+			assert(messages().includes('The flame ignited the cave!'));
+			assert.equal(damage.filter(modifier => modifier !== 1).length, 1);
+			close(damage.filter(modifier => modifier !== 1)[0], 1.3);
+		});
+
+		it('should start counting again on a new field', () => {
+			createBattle(['Initial Field = Crystal Cavern'], [
+				[{ species: 'Golem', moves: ['earthquake'] }],
+				[{ species: 'Skarmory', moves: ['roost'] }],
+			]);
+			battle.makeChoices('move earthquake', 'move roost');
+			battle.field.addPseudoWeather('cave', battle.p1.active[0]);
+			battle.field.addPseudoWeather('crystalcavern', battle.p1.active[0]);
+			battle.makeChoices('move earthquake', 'move roost');
+			assert.deepEqual(fields(), ['crystalcavern']);
+			battle.makeChoices('move earthquake', 'move roost');
+			assert.deepEqual(fields(), ['cave']);
+		});
+
+		for (const [start, move, expected] of [['Crystal Cavern', 'darkpulse', ['crystalcavern']], ['Mountain', 'blizzard', []]]) {
+			it(`should ${expected.length ? '' : 'not '}keep the old field as backup after ${move} on ${start}`, () => {
+				createBattle([`Initial Field = ${start}`], [
+					[{ species: 'Mew', moves: [move, 'defog'] }],
+					[{ species: 'Blissey', moves: ['softboiled'] }],
+				]);
+				battle.makeChoices(`move ${move}`, 'move softboiled');
+				battle.field.addPseudoWeather('mistyterrainfield', battle.p1.active[0]);
+				battle.makeChoices('move defog', 'move softboiled');
+				assert.deepEqual(fields(), expected);
+			});
+		}
+	});
+
 	describe('hook events', () => {
 		for (const [field, target] of [['Colosseum', 'Snorlax'], ['Mountain', 'Chansey']]) {
 			it(`should ${field === 'Colosseum' ? '' : 'not '}let switches wait for their speed among moves on ${field}`, () => {

@@ -5,6 +5,7 @@ declare module '../../../sim/dex-conditions' {
 		readonly onModifySpecies?: (
 			this: Battle, species: Species, target?: Pokemon, source?: Pokemon, effect?: Effect
 		) => Species | void;
+		readonly onEntry?: (this: Battle, pokemon: Pokemon) => void;
 	}
 	interface Condition {
 		mimicry?: string;
@@ -18,11 +19,17 @@ declare module '../../../sim/dex-conditions' {
 		typeAddOns?: { [type: string]: string[] };
 		typeBoosts?: { [multiplier: string]: string[] };
 		typeMessages?: { [message: string]: string[] };
+		typeConditions?: { [condition: string]: string[] };
+		typeExceptions?: { [type: string]: string[] };
 		flagBoosts?: { [multiplier: string]: string[] };
 		flagMessages?: { [message: string]: string[] };
 		statusShields?: string[];
 		fieldChange?: { [field: string]: string[] };
 		changeMessage?: { [message: string]: string[] };
+		changeCounter?: { [field: string]: number };
+		counterIncreases?: { [increase: string]: string[] };
+		counterMessages?: { [message: string]: string[] };
+		keepBackup?: string[];
 	}
 }
 
@@ -420,11 +427,23 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The crystals charged the attack!": ['Rock'],
 			"The crystal energy strengthened the attack!": ['Dragon'],
 		},
-		fieldChange: { darkcrystalcavern: ['darkpulse', 'darkvoid', 'nightdaze', 'lightthatburnsthesky'] },
+		fieldChange: {
+			cave: ['earthquake', 'bulldoze', 'magnitude', 'fissure', 'tectonicrage'],
+			darkcrystalcavern: ['darkpulse', 'darkvoid', 'nightdaze', 'lightthatburnsthesky'],
+		},
 		changeMessage: {
+			"The crystals were broken up!": ['earthquake', 'bulldoze', 'magnitude', 'fissure', 'tectonicrage'],
 			"The crystals' light was warped by the darkness!": ['darkpulse', 'darkvoid', 'nightdaze'],
 			"The crystals' light was consumed!": ['lightthatburnsthesky'],
 		},
+		changeCounter: { cave: 2 },
+		counterIncreases: { 1: ['earthquake', 'bulldoze', 'magnitude', 'fissure'], 2: ['tectonicrage'] },
+		counterMessages: {
+			"The crystals are starting to crack...": ['earthquake', 'bulldoze', 'magnitude', 'fissure'],
+		},
+		keepBackup: [
+			'earthquake', 'bulldoze', 'magnitude', 'fissure', 'tectonicrage', 'darkpulse', 'darkvoid', 'nightdaze',
+		],
 		isNonstandard: 'Unobtainable',
 		onFieldStart(field, source, effect) {
 			if (effect?.id !== 'darkcrystalcavern' || !this.field.weatherState.duration) return;
@@ -562,12 +581,13 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			],
 		},
 		typeAddOns: { Fire: ['Rock'] },
-		typeBoosts: { 0.5: ['Ice'], 1.5: ['Fire', 'Rock', 'Flying'] },
+		typeBoosts: { 0.5: ['Ice'], 0.9: ['Water'], 1.5: ['Fire', 'Rock', 'Flying'] },
 		typeMessages: {
-			"The extreme heat softened the attack...": ['Ice'],
+			"The extreme heat softened the attack...": ['Ice', 'Water'],
 			"The attack was super-heated!": ['Fire'],
 			"The mountain strengthened the attack!!": ['Flying'],
 		},
+		typeExceptions: { Water: ['scald', 'hydrosteam', 'steameruption'] },
 		fieldChange: { skyfield: ['fly', 'bounce'], mountain: ['blizzard', 'glaciate', 'subzeroslammer'] },
 		changeMessage: {
 			"The battle was taken to the skies!": ['fly', 'bounce'],
@@ -588,18 +608,46 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"ECHO-Echo-echo!": ['drumbeating'],
 			"The cave's low ceiling makes flying high impossible...": ['skydrop'],
 		},
-		typeBoosts: { 1.5: ['Rock'] },
-		typeMessages: { "The cavern strengthened the attack!": ['Rock'] },
+		typeBoosts: { 1.5: ['Rock'], 0.5: ['Flying'] },
+		typeMessages: { "The cave choked out the air!": ['Flying'], "The cavern strengthened the attack!": ['Rock'] },
 		flagBoosts: { 1.5: ['sound'] },
 		flagMessages: { "ECHO-Echo-echo!": ['sound'] },
+		typeConditions: { noncontact: ['Flying'] },
 		fieldChange: {
 			crystalcavern: ['powergem', 'diamondstorm', 'terastarstorm'],
+			icyfield: ['blizzard', 'subzeroslammer'],
 			corruptedcave: ['sludgewave', 'aciddownpour'],
+			volcanicfield: ['feverpitch', 'magmadrift', 'eruption', 'lavaplume', 'heatwave', 'overheat', 'fusionflare'],
+			dragonsden: ['dragonpulse', 'dracometeor', 'devastatingdrake'],
+			deepearth: ['gravity'],
 		},
 		changeMessage: {
 			"The cave was littered with crystals!": ['powergem', 'diamondstorm'],
+			"The cavern froze over!": ['blizzard', 'subzeroslammer'],
 			"The cave was corrupted!": ['sludgewave', 'aciddownpour'],
+			"The flame ignited the cave!": [
+				'feverpitch', 'magmadrift', 'eruption', 'lavaplume', 'heatwave', 'overheat', 'fusionflare',
+			],
+			"The draconic energy mutated the field!": ['dragonpulse', 'dracometeor', 'devastatingdrake'],
+			"The battle was pulled deeper into the earth!": ['gravity'],
 		},
+		changeCounter: { dragonsden: 2, volcanicfield: 2, deepearth: 2, icyfield: 2 },
+		counterIncreases: {
+			1: [
+				'dragonpulse', 'feverpitch', 'magmadrift', 'eruption', 'lavaplume', 'heatwave', 'overheat',
+				'fusionflare', 'gravity', 'blizzard',
+			],
+			2: ['dracometeor', 'devastatingdrake', 'subzeroslammer'],
+		},
+		counterMessages: {
+			"Draconic energy seeps in...": ['dragonpulse'],
+			"The cave is heating up...": [
+				'feverpitch', 'magmadrift', 'eruption', 'lavaplume', 'heatwave', 'overheat', 'fusionflare',
+			],
+			"Intense gravity is pulling from deep below...": ['gravity'],
+			"Frost began to spread...": ['blizzard'],
+		},
+		keepBackup: ['blizzard', 'subzeroslammer'],
 		isNonstandard: 'Unobtainable',
 	},
 	electricterrainfield: {
@@ -628,6 +676,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				'hydrovortex',
 			],
 		},
+		typeBoosts: { 1.5: ['Electric'] },
+		typeMessages: { "The Electric Terrain strengthened the attack!": ['Electric'] },
+		typeConditions: { grounded: ['Electric'] },
 		fieldChange: { none: ['tectonicrage'] },
 		changeMessage: { "The hyper-charged terrain shorted out!": ['tectonicrage'] },
 		isNonstandard: 'Unobtainable',
@@ -650,8 +701,20 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The grass strengthened the attack!": ['grassknot'],
 			"The grass softened the attack...": ['muddywater', 'surf', 'earthquake', 'magnitude', 'bulldoze'],
 		},
-		fieldChange: { corrosivefield: ['sludgewave', 'aciddownpour'] },
-		changeMessage: { "The grassy terrain was corroded!": ['sludgewave', 'aciddownpour'] },
+		typeBoosts: { 1.5: ['Grass', 'Fire'] },
+		typeMessages: {
+			"The Grassy Terrain strengthened the attack!": ['Grass'],
+			"The grass below caught flame!": ['Fire'],
+		},
+		typeConditions: { grounded: ['Grass'], targetGrounded: ['Fire'] },
+		fieldChange: { corrosivefield: ['sludgewave', 'aciddownpour'], swampfield: ['surf', 'muddywater'] },
+		changeMessage: {
+			"The grassy terrain was corroded!": ['sludgewave', 'aciddownpour'],
+			"The grassy terrain became marshy!": ['surf', 'muddywater'],
+		},
+		changeCounter: { swampfield: 3 },
+		counterIncreases: { 1: ['surf'], 2: ['muddywater'] },
+		counterMessages: { "The ground became waterlogged...": ['surf', 'muddywater'] },
 		isNonstandard: 'Unobtainable',
 	},
 	mistyterrainfield: {
@@ -688,13 +751,19 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				'whirlwind', 'gust', 'razorwind', 'defog', 'hurricane', 'twister', 'tailwind', 'supersonicskystrike',
 				'bleakwindstorm',
 			],
+			corrosivemistfield: ['clearsmog', 'smog', 'poisongas', 'aciddownpour', 'corrosivegas'],
 		},
 		changeMessage: {
 			"The mist was blown away!": [
 				'whirlwind', 'gust', 'razorwind', 'defog', 'hurricane', 'twister', 'tailwind', 'supersonicskystrike',
 				'bleakwindstorm',
 			],
+			"The mist was corroded!": ['clearsmog', 'smog', 'poisongas', 'aciddownpour'],
 		},
+		changeCounter: { corrosivemistfield: 2 },
+		counterIncreases: { 1: ['clearsmog', 'poisongas', 'smog', 'corrosivegas'], 2: ['aciddownpour'] },
+		counterMessages: { "Poison spread through the mist!": ['clearsmog', 'poisongas', 'smog', 'corrosivegas'] },
+		keepBackup: ['clearsmog', 'smog', 'poisongas', 'aciddownpour', 'corrosivegas'],
 		isNonstandard: 'Unobtainable',
 	},
 	bigtoparena: {
@@ -736,8 +805,12 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"{1} was knocked into the flames!": ['smackdown', 'thousandarrows', 'rockslide'],
 		},
 		typeMods: { Fire: ['smackdown', 'smog', 'clearsmog', 'thousandarrows', 'rockslide'] },
-		typeBoosts: { 0.5: ['Ice'] },
-		typeMessages: { "The blaze softened the attack...": ['Ice'] },
+		typeBoosts: { 1.5: ['Fire'], 0.5: ['Grass', 'Ice'] },
+		typeMessages: {
+			"The blaze amplified the attack!": ['Fire'],
+			"The blaze softened the attack...": ['Grass', 'Ice'],
+		},
+		typeConditions: { grounded: ['Fire'], targetGrounded: ['Grass'] },
 		fieldChange: {
 			cave: [
 				'whirlwind', 'gust', 'razorwind', 'defog', 'hurricane', 'twister', 'tailwind', 'supersonicskystrike',
@@ -826,6 +899,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			],
 			"The rainbow softened the attack...": ['darkpulse', 'shadowball', 'nightdaze', 'neverendingnightmare'],
 		},
+		typeBoosts: { 1.5: ['Normal'] },
+		typeMessages: { "The rainbow energized the attack!": ['Normal'] },
+		typeConditions: { special: ['Normal'] },
 		fieldChange: { none: ['lightthatburnsthesky', 'sandsearstorm'] },
 		changeMessage: {
 			"The rainbow was consumed!": ['lightthatburnsthesky'],
@@ -899,6 +975,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				'incinerate', 'infernooverdrive', 'burningjealousy', 'selfdestruct', 'explosion',
 			],
 		},
+		keepBackup: ['gravity'],
 		isNonstandard: 'Unobtainable',
 	},
 	desertfield: {
@@ -924,6 +1001,10 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The lifeless desert strengthened the attack!": ['boneclub', 'bonerush', 'bonemerang', 'shadowbone'],
 			"The desert is too dry...": ['soak', 'aquaring', 'lifedew'],
 		},
+		typeBoosts: { 0.5: ['Water', 'Electric'] },
+		typeMessages: { "The desert softened the attack...": ['Water', 'Electric'] },
+		typeConditions: { grounded: ['Water'], targetGrounded: ['Electric'] },
+		typeExceptions: { Water: ['scald', 'steameruption', 'hydrosteam'] },
 		isNonstandard: 'Unobtainable',
 	},
 	icyfield: {
@@ -945,13 +1026,19 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown',
 				'incinerate', 'infernooverdrive', 'burningjealousy', 'magmadrift', 'ragingfury',
 			],
+			watersurface: ['scald', 'steameruption', 'hydrosteam', 'matchagotcha'],
 		},
 		changeMessage: {
 			"The ice melted away!": [
 				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown',
 				'incinerate', 'infernooverdrive', 'burningjealousy', 'magmadrift', 'ragingfury',
 			],
+			"The hot water melted the ice!": ['scald', 'steameruption', 'hydrosteam'],
+			"The hot tea melted the ice!": ['matchagotcha'],
 		},
+		changeCounter: { watersurface: 2 },
+		counterIncreases: { 1: ['scald', 'hydrosteam', 'matchagotcha'], 2: ['steameruption'] },
+		counterMessages: { "Parts of the ice melted!": ['scald', 'hydrosteam', 'matchagotcha'] },
 		isNonstandard: 'Unobtainable',
 	},
 	rockyfield: {
@@ -1002,8 +1089,17 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		typeMods: {
 			Grass: ['cut', 'slash', 'airslash', 'galestrike', 'furycutter', 'aircutter', 'psychocut', 'breakingswipe'],
 		},
-		typeBoosts: { 1.5: ['Grass'] },
-		typeMessages: { "The forestry strengthened the attack!": ['Grass'] },
+		typeBoosts: { 1.5: ['Bug', 'Grass'] },
+		typeMessages: {
+			"The attack spread throughout the forest!": ['Bug'],
+			"The forestry strengthened the attack!": ['Grass'],
+		},
+		typeConditions: { special: ['Bug'] },
+		fieldChange: { swampfield: ['surf', 'muddywater'] },
+		changeMessage: { "The forest became marshy!": ['surf', 'muddywater'] },
+		changeCounter: { swampfield: 3 },
+		counterIncreases: { 1: ['surf'], 2: ['muddywater'] },
+		counterMessages: { "The ground became waterlogged...": ['surf', 'muddywater'] },
 		statusShields: ['silktrap'],
 		isNonstandard: 'Unobtainable',
 	},
@@ -1088,6 +1184,11 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The waste joined the attack!": ['octazooka', 'sludge', 'gunkshot', 'sludgewave', 'sludgebomb'],
 		},
 		typeMods: { Poison: ['mudbomb', 'mudslap', 'mudshot'] },
+		fieldChange: { none: ['tidyup'] },
+		changeMessage: { "All tidied up!": ['tidyup'] },
+		changeCounter: { none: 3 },
+		counterIncreases: { 1: ['tidyup'] },
+		counterMessages: { "Some junk was tidied up!": ['tidyup'] },
 		isNonstandard: 'Unobtainable',
 	},
 	beach: {
@@ -1143,20 +1244,29 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"Poison spread through the water!": ['sludgewave'],
 			"...The spikes sank into the water and vanished!": ['spikes', 'toxicspikes'],
 		},
-		typeBoosts: { 0: ['Ground'], 1.5: ['Water'] },
+		typeBoosts: { 0: ['Ground'], 1.5: ['Water', 'Electric'], 0.5: ['Fire'] },
 		typeMessages: {
+			"The water conducted the attack!": ['Electric'],
 			"The water strengthened the attack!": ['Water'],
+			"The water deluged the attack...": ['Fire'],
 			"...But there was no solid ground to attack from!": ['Ground'],
 		},
+		typeConditions: { targetGrounded: ['Fire', 'Electric'] },
 		fieldChange: {
 			underwater: ['gravity', 'dive', 'anchorshot', 'gravapple', 'tripledive'],
 			icyfield: ['blizzard', 'glaciate', 'subzeroslammer'],
+			murkwatersurface: ['sludgewave', 'aciddownpour'],
 		},
 		changeMessage: {
 			"The battle sank into the depths!": ['gravity', 'gravapple'],
 			"The battle was pulled underwater!": ['dive', 'anchorshot', 'tripledive'],
 			"The water froze over!": ['blizzard', 'glaciate', 'subzeroslammer'],
+			"The water was polluted!": ['sludgewave', 'aciddownpour'],
 		},
+		changeCounter: { murkwatersurface: 2 },
+		counterIncreases: { 1: ['sludgewave'], 2: ['aciddownpour'] },
+		counterMessages: { "Poison spread through the water!": ['sludgewave'] },
+		keepBackup: ['blizzard', 'glaciate', 'subzeroslammer'],
 		isNonstandard: 'Unobtainable',
 	},
 	underwater: {
@@ -1184,8 +1294,17 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The water super-conducted the attack!": ['Electric'],
 			"...But the attack was doused instantly!": ['Fire'],
 		},
-		fieldChange: { watersurface: ['dive', 'skydrop', 'fly', 'bounce', 'shoreup', 'tripledive'] },
-		changeMessage: { "The battle resurfaced!": ['dive', 'skydrop', 'fly', 'bounce', 'shoreup', 'tripledive'] },
+		fieldChange: {
+			watersurface: ['dive', 'skydrop', 'fly', 'bounce', 'shoreup', 'tripledive'],
+			murkwatersurface: ['sludgewave', 'aciddownpour'],
+		},
+		changeMessage: {
+			"The battle resurfaced!": ['dive', 'skydrop', 'fly', 'bounce', 'shoreup', 'tripledive'],
+			"The grime sank beneath the battlers!": ['sludgewave', 'aciddownpour'],
+		},
+		changeCounter: { murkwatersurface: 2 },
+		counterIncreases: { 1: ['sludgewave'], 2: ['aciddownpour'] },
+		counterMessages: { "Poison spread through the water!": ['sludgewave'] },
 		isNonstandard: 'Unobtainable',
 	},
 	glitchfield: {
@@ -1227,13 +1346,26 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			Water: ['sludgewave'],
 		},
 		typeAddOns: { Poison: ['Water'] },
-		typeBoosts: { 0: ['Ground'], 1.5: ['Water', 'Poison'] },
+		typeBoosts: { 0: ['Ground'], 1.5: ['Water', 'Poison'], 1.3: ['Electric'] },
 		typeMessages: {
 			"The toxic water strengthened the attack!": ['Water', 'Poison'],
+			"The toxic water conducted the attack!": ['Electric'],
 			"...But there was no solid ground to attack from!": ['Ground'],
 		},
-		fieldChange: { icyfield: ['blizzard', 'glaciate', 'subzeroslammer'] },
-		changeMessage: { "The toxic water froze over!": ['blizzard', 'glaciate', 'subzeroslammer'] },
+		typeConditions: { targetGrounded: ['Electric'] },
+		fieldChange: {
+			watersurface: ['whirlpool', 'purify', 'tidyup'],
+			icyfield: ['blizzard', 'glaciate', 'subzeroslammer'],
+		},
+		changeMessage: {
+			"The maelstrom flushed out the poison!": ['whirlpool'],
+			"The attack cleared the waters!": ['purify'],
+			"The toxic water froze over!": ['blizzard', 'glaciate', 'subzeroslammer'],
+		},
+		changeCounter: { watersurface: 2 },
+		counterIncreases: { 1: ['tidyup'], 2: ['whirlpool', 'purify'] },
+		counterMessages: { "Some sludge was tidied up!": ['tidyup'] },
+		keepBackup: ['whirlpool', 'purify', 'blizzard', 'glaciate', 'subzeroslammer'],
 		isNonstandard: 'Unobtainable',
 	},
 	blessedfield: {
@@ -1276,11 +1408,13 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"Godspeed!": ['extremespeed'],
 			"The attack was cleansed...": ['eeriespell', 'bitterblade'],
 		},
-		typeBoosts: { 1.2: ['Psychic', 'Dragon'], 0.5: ['Ghost'] },
+		typeBoosts: { 1.5: ['Fairy', 'Normal'], 1.2: ['Psychic', 'Dragon'], 0.5: ['Ghost', 'Dark'] },
 		typeMessages: {
+			"The holy energy resonated with the attack!": ['Fairy', 'Normal'],
 			"The legendary energy resonated with the attack!": ['Psychic', 'Dragon'],
-			"The attack was cleansed...": ['Ghost'],
+			"The attack was cleansed...": ['Ghost', 'Dark'],
 		},
+		typeConditions: { special: ['Fairy', 'Normal', 'Dark'] },
 		fieldChange: {
 			none: ['lightthatburnsthesky'],
 			hauntedfield: ['curse', 'phantomforce', 'spectralscream', 'shadowforce', 'ominouswind', 'trickortreat'],
@@ -1291,6 +1425,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			],
 			"The holy light was consumed!": ['lightthatburnsthesky'],
 		},
+		keepBackup: ['curse', 'phantomforce', 'spectralscream', 'shadowforce', 'ominouswind', 'trickortreat'],
 		isNonstandard: 'Unobtainable',
 	},
 	deepearth: {
@@ -1326,11 +1461,12 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The power of the Core obliterates all!": ['coreenforcer'],
 			"The intense gravity is ruptured!": ['spacialrend'],
 		},
-		typeBoosts: { 1.3: ['Rock', 'Psychic'] },
+		typeBoosts: { 1.3: ['Rock', 'Psychic'], 1.5: ['Ground'] },
 		typeMessages: {
 			"The Core's magical forces are immense!": ['Psychic'],
-			"The earth empowered the attack!": ['Rock'],
+			"The earth empowered the attack!": ['Rock', 'Ground'],
 		},
+		typeConditions: { nonGroundTarget: ['Ground'] },
 		isNonstandard: 'Unobtainable',
 		onFieldStart(field, source) {
 			if (source?.side) this.field.addPseudoWeather('gravity', source);
@@ -1444,6 +1580,10 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				'watersport', 'bloomdoom',
 			],
 		},
+		keepBackup: [
+			'growth', 'flowershield', 'raindance', 'sunnyday', 'rototiller', 'ingrain', 'grassyterrain', 'watersport',
+			'bloomdoom',
+		],
 		isNonstandard: 'Unobtainable',
 	},
 	flowergarden2: {
@@ -1720,6 +1860,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The world was regenerated!": ['geomancy'],
 			"Starlight amassed into a solid surface!": ['terastarstorm'],
 		},
+		keepBackup: ['terastarstorm'],
 		statusShields: ['burningbulwark'],
 		isNonstandard: 'Unobtainable',
 	},
@@ -1750,6 +1891,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				'focusblast', 'mindblown',
 			],
 		},
+		typeBoosts: { 1.5: ['Psychic'] },
+		typeMessages: { "The Psychic Terrain strengthened the attack!": ['Psychic'] },
+		typeConditions: { grounded: ['Psychic'] },
 		isNonstandard: 'Unobtainable',
 	},
 	dimensionalfield: {
@@ -1787,11 +1931,19 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The evil aura powered up the attack!": ['Ghost'],
 			"The evil aura depleted the attack!": ['Fairy'],
 		},
-		fieldChange: { infernalfield: ['precipiceblades'], none: ['purify', 'seedflare'] },
+		fieldChange: {
+			frozendimensionalfield: ['blizzard', 'sheercold', 'iceburn', 'freezeshock', 'glaciate', 'coldtruth'],
+			infernalfield: ['precipiceblades'],
+			none: ['purify', 'seedflare'],
+		},
 		changeMessage: {
+			"The dimension froze up!": ['blizzard', 'sheercold', 'iceburn', 'freezeshock', 'glaciate', 'coldtruth'],
 			"The field went up in flames!": ['precipiceblades'],
 			"The dimension was purified!": ['purify', 'seedflare'],
 		},
+		changeCounter: { frozendimensionalfield: 2 },
+		counterIncreases: { 1: ['blizzard', 'sheercold', 'coldtruth'], 2: ['iceburn', 'freezeshock', 'glaciate'] },
+		counterMessages: { "A frightening chill goes down your spine...": ['blizzard', 'sheercold', 'coldtruth'] },
 		statusShields: ['obstruct'],
 		isNonstandard: 'Unobtainable',
 	},
@@ -1843,8 +1995,34 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The dimension mutated the ice!": ['Ice'],
 			"The evil aura powered up the attack!": ['Ghost'],
 		},
-		fieldChange: { icyfield: ['purify'] },
-		changeMessage: { "The dimension was purified!": ['purify'] },
+		fieldChange: {
+			dimensionalfield: [
+				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown',
+				'incinerate', 'infernooverdrive', 'burningjealousy', 'ragingfury',
+			],
+			icyfield: ['purify'],
+		},
+		changeMessage: {
+			"The dimension thawed away!": [
+				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown',
+				'incinerate', 'infernooverdrive', 'burningjealousy', 'ragingfury',
+			],
+			"The dimension was purified!": ['purify'],
+		},
+		changeCounter: { dimensionalfield: 2 },
+		counterIncreases: {
+			1: [
+				'heatwave', 'searingshot', 'flameburst', 'firepledge', 'mindblown', 'incinerate', 'burningjealousy',
+				'ragingfury',
+			],
+			2: ['infernooverdrive', 'eruption', 'lavaplume'],
+		},
+		counterMessages: {
+			"The corrupted ice is starting to thaw...": [
+				'heatwave', 'searingshot', 'flameburst', 'firepledge', 'mindblown', 'incinerate', 'burningjealousy',
+				'ragingfury',
+			],
+		},
 		isNonstandard: 'Unobtainable',
 	},
 	hauntedfield: {
@@ -1880,6 +2058,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The evil spirits have been exorcised!": ['judgment', 'originpulse', 'purify', 'sacredfire'],
 			"The evil spirits have been forced back!": ['flash', 'dazzlinggleam'],
 		},
+		keepBackup: ['flash', 'dazzlinggleam'],
 		isNonstandard: 'Unobtainable',
 	},
 	corruptedcave: {
@@ -1894,12 +2073,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			Poison: ['rockslide', 'smackdown', 'stoneedge', 'rocktomb', 'diamondstorm'],
 			Rock: ['sludgewave', 'gunkshot'],
 		},
-		typeBoosts: { 1.5: ['Poison'], 1.2: ['Rock', 'Grass'], 0.5: ['Fairy'] },
+		typeBoosts: { 1.5: ['Poison'], 1.2: ['Rock', 'Grass'], 0.5: ['Fairy', 'Flying'] },
 		typeMessages: {
 			"The chemicals strengthened the attack.": ['Poison'],
 			"The corruption morphed the attack!": ['Rock', 'Grass'],
 			"The corruption weakened the attack.": ['Fairy'],
+			"The cave choked out the air!": ['Flying'],
 		},
+		typeConditions: { noncontact: ['Flying'] },
 		fieldChange: {
 			cave: ['solarbeam', 'solarblade', 'purify', 'seedflare'],
 			volcanicfield: ['heatwave', 'eruption', 'lavaplume', 'blastburn', 'infernooverdrive'],
@@ -2014,11 +2195,12 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		typeMods: { Dark: ['spiritbreak', 'aurasphere', 'frustration'] },
 		typeAddOns: { Fire: ['Ground', 'Steel', 'Rock'] },
-		typeBoosts: { 1.5: ['Fire', 'Dark'], 0.5: ['Water'] },
+		typeBoosts: { 1.5: ['Fire', 'Dark'], 0.5: ['Fairy', 'Water'] },
 		typeMessages: {
 			"The infernal flames strengthened the attack!": ['Fire', 'Dark'],
-			"The hellfire burnt out the attack!": ['Water'],
+			"The hellfire burnt out the attack!": ['Fairy', 'Water'],
 		},
+		typeConditions: { special: ['Fairy'] },
 		fieldChange: { dimensionalfield: ['glaciate'], volcanictop: ['judgment', 'originpulse', 'purify'] },
 		changeMessage: {
 			"The hellish landscape was doused of its fire!": ['glaciate'],
@@ -2273,13 +2455,15 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			],
 		},
 		typeMods: { Dark: ['firstimpression'] },
-		typeBoosts: { 1.3: ['Poison', 'Bug', 'Steel'], 0.5: ['Fairy'] },
+		typeBoosts: { 1.5: ['Dark'], 1.3: ['Poison', 'Bug', 'Steel'], 0.5: ['Fairy'] },
 		typeMessages: {
+			"Street rules!": ['Dark'],
 			"The right tool for the job!": ['Steel'],
 			"In the cracks and the walls!": ['Bug'],
 			"All kinds of pollution strengthened the attack!": ['Poison'],
 			"This is no place for fairytales...": ['Fairy'],
 		},
+		typeConditions: { physical: ['Dark'] },
 		fieldChange: { city: ['uproar', 'hypervoice', 'echoedvoice', 'boomburst'] },
 		changeMessage: { "Cops! Everyone scatter!": ['uproar', 'hypervoice', 'echoedvoice', 'boomburst'] },
 		isNonstandard: 'Unobtainable',
@@ -2301,12 +2485,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"An overwhelming first impression!": ['firstimpression'],
 		},
 		typeMods: { Normal: ['firstimpression'] },
-		typeBoosts: { 1.3: ['Poison', 'Bug', 'Steel'] },
+		typeBoosts: { 1.5: ['Normal'], 1.3: ['Poison', 'Bug', 'Steel'] },
 		typeMessages: {
+			"The hustle and bustle of the city!": ['Normal'],
 			"The power of science is amazing!": ['Steel'],
 			"In the cracks and the walls!": ['Bug'],
 			"All kinds of pollution strengthened the attack!": ['Poison'],
 		},
+		typeConditions: { physical: ['Normal'] },
 		fieldChange: { backalley: ['thief', 'covet', 'pursuit'] },
 		changeMessage: { "The criminal ran into a backalley!": ['thief', 'covet', 'pursuit'] },
 		isNonstandard: 'Unobtainable',
@@ -2343,11 +2529,13 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				'technoblast', 'ancientpower', 'brine', 'diamondstorm', 'lusterpurge', 'terastarstorm', 'flashcannon',
 			],
 		},
-		typeBoosts: { 1.5: ['Dark', 'Dragon'] },
+		typeBoosts: { 1.5: ['Dark', 'Dragon', 'Fairy'] },
 		typeMessages: {
 			"The darkness is here...": ['Dark'],
+			"The purifying mediums merged with the attack!": ['Fairy'],
 			"The legendary energy resonated with the attack!": ['Dragon'],
 		},
+		typeConditions: { special: ['Fairy'] },
 		isNonstandard: 'Unobtainable',
 	},
 };
