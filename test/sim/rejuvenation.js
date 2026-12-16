@@ -99,12 +99,13 @@ describe('Rejuvenation fields', () => {
 			battle.makeChoices('move naturepower', 'move softboiled');
 			assert(battle.log.some(line => line.startsWith('|move|p1a: Pichu|Ancient Power|')));
 			battle.makeChoices('move secretpower', 'move softboiled');
-			assert.statStage(battle.p2.active[0], 'def', -1);
 			battle.makeChoices('move camouflage', 'move softboiled');
 			assert.deepEqual(battle.p1.active[0].getTypes(), ['Psychic']);
 			battle.makeChoices('move electricterrain', 'move softboiled');
 			battle.makeChoices('move secretpower', 'move softboiled');
-			assert.deepEqual(secondaries.filter(Boolean).map(moveSecondaries => moveSecondaries[0].status), [undefined, 'par']);
+			const [chess, terrain] = secondaries.filter(Boolean).map(moveSecondaries => moveSecondaries[0]);
+			assert.deepEqual(chess.boosts, { def: -1 });
+			assert.equal(terrain.status, 'par');
 		});
 	});
 
@@ -155,6 +156,27 @@ describe('Rejuvenation fields', () => {
 			battle.makeChoices('move kingsshield', 'move toxic');
 			assert.equal(battle.p1.active[0].status, '');
 			assert(battle.log.includes('|-activate|p1a: Aegislash|move: Protect'));
+		});
+
+		it('should fail moves and move types the field multiplies by 0, with the message', () => {
+			createBattle(['Initial Field = Sky Field'], [
+				[{ species: 'Pichu', moves: ['earthquake', 'spikes'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			const blissey = battle.p2.active[0];
+			battle.makeChoices('move earthquake', 'move softboiled');
+			assert.fullHP(blissey);
+			battle.makeChoices('move spikes', 'move softboiled');
+			assert.false(battle.p2.sideConditions['spikes']);
+			assert.deepEqual(messages().slice(-2), ['But there is no solid ground!', 'But there is no solid ground!']);
+			battle.destroy();
+			createBattle(['Initial Field = Water Surface'], [
+				[{ species: 'Pichu', moves: ['mudslap'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move mudslap', 'move softboiled');
+			assert.fullHP(battle.p2.active[0]);
+			assert(messages().includes('...But there was no solid ground to attack from!'));
 		});
 
 		it('should end the field when a move breaks it', () => {

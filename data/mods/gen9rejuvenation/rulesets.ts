@@ -61,6 +61,20 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 				this.field.removePseudoWeather(state.id);
 			}
 		},
+		onTryMove(source, target, move) {
+			const field = this.dex.conditions.get(this.effectState.field);
+			let message;
+			if (this.dex.countsAs('Moves', move.id, field.damageMods?.['0'] || [])) {
+				message = Object.keys(field.moveMessages || {})
+					.find(key => this.dex.countsAs('Moves', move.id, field.moveMessages![key]));
+			} else if (field.typeBoosts?.['0']?.includes(move.type)) {
+				message = Object.keys(field.typeMessages || {}).find(key => field.typeMessages![key].includes(move.type));
+			} else {
+				return;
+			}
+			if (message) this.add('-message', message);
+			return null;
+		},
 		onBasePower(basePower, source, target, move) {
 			const field = this.dex.conditions.get(this.effectState.field);
 			const multiplier = Object.keys(field.damageMods || {})
