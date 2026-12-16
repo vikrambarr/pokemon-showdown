@@ -43,6 +43,8 @@ declare module '../../../sim/dex-moves' {
 
 const CRYSTAL_ROLLS = ['Fire', 'Water', 'Grass', 'Psychic'];
 
+const PROTECTS = ['protect', 'kingsshield', 'spikyshield', 'banefulbunker', 'obstruct', 'silktrap', 'burningbulwark'];
+
 const CHESS_MOVES = [
 	'strength', 'ancientpower', 'psychic', 'continentalcrush', 'secretpower', 'shatteredpsyche', 'barrage',
 ];
@@ -903,7 +905,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 					const multiplier = 2 ** this.dex.getEffectiveness('Fire', pokemon) / (pokemon.hasAbility('thickfat') ? 2 : 1) *
 						(pokemon.volatiles['tarshot'] ? 2 : 1);
 					this.damage(Math.floor(pokemon.baseMaxhp / 8 * multiplier), pokemon, null, this.effect);
-					if (pokemon.fainted) continue;
+					if (!pokemon.hp) continue;
 				}
 				if (pokemon.hasAbility('magmaarmor')) this.boost({ def: 1, spd: 1 }, pokemon, pokemon, pokemon.getAbility());
 				if (pokemon.hasAbility('flareboost')) this.boost({ spa: 1 }, pokemon, pokemon, pokemon.getAbility());
@@ -1020,12 +1022,11 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			}
 			this.effectState.collapse = false;
 			this.add('-message', "The quake collapsed the ceiling!");
-			const protects = ['protect', 'kingsshield', 'spikyshield', 'banefulbunker', 'obstruct', 'silktrap', 'burningbulwark'];
 			for (const pokemon of this.getAllActive()) {
 				const side = pokemon.side.sideConditions;
 				if (pokemon.hasAbility(['bulletproof', 'rockhead', 'eartheater']) || pokemon.isSemiInvulnerable() ||
 					side['wideguard'] || side['matblock'] || (side['quickguard'] && move.priority > 0) ||
-					pokemon.volatiles['commanding'] || protects.some(id => pokemon.volatiles[id])) {
+					pokemon.volatiles['commanding'] || PROTECTS.some(id => pokemon.volatiles[id])) {
 					continue;
 				}
 				let damage = pokemon.maxhp;
@@ -2494,7 +2495,99 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The cave was purified!": ['solarbeam', 'solarblade', 'purify', 'seedflare'],
 			"The cave's corruption combusted!": ['heatwave', 'eruption', 'lavaplume', 'blastburn', 'infernooverdrive'],
 		},
-		isNonstandard: 'Unobtainable',
+		onFieldEnd() {
+			const move = this.activeMove;
+			if (!move || !this.dex.countsAs('Moves', move.id, [
+				'heatwave', 'eruption', 'lavaplume', 'blastburn', 'infernooverdrive',
+			])) return;
+			const damp = this.getAllActive().find(pokemon => pokemon.hasAbility('damp'));
+			if (damp) {
+				this.add('-ability', damp, 'Damp');
+				this.add('-message', "The dampness prevents a complete explosion!");
+				return;
+			}
+			for (const pokemon of this.getAllActive()) {
+				const side = pokemon.side.sideConditions;
+				if (pokemon.isSemiInvulnerable() || pokemon.hasAbility('flashfire') || side['wideguard'] || side['matblock'] ||
+					(side['quickguard'] && move.priority > 0) || pokemon.volatiles['commanding'] ||
+					PROTECTS.some(id => pokemon.volatiles[id])) {
+					continue;
+				}
+				this.directDamage(Math.floor(pokemon.maxhp / 2), pokemon);
+			}
+		},
+		onModifyAtk(atk, source) {
+			if (source.hasAbility('corrosion')) this.chainModify(1.5);
+		},
+		onModifySpA(atk, source) {
+			if (source.hasAbility('corrosion')) this.chainModify(1.5);
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'toxicthread')) move.status = 'tox' as ID;
+			if (this.dex.countsAs('Moves', move.id, 'tarshot')) move.status = 'psn' as ID;
+		},
+		onDamagingHit(damage, target, source, move) {
+			if (!this.checkMoveMakesContact(move, source, target)) return;
+			if (source.hasAbility('poisontouch') && !target.hasAbility('shielddust') && !target.hasItem('covertcloak') &&
+				this.randomChance(3, 7)) {
+				target.trySetStatus('psn', source, source.getAbility());
+			}
+			if (target.hasAbility('poisonpoint') && this.randomChance(3, 7)) {
+				source.trySetStatus('psn', target, target.getAbility());
+			}
+			if (target.hasAbility('effectspore') && !source.status && source.runStatusImmunity('powder') &&
+				this.randomChance(3, 7)) {
+				const roll = this.random(30);
+				source.setStatus(roll < 11 ? 'slp' : roll < 21 ? 'par' : 'psn', target, target.getAbility());
+			}
+		},
+		onTryHealPriority: 1,
+		onTryHeal(damage, target, source, effect) {
+			if (effect.id === 'ingrain' && !target.hasType(['Steel', 'Poison'])) {
+				if (!target.hasAbility('magicguard')) {
+					this.add('-message', `${target.name} absorbed foul nutrients with its roots!`);
+					this.damage(target.baseMaxhp / 16, target, target);
+				}
+				return false;
+			}
+			if (effect.id === 'blacksludge') return target.baseMaxhp / 8;
+			if (['drain', 'leechseed', 'strengthsap'].includes(effect.id) && source?.hasAbility('liquidooze')) return damage * 2;
+		},
+		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'blacksludge') return target.baseMaxhp / 4;
+			if (effect?.id !== 'stealthrock') return;
+			if (!this.dex.getImmunity('Poison', target)) return false;
+			return target.maxhp * 2 ** this.dex.getEffectiveness('Poison', target) / 8;
+		},
+		onFieldResidualOrder: 2,
+		onFieldResidual() {
+			let poisoned = false;
+			for (const pokemon of this.getAllActive()) {
+				if (pokemon.hasAbility('dryskin') && !pokemon.hasType('Steel')) {
+					if (!pokemon.hasType('Poison')) {
+						this.add('-message', `${pokemon.name} absorbed the poison!`);
+						this.damage(pokemon.baseMaxhp / 8, pokemon, pokemon);
+					} else if (pokemon.hp < pokemon.maxhp) {
+						this.add('-message', `${pokemon.name} was healed by the poison!`);
+						this.heal(pokemon.baseMaxhp / 8, pokemon, pokemon);
+					}
+				}
+				if (pokemon.hasAbility(['grasspelt', 'leafguard', 'flowerveil'])) {
+					this.add('-message', `${pokemon.name}'s foliage caused harm!`);
+					this.damage(pokemon.baseMaxhp / 8, pokemon, pokemon);
+				}
+				if (!pokemon.hp) continue;
+				if (pokemon.isGrounded() && !pokemon.hasType('Poison') && !pokemon.status && pokemon.runStatusImmunity('psn') &&
+					!pokemon.hasAbility(['wonderskin', 'immunity', 'pastelveil'])) {
+					if (!poisoned) this.add('-message', "The Pokémon were poisoned!");
+					poisoned = true;
+					if (pokemon.setStatus('psn', pokemon)) this.singleEvent('Residual', pokemon.getStatus(), pokemon.statusState, pokemon);
+				}
+				if (pokemon.hasAbility('poisonheal') && !['psn', 'tox'].includes(pokemon.status)) {
+					this.heal(pokemon.baseMaxhp / 8, pokemon, pokemon, pokemon.getAbility());
+				}
+			}
+		},
 	},
 	bewitchedwoods: {
 		name: "Bewitched Woods",

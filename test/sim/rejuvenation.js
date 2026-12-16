@@ -1011,6 +1011,108 @@ describe('Rejuvenation fields', () => {
 		});
 	});
 
+	describe('Corrupted Cave', () => {
+		it('should poison grounded Pokémon each turn, hurt foliage and Dry Skin, and heal Poison Heal and Poison Dry Skin', () => {
+			createBattle(['Initial Field = Corrupted Cave'], [
+				[{ species: 'Blissey', moves: ['softboiled'] }, { species: 'Muk', ability: 'poisonheal', moves: ['sleeptalk'] }],
+				[
+					{ species: 'Tangrowth', ability: 'leafguard', moves: ['sleeptalk'] },
+					{ species: 'Toxicroak', ability: 'dryskin', moves: ['sleeptalk'] },
+					{ species: 'Pidgeot', moves: ['sleeptalk'] },
+				],
+			]);
+			const blissey = battle.p1.active[0];
+			const tangrowth = battle.p2.active[0];
+			battle.makeChoices('move softboiled', 'move sleeptalk');
+			assert(messages().includes('The Pokémon were poisoned!'));
+			assert(messages().includes('Tangrowth\'s foliage caused harm!'));
+			assert.equal(blissey.status, 'psn');
+			assert.equal(tangrowth.status, 'psn');
+			assert.equal(tangrowth.hp, tangrowth.maxhp - 2 * Math.floor(tangrowth.maxhp / 8));
+			battle.makeChoices('switch 2', 'switch 2');
+			const muk = battle.p1.active[0];
+			const toxicroak = battle.p2.active[0];
+			muk.hp = toxicroak.hp = 1;
+			battle.makeChoices('move sleeptalk', 'move sleeptalk');
+			assert.equal(muk.hp, 1 + Math.floor(muk.maxhp / 8));
+			assert.equal(toxicroak.hp, 1 + Math.floor(toxicroak.maxhp / 8));
+			assert.equal(muk.status, '');
+			battle.makeChoices('move sleeptalk', 'switch 3');
+			assert.equal(battle.p2.active[0].status, '');
+		});
+
+		it('should make Stealth Rock Poison-type, double Black Sludge and make Ingrain hurt', () => {
+			createBattle(['Initial Field = Corrupted Cave'], [
+				[
+					{ species: 'Muk', item: 'blacksludge', moves: ['sleeptalk'] },
+					{ species: 'Skarmory', moves: ['sleeptalk'] },
+					{ species: 'Tangrowth', moves: ['sleeptalk'] },
+				],
+				[{ species: 'Blissey', item: 'blacksludge', moves: ['ingrain'] }],
+			]);
+			const muk = battle.p1.active[0];
+			const blissey = battle.p2.active[0];
+			muk.hp = 1;
+			battle.makeChoices('move sleeptalk', 'move ingrain');
+			assert.equal(muk.hp, 1 + Math.floor(muk.maxhp / 8));
+			assert(messages().includes('Blissey absorbed foul nutrients with its roots!'));
+			const loss = Math.floor(blissey.maxhp / 16) + Math.floor(blissey.maxhp / 4) + Math.floor(blissey.maxhp / 8);
+			assert.equal(blissey.hp, blissey.maxhp - loss);
+			battle.p1.addSideCondition('stealthrock', 'debug');
+			battle.makeChoices('switch 2', 'move ingrain');
+			assert.fullHP(battle.p1.active[0]);
+			battle.makeChoices('switch 3', 'move ingrain');
+			const tangrowth = battle.p1.active[0];
+			const hp = tangrowth.maxhp - Math.floor(tangrowth.maxhp / 4);
+			assert(battle.log.includes(`|-damage|p1a: Tangrowth|${hp}/${tangrowth.maxhp}|[from] Stealth Rock`));
+		});
+
+		it('should badly poison with Toxic Thread, poison with Tar Shot, and boost Corrosion and Liquid Ooze', () => {
+			createBattle(['Initial Field = Corrupted Cave'], [
+				[{ species: 'Mew', ability: 'corrosion', moves: ['toxicthread', 'tarshot', 'tackle', 'gigadrain'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }, { species: 'Tentacruel', ability: 'liquidooze', moves: ['sleeptalk'] }],
+			]);
+			const mew = battle.p1.active[0];
+			battle.makeChoices('move toxicthread', 'move softboiled');
+			assert.equal(battle.p2.active[0].status, 'tox');
+			const status = record('ModifyMove', move => move.id === 'tarshot' && move.status);
+			battle.makeChoices('move tarshot', 'move softboiled');
+			assert.equal(status.find(Boolean), 'psn');
+			assert.equal(mew.status, 'psn');
+			const attack = record('ModifyAtk');
+			battle.makeChoices('move tackle', 'move softboiled');
+			close(attack[0], 1.5);
+			battle.makeChoices('move tackle', 'switch 2');
+			full(mew);
+			const tentacruel = battle.p2.active[0];
+			full(tentacruel);
+			battle.makeChoices('move gigadrain', 'move sleeptalk');
+			const drained = Math.round((tentacruel.maxhp - tentacruel.hp) / 2);
+			const hp = mew.maxhp - 2 * drained;
+			assert(battle.log.includes(`|-damage|p1a: Mew|${hp}/${mew.maxhp} psn|[from] ability: Liquid Ooze|[of] p2a: Tentacruel`));
+		});
+
+		it('should give Poison Point, Poison Touch and Effect Spore a second chance', () => {
+			createBattle(['Initial Field = Corrupted Cave'], [
+				[{ species: 'Pidgeot', ability: 'poisontouch', moves: ['wingattack'] }],
+				[
+					{ species: 'Skarmory', ability: 'poisonpoint', moves: ['sleeptalk'] },
+					{ species: 'Snorlax', moves: ['sleeptalk'] },
+					{ species: 'Breloom', ability: 'effectspore', moves: ['sleeptalk'] },
+				],
+			]);
+			battle.randomChance = (numerator, denominator) => numerator === denominator || denominator === 7;
+			battle.makeChoices('move wingattack', 'move sleeptalk');
+			assert.equal(battle.p1.active[0].status, 'psn');
+			assert(battle.log.includes('|-status|p1a: Pidgeot|psn|[from] ability: Poison Point|[of] p2a: Skarmory'));
+			battle.makeChoices('move wingattack', 'switch 2');
+			assert(battle.log.includes('|-status|p2a: Snorlax|psn|[from] ability: Poison Touch|[of] p1a: Pidgeot'));
+			battle.p1.active[0].cureStatus();
+			battle.makeChoices('move wingattack', 'switch 3');
+			assert(battle.log.some(line => line.startsWith('|-status|p1a: Pidgeot|') && line.includes('[from] ability: Effect Spore')));
+		});
+	});
+
 	describe('Dark Crystal Cavern', () => {
 		it('should raise Dark and Ghost defenses and Prism Armor, and shield Shadow Shield from super effective hits', () => {
 			createBattle(['Initial Field = Dark Crystal Cavern'], [
