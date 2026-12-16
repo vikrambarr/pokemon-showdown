@@ -884,6 +884,7 @@ export class Pokemon {
 
 		// Certain Abilities won't activate while Transformed, even if they ordinarily couldn't be suppressed (e.g. Disguise)
 		if (this.getAbility().flags['notransform'] && this.transformed) return true;
+		if (this.battle.runEvent('SuppressAbility', this, null, null, false)) return true;
 		if (this.getAbility().flags['cantsuppress']) return false;
 		if (this.volatiles['gastroacid']) return true;
 

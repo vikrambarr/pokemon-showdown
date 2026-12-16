@@ -39,6 +39,10 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 				this.effectState.temp = 0;
 			}
 			const old = this.field.pseudoWeather[this.effectState.field];
+			if (this.effectState.blank) {
+				this.effectState.blank = 0;
+				if (!state.temp) this.effectState.backup = '';
+			}
 			if (old) {
 				if (status.id === this.effectState.backup) {
 					this.effectState.backup = '';
@@ -136,7 +140,7 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			}
 		},
 		onBreakField(source, target, effect) {
-			if (this.effectState.backup) {
+			if (this.effectState.backup && !this.effectState.blank) {
 				this.field.addPseudoWeather(this.effectState.backup, source, effect);
 			} else {
 				const field = this.dex.conditions.get(this.effectState.field);
@@ -152,6 +156,13 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 		onFieldResidualOrder: 27,
 		onFieldResidualSubOrder: 6,
 		onFieldResidual() {
+			if (this.effectState.blank && !--this.effectState.blank) {
+				const backup = this.dex.conditions.get(this.effectState.backup);
+				this.effectState.backup = '';
+				this.add('-message', backup.returnMessage || "The terrain returned to normal.");
+				this.field.addPseudoWeather(backup, this.getAllActive()[0]);
+				return;
+			}
 			const state = this.field.pseudoWeather[this.effectState.field];
 			if (!state?.temp || --state.temp) return;
 			this.add('-message', this.dex.conditions.get(state.id).endMessage ||

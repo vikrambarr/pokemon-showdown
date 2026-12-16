@@ -2041,6 +2041,51 @@ describe('Rejuvenation fields', () => {
 		});
 	});
 
+	describe('Sim hooks', () => {
+		it('should let a field switch an ability off, even one that can\'t be suppressed', () => {
+			createBattle(['Initial Field = Frozen Dimensional Field'], [
+				[{ species: 'Camerupt', ability: 'magmaarmor', moves: ['sleeptalk'] }],
+				[{ species: 'Blissey', moves: ['sleeptalk'] }],
+			]);
+			assert(!battle.p1.active[0].hasAbility('magmaarmor'));
+			assert(battle.p1.active[0].trySetStatus('frz'));
+			battle.destroy();
+			createBattle(['Initial Field = Beach'], [
+				[{ species: 'Darmanitan', ability: 'zenmode', moves: ['sleeptalk'] }],
+				[{ species: 'Blissey', moves: ['sleeptalk'] }],
+			]);
+			battle.makeChoices('move sleeptalk', 'move sleeptalk');
+			assert.equal(battle.p1.active[0].species.name, 'Darmanitan-Zen');
+			assert.equal(battle.log.filter(line => line.startsWith('|-formechange|')).length, 1);
+		});
+
+		it('should revive at 3/4 HP on Blessed Field', () => {
+			createBattle(['Initial Field = Blessed Field'], [
+				[{ species: 'Pikachu', level: 1, moves: ['sleeptalk'] }, { species: 'Pawmot', moves: ['revivalblessing'] }],
+				[{ species: 'Garchomp', moves: ['earthquake', 'sleeptalk'] }],
+			]);
+			battle.makeChoices('move sleeptalk', 'move earthquake');
+			battle.choose('p1', 'switch 2');
+			battle.makeChoices('move revivalblessing', 'move sleeptalk');
+			battle.choose('p1', 'switch 2');
+			const pikachu = battle.p1.pokemon.find(pokemon => pokemon.species.name === 'Pikachu');
+			assert.equal(pikachu.hp, Math.floor(pikachu.maxhp * 3 / 4));
+		});
+
+		it('should short Electric Terrain Field out for Mud Sport\'s 5 turns', () => {
+			createBattle(['Initial Field = Electric Terrain Field'], [
+				[{ species: 'Swampert', moves: ['mudsport', 'sleeptalk'] }],
+				[{ species: 'Blissey', moves: ['sleeptalk'] }],
+			]);
+			battle.makeChoices('move mudsport', 'move sleeptalk');
+			assert.deepEqual(fields(), []);
+			assert.equal(battle.field.terrain, '');
+			for (let i = 0; i < 4; i++) battle.makeChoices('move sleeptalk', 'move sleeptalk');
+			assert.deepEqual(fields(), ['electricterrainfield']);
+			assert.equal(battle.field.terrain, 'electricterrain');
+		});
+	});
+
 	describe('Staged fields', () => {
 		it('should not repeat entry effects when the stage changes', () => {
 			createBattle(['Initial Field = Concert Venue 1'], [

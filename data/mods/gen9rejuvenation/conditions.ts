@@ -6,6 +6,8 @@ declare module '../../../sim/dex-conditions' {
 			this: Battle, species: Species, target?: Pokemon, source?: Pokemon, effect?: Effect
 		) => Species | void;
 		readonly onEntry?: (this: Battle, pokemon: Pokemon) => void;
+		readonly onSuppressAbility?: (this: Battle, suppressed: boolean, pokemon: Pokemon) => boolean | void;
+		readonly onRevive?: (this: Battle, pokemon: Pokemon) => void;
 		readonly onMimicry?: (this: Battle, type: string, pokemon: Pokemon) => string;
 		readonly onFieldChange?: (
 			this: Battle, change: string, source: Pokemon, target: Pokemon, move: ActiveMove
@@ -1595,6 +1597,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onAfterMove(source, target, move) {
 			if (this.lastSuccessfulMoveThisTurn !== move.id) return;
+			if (this.dex.countsAs('Moves', move.id, 'mudsport') && !this.effectState.temp) {
+				this.add('-message', "The hyper-charged terrain shorted out!");
+				const rule = this.dex.conditions.get('rejuvenationfields');
+				this.field.pseudoWeather[rule.id].backup = this.effect.id;
+				this.field.pseudoWeather[rule.id].blank = 5;
+				this.singleEvent('BreakField', rule, this.field.pseudoWeather[rule.id], source);
+				return;
+			}
 			if (this.dex.countsAs('Moves', move.id, 'electrify') && target?.hp && target.setType('Electric')) {
 				this.add('-start', target, 'typechange', 'Electric');
 			}
@@ -1625,6 +1635,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.boost({ spe: 1 }, pokemon, pokemon, pokemon.getAbility());
 			}
 			if (pokemon.hasAbility('slowstart') && pokemon.abilityState.counter > 1) pokemon.abilityState.counter--;
+		},
+		onSuppressAbility(suppressed, pokemon) {
+			if (pokemon.ability === 'comatose') return true;
 		},
 	},
 	grassyterrainfield: {
@@ -3486,6 +3499,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			const trap = pokemon.volatiles['partiallytrapped'];
 			if (trap && this.dex.countsAs('Moves', trap.sourceEffect.id, 'sandtomb')) this.boost({ accuracy: -1 }, pokemon);
 		},
+		onSuppressAbility(suppressed, pokemon) {
+			if (pokemon.ability === 'zenmode') return true;
+		},
+		onUpdate(pokemon) {
+			if (pokemon.baseSpecies.name !== 'Darmanitan' || pokemon.transformed) return;
+			const zen = pokemon.ability === 'zenmode' && !pokemon.volatiles['gastroacid'];
+			if (zen !== (pokemon.species.forme === 'Zen')) pokemon.formeChange(zen ? 'Darmanitan-Zen' : 'Darmanitan');
+		},
 	},
 	watersurface: {
 		name: "Water Surface",
@@ -4262,6 +4283,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			delete pokemon.volatiles['curse'];
 			this.add('-end', pokemon, 'Curse', '[silent]');
 			this.add('-message', `${pokemon.name}'s curse was lifted!`);
+		},
+		onRevive(pokemon) {
+			pokemon.sethp(Math.floor(pokemon.maxhp * 3 / 4));
 		},
 	},
 	deepearth: {
@@ -5439,6 +5463,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.boost({ def: -2, spd: -2 }, target, source, move);
 			}
 		},
+		onSuppressAbility(suppressed, pokemon) {
+			if (pokemon.ability === 'zenmode') return true;
+		},
+		onUpdate(pokemon) {
+			if (pokemon.baseSpecies.name !== 'Darmanitan' || pokemon.transformed) return;
+			const zen = pokemon.ability === 'zenmode' && !pokemon.volatiles['gastroacid'];
+			if (zen !== (pokemon.species.forme === 'Zen')) pokemon.formeChange(zen ? 'Darmanitan-Zen' : 'Darmanitan');
+		},
 	},
 	dimensionalfield: {
 		name: "Dimensional Field",
@@ -5846,6 +5878,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (pokemon.hasAbility('hungerswitch') && pokemon.species.id === 'morpeko') {
 				pokemon.formeChange('Morpeko-Hangry', pokemon.getAbility());
 			}
+		},
+		onSuppressAbility(suppressed, pokemon) {
+			if (['magmaarmor', 'flashfire'].includes(pokemon.ability)) return true;
 		},
 	},
 	hauntedfield: {
@@ -6559,6 +6594,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.add('-message', `${pokemon.name} is hurt by Torment!`);
 				this.damage(pokemon.baseMaxhp / 8, pokemon);
 			}
+		},
+		onSuppressAbility(suppressed, pokemon) {
+			if (pokemon.ability === 'pastelveil') return true;
 		},
 	},
 	concertvenue1: {
