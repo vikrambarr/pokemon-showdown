@@ -52,6 +52,12 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			}
 			this.effectState.field = status.id;
 			this.add('-fieldstart', status.name, '[silent]');
+			const terrain = old && this.dex.conditions.get(old.id).terrain;
+			if (terrain && this.field.isTerrain(terrain) && !this.field.terrainState.duration) this.field.clearTerrain();
+			if (status.terrain) {
+				if (!this.field.terrain) this.field.setTerrain(status.terrain, source || this.sides[0].pokemon[0]);
+				if (this.field.isTerrain(status.terrain)) this.field.terrainState.duration = 0;
+			}
 			if (old?.id.replace(/\d$/, '') !== status.id.replace(/\d$/, '')) {
 				for (const pokemon of this.getAllActive()) this.singleEvent('Entry', status, state, pokemon);
 			}
@@ -70,6 +76,20 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 				this.add('-message', field.fixedMessage);
 				this.field.clearTerrain();
 				return;
+			}
+			const state = this.field.pseudoWeather[field.id];
+			if (this.field.terrain && !state && this.dex.conditions.get(`${this.field.terrain}field`).terrain) {
+				this.effectState.temp = this.field.terrainState.duration;
+				this.field.addPseudoWeather(`${this.field.terrain}field`, this.field.terrainState.source);
+			}
+			if (!this.field.terrain && field.terrain && state?.temp) {
+				this.add('-message', field.endMessage || "The terrain returned to normal.");
+				this.singleEvent('BreakField', this.effect, this.effectState, state.source);
+				return;
+			}
+			if (!this.field.terrain && field.terrain && state) {
+				this.field.setTerrain(field.terrain, state.source || pokemon);
+				this.field.terrainState.duration = 0;
 			}
 			if (this.field.terrain || !field.mimicry || !pokemon.hasAbility('mimicry')) return;
 			const type = this.singleEvent('Mimicry', field, this.field.pseudoWeather[field.id], pokemon, null, null, field.mimicry);
@@ -104,6 +124,9 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 				this.effectState.field = '';
 				this.add('-fieldend', field.name, '[silent]');
 				this.field.removePseudoWeather(field.id);
+				if (field.terrain && this.field.isTerrain(field.terrain) && !this.field.terrainState.duration) {
+					this.field.clearTerrain();
+				}
 				this.eachEvent('TerrainChange');
 			}
 		},
@@ -162,12 +185,29 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			}
 			if (multiplier) this.chainModify(Number(multiplier));
 			if (boost) this.chainModify(Number(boost));
+			const overlay = field.terrain === this.field.terrain ? undefined :
+				this.dex.conditions.get(`${this.field.terrain}field`).overlay;
+			if (!overlay) return;
+			const overlayMultiplier = Object.keys(overlay.damageMods || {})
+				.find(key => this.dex.countsAs('Moves', move.id, overlay.damageMods![key]));
+			if (!overlayMultiplier) return;
+			const overlayMessage = Object.keys(overlay.moveMessages || {})
+				.find(key => this.dex.countsAs('Moves', move.id, overlay.moveMessages![key]));
+			if (overlayMessage && !move.fieldMessages?.includes(overlayMessage)) {
+				(move.fieldMessages ||= []).push(overlayMessage);
+				this.add('-message', overlayMessage);
+			}
+			this.chainModify(Number(overlayMultiplier));
 		},
 		onEffectiveness(typeMod, target, type, move) {
 			if (move.category === 'Status') return;
 			const field = this.dex.conditions.get(this.effectState.field);
-			let types = move.rolledType ? [move.rolledType] : Object.keys(field.typeMods || {})
-				.filter(key => this.dex.countsAs('Moves', move.id, field.typeMods![key]));
+			const overlay = field.terrain === this.field.terrain ? undefined :
+				this.dex.conditions.get(`${this.field.terrain}field`).overlay;
+			let types = move.rolledType ? [move.rolledType] : Object.keys({ ...field.typeMods, ...overlay?.typeMods })
+				.filter(key => this.dex.countsAs('Moves', move.id, [
+					...field.typeMods?.[key] || [], ...overlay?.typeMods?.[key] || [],
+				]));
 			if (!types.length) {
 				types = Object.keys(field.typeAddOns || {}).filter(key => field.typeAddOns![key].includes(move.type));
 			}
