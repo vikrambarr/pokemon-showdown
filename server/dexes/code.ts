@@ -8,6 +8,7 @@ const SIZED = ['repeat', 'padStart', 'padEnd'];
 const REFUSED: { [type: string]: string } = {
 	ImportExpression: 'import()', WithStatement: 'with', DebuggerStatement: 'debugger',
 };
+const HIDDEN = ['constructor', 'prototype', '__proto__', 'caller', 'callee'];
 const LOOPS = ['ForStatement', 'ForInStatement', 'ForOfStatement', 'WhileStatement', 'DoWhileStatement'];
 
 function walk(node: AnyObject, parent: AnyObject | null, visit: (node: AnyObject, parent: AnyObject | null) => void) {
@@ -91,6 +92,10 @@ export function rewriteHandler(src: string, where: string) {
 		if (LOOPS.includes(node.type)) step(node.body);
 		if (['AwaitExpression', 'YieldExpression'].includes(node.type)) refuse(node, `await and yield aren't allowed.`);
 		if (REFUSED[node.type]) refuse(node, `${REFUSED[node.type]} isn't allowed.`);
+		if (['MemberExpression', 'Property'].includes(node.type)) {
+			const key = node.type === 'MemberExpression' ? node.property : node.key;
+			if (HIDDEN.includes(node.computed ? key.value : key.name)) refuse(node, `${key.name || key.value} isn't allowed.`);
+		}
 		if (node.type === 'MemberExpression' && node.object.type === 'Identifier' && node.object.name === 'Math' &&
 			(node.computed ? node.property.value : node.property.name) === 'random') {
 			refuse(node, `Math.random isn't allowed: use this.random().`);
