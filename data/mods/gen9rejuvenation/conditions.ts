@@ -358,6 +358,57 @@ const CONCERT_VENUE: import('../../../sim/dex-conditions').ModdedConditionData =
 };
 
 export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDataTable = {
+	ptr: {
+		name: 'ptr',
+		effectType: 'Status',
+		onStart(target, source, sourceEffect) {
+			if (target.hasType('Rock') || target.hasAbility(['fairyaura', 'darkaura', 'aurabreak', 'roughskin'])) {
+				this.add('-immune', target);
+				return false;
+			}
+			if (sourceEffect?.effectType === 'Ability') {
+				this.add('-status', target, 'ptr', '[from] ability: ' + sourceEffect.name, `[of] ${source}`);
+			} else {
+				this.add('-status', target, 'ptr');
+			}
+		},
+		onDisableMove(pokemon) {
+			if (pokemon.alliesAndSelf().some(ally => ally.hasAbility('fairyaura'))) return;
+			for (const moveSlot of pokemon.moveSlots) {
+				if (this.dex.moves.get(moveSlot.id).flags['heal']) {
+					pokemon.disableMove(moveSlot.id);
+				}
+			}
+		},
+		onBeforeMovePriority: 6,
+		onBeforeMove(pokemon, target, move) {
+			if (pokemon.alliesAndSelf().some(ally => ally.hasAbility('fairyaura'))) return;
+			if (move.flags['heal'] && !move.isZ && !move.isMax) {
+				this.add('cant', pokemon, 'move: Heal Block', move);
+				return false;
+			}
+		},
+		onTryHeal(damage, target, source, effect) {
+			if (target.alliesAndSelf().some(ally => ally.hasAbility('fairyaura'))) return;
+			if (target.species.id === 'suicune' && target.hasItem('suicunecrest')) return;
+			if (effect && (effect.id === 'zpower' || (effect as Move).isZ)) return damage;
+			return false;
+		},
+		onResidualOrder: 10,
+		onResidual(pokemon) {
+			if (pokemon.hasAbility('magicguard') || (pokemon.species.id === 'suicune' && pokemon.hasItem('suicunecrest'))) return;
+			const damage = pokemon.alliesAndSelf().some(ally => ally.hasAbility('fairyaura')) ?
+				Math.floor(pokemon.baseMaxhp / 8) : this.damage(pokemon.baseMaxhp / 8);
+			for (const holder of this.getAllActive()) {
+				if (holder === pokemon || !holder.hasAbility('darkaura')) continue;
+				if (this.getAllActive().some(active => active.hasAbility('aurabreak'))) {
+					this.damage(holder.baseMaxhp / 8, holder, pokemon);
+				} else if (damage) {
+					this.heal(damage, holder, pokemon, 'drain');
+				}
+			}
+		},
+	},
 	electricterrainoverlay: {
 		name: "Electric Terrain Overlay",
 		onModifySpA(spa, source) {

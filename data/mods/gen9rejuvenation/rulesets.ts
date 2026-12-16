@@ -392,6 +392,17 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			}
 		},
 	},
+	rejuvenationmegamod: {
+		effectType: 'Rule',
+		name: 'Rejuvenation Mega Mod',
+		desc: "Mega Evolution and Terastallization share one use per battle.",
+		onAfterMega(pokemon) {
+			for (const ally of pokemon.side.pokemon) ally.canTerastallize = null;
+		},
+		onAfterTerastallization(pokemon) {
+			for (const ally of pokemon.side.pokemon) ally.canMegaEvo = null;
+		},
+	},
 	randomterrain: {
 		effectType: 'Rule',
 		name: 'Random Terrain',
