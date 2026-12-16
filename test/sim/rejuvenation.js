@@ -962,6 +962,55 @@ describe('Rejuvenation fields', () => {
 		});
 	});
 
+	describe('Crystal Cavern', () => {
+		it('should add a rolling type to Rock moves and Stealth Rock, and let a Psychic roll miss Dark types', () => {
+			createBattle(['Initial Field = Crystal Cavern'], [
+				[{ species: 'Pichu', moves: ['rockthrow'] }],
+				[{ species: 'Venusaur', moves: ['sleeptalk'] }, { species: 'Umbreon', moves: ['sleeptalk'] }],
+			], { forceRandomChance: true });
+			const types = record('ModifyMove', move => move.crystalType);
+			const venusaur = battle.p2.active[0];
+			battle.makeChoices('move rockthrow', 'move sleeptalk');
+			assert(battle.log.some(line => line.startsWith('|-supereffective|p2a: Venusaur')));
+			battle.makeChoices('move rockthrow', 'move sleeptalk');
+			battle.makeChoices('move rockthrow', 'move sleeptalk');
+			battle.makeChoices('move rockthrow', 'switch 2');
+			assert.deepEqual(types.filter(Boolean), ['Fire', 'Water', 'Grass', 'Psychic']);
+			assert(battle.log.includes('|-immune|p2a: Umbreon'));
+			full(venusaur);
+			battle.p2.addSideCondition('stealthrock', 'debug');
+			battle.makeChoices('move rockthrow', 'switch 2');
+			const hp = venusaur.maxhp - Math.floor(venusaur.maxhp / 4);
+			assert(battle.log.includes(`|-damage|p2a: Venusaur|${hp}/${venusaur.maxhp}|[from] Stealth Rock`));
+			assert.equal(types.filter(Boolean)[4], 'Water');
+		});
+
+		it('should boost Rock Polish, Teraform Zero, Prism Armor and Tera Shell, allow Aurora Veil and camouflage to the roll', () => {
+			createBattle(['Initial Field = Crystal Cavern'], [
+				[{ species: 'Necrozma', ability: 'prismarmor', moves: ['rockpolish', 'auroraveil', 'camouflage', 'tackle'] }],
+				[
+					{ species: 'Smeargle', ability: 'teraformzero', moves: ['tackle'] },
+					{ species: 'Terapagos', ability: 'terashift', moves: ['tackle'] },
+				],
+			]);
+			const necrozma = battle.p1.active[0];
+			assert.equal(battle.p2.active[0].boosts.spa, 1);
+			const defense = record('ModifyDef');
+			battle.makeChoices('move rockpolish', 'move tackle');
+			close(defense[0], 1.33);
+			assert.deepEqual(necrozma.boosts, { atk: 1, def: 0, spa: 1, spd: 0, spe: 2, accuracy: 0, evasion: 0 });
+			battle.makeChoices('move auroraveil', 'move tackle');
+			assert(battle.p1.sideConditions['auroraveil']);
+			battle.makeChoices('move camouflage', 'switch 2');
+			assert.deepEqual(necrozma.getTypes(), ['Fire']);
+			const damage = record('ModifyDamage', function (damage, source, target) {
+				return target.species.name === 'Terapagos-Terastal' && this.event.modifier;
+			});
+			battle.makeChoices('move tackle', 'move tackle');
+			close(damage.find(Boolean), 0.5);
+		});
+	});
+
 	describe('Dark Crystal Cavern', () => {
 		it('should raise Dark and Ghost defenses and Prism Armor, and shield Shadow Shield from super effective hits', () => {
 			createBattle(['Initial Field = Dark Crystal Cavern'], [

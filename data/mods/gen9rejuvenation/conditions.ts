@@ -37,8 +37,11 @@ declare module '../../../sim/dex-conditions' {
 declare module '../../../sim/dex-moves' {
 	interface ActiveMove {
 		fieldMessages?: string[];
+		crystalType?: string;
 	}
 }
+
+const CRYSTAL_ROLLS = ['Fire', 'Water', 'Grass', 'Psychic'];
 
 const CHESS_MOVES = [
 	'strength', 'ancientpower', 'psychic', 'continentalcrush', 'secretpower', 'shatteredpsyche', 'barrage',
@@ -445,8 +448,8 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		keepBackup: [
 			'earthquake', 'bulldoze', 'magnitude', 'fissure', 'tectonicrage', 'darkpulse', 'darkvoid', 'nightdaze',
 		],
-		isNonstandard: 'Unobtainable',
 		onFieldStart(field, source, effect) {
+			this.effectState.roll = 0;
 			if (effect?.id !== 'darkcrystalcavern' || !this.field.weatherState.duration) return;
 			this.effectState.temp = this.field.weatherState.duration + 1;
 			this.effectState.sunlit = true;
@@ -456,6 +459,54 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onFieldResidualSubOrder: 5,
 		onFieldResidual() {
 			if (this.effectState.sunlit && !['sunnyday', 'desolateland'].includes(this.field.weather)) this.effectState.temp = 1;
+		},
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('teraformzero')) this.boost({ spa: 1 }, pokemon, pokemon, pokemon.getAbility());
+		},
+		onModifyDef(def, target) {
+			if (target.hasAbility('prismarmor')) this.chainModify(1.33);
+		},
+		onModifySpD(spd, target) {
+			if (target.hasAbility('prismarmor')) this.chainModify(1.33);
+		},
+		onModifyMovePriority: -1,
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'auroraveil')) move.onTry = undefined;
+			if (this.dex.countsAs('Moves', move.id, 'rockpolish')) move.boosts = { spe: 2, atk: 1, spa: 1 };
+			if (this.dex.countsAs('Moves', move.id, 'camouflage') && this.field.isTerrain('')) {
+				move.onHit = function (target) {
+					const state = this.field.pseudoWeather['crystalcavern'];
+					const type = CRYSTAL_ROLLS[state.roll];
+					if (target.getTypes().join() === type || !target.setType(type)) return false;
+					state.roll = (state.roll + 1) % CRYSTAL_ROLLS.length;
+					this.add('-start', target, 'typechange', type);
+				};
+			}
+			if (move.category !== 'Status' && (move.type === 'Rock' || this.dex.countsAs('Moves', move.id, [
+				'judgment', 'rockclimb', 'strength', 'multiattack', 'prismaticlaser', 'terablast', 'terastarstorm',
+			]))) {
+				move.crystalType = CRYSTAL_ROLLS[this.effectState.roll];
+				this.effectState.roll = (this.effectState.roll + 1) % CRYSTAL_ROLLS.length;
+			}
+		},
+		onTryHit(target, source, move) {
+			if (move.crystalType && !this.dex.getImmunity(move.crystalType, target)) {
+				this.add('-immune', target);
+				return null;
+			}
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			if (move.crystalType) return typeMod + this.dex.getEffectiveness(move.crystalType, type);
+		},
+		onModifyDamage(damage, source, target, move) {
+			if (target.hasAbility('terashell') && target.abilityState.resisted) return this.chainModify(0.5);
+		},
+		onDamage(damage, target, source, effect) {
+			if (effect?.id !== 'stealthrock') return;
+			const type = CRYSTAL_ROLLS[this.effectState.roll];
+			this.effectState.roll = (this.effectState.roll + 1) % CRYSTAL_ROLLS.length;
+			if (!this.dex.getImmunity(type, target)) return false;
+			return target.maxhp * 2 ** this.dex.getEffectiveness(type, target) / 8;
 		},
 	},
 	snowymountain: {
