@@ -168,17 +168,26 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				return false;
 			}
 		},
+		onTryMovePriority: 1,
 		onTryMove(source, target, move) {
 			if (source.hasAbility('klutz') && this.dex.countsAs('Moves', move.id, CHESS_MOVES)) {
 				this.add('-message', "It was too much of a klutz to move the chess piece.");
 				this.attrLastMove('[still]');
 				return null;
 			}
+			if (this.dex.countsAs('Moves', move.id, 'kowtowcleave') && move.priority > 0.1) move.ignoreAbility = true;
+		},
+		onPrepareHit(source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'kowtowcleave')) move.ignoreAbility = false;
 		},
 		onTryHit(target, source, move) {
 			if (move.ohko && target.m.piece === 'pawn') {
 				this.add('-immune', target);
 				return null;
+			}
+			if (this.dex.countsAs('Moves', move.id, 'kowtowcleave') &&
+				target.hasAbility(['dazzling', 'queenlymajesty', 'armortail'])) {
+				target.getMoveHitData(move).bypassProtect = true;
 			}
 		},
 		onDamagePriority: -29,
@@ -596,11 +605,8 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				return priority + 1;
 			}
 		},
-		onModifyDamage(damage, source, target, move) {
-			if (target.hasType('Ice') && target.hasAbility('icescales') && !this.suppressingAbility(target) &&
-				this.dex.getEffectiveness(move, 'Ice') > 0) {
-				return this.chainModify(0.5);
-			}
+		onEffectiveness(typeMod, target, type) {
+			if (type === 'Ice' && typeMod > 0 && target?.hasAbility('icescales') && !this.suppressingAbility(target)) return 0;
 		},
 		onModifyMove(move) {
 			if (this.dex.countsAs('Moves', move.id, 'auroraveil')) move.onTry = undefined;
@@ -684,7 +690,10 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			for (const hazard of ['spikes', 'toxicspikes', 'stickyweb']) pokemon.side.removeSideCondition(hazard);
 		},
 		onSetWeather(target, source, weather) {
-			if (this.getAllActive().some(pokemon => pokemon.hasAbility('cloudnine'))) return false;
+			const blocker = this.getAllActive().find(pokemon => pokemon.hasAbility('cloudnine'));
+			if (!blocker) return;
+			if (this.activeMove?.weather) this.add('-ability', blocker, 'Cloud Nine');
+			return false;
 		},
 		onWeatherChange() {
 			if (this.field.weatherState.duration === 5) this.field.weatherState.duration = 8;
@@ -886,7 +895,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onFieldResidualOrder: 2,
 		onFieldResidual() {
-			if (this.field.isWeather('desolateland') && !this.effectState.eruption) {
+			if (this.field.weather === 'desolateland' && !this.effectState.eruption) {
 				this.add('-message', "The volcano is going to erupt!");
 				this.effectState.eruption = true;
 			}

@@ -472,6 +472,18 @@ describe('Rejuvenation fields', () => {
 			assert(battle.p2.active[0].hp < battle.p2.active[0].maxhp);
 		});
 
+		it('should let Kowtow Cleave through priority-blocking abilities at a quarter of the damage', () => {
+			createBattle(['Initial Field = Chess Board'], [
+				[{ species: 'Kingambit', moves: ['kowtowcleave'] }],
+				[{ species: 'Tsareena', ability: 'queenlymajesty', moves: ['sleeptalk'] }],
+			]);
+			battle.p1.active[0].m.piece = 'king';
+			battle.makeChoices('move kowtowcleave', 'move sleeptalk');
+			assert(!battle.log.some(line => line.startsWith('|cant|')));
+			assert(battle.log.includes('|-zbroken|p2a: Tsareena'));
+			assert(battle.p2.active[0].hp < battle.p2.active[0].maxhp);
+		});
+
 		it('should boost Calm Mind, Nasty Plot, No Retreat and Trick Room', () => {
 			createBattle(['Initial Field = Chess Board'], [
 				[{ species: 'Mew', moves: ['calmmind', 'nastyplot', 'noretreat', 'trickroom'] }],
@@ -687,7 +699,7 @@ describe('Rejuvenation fields', () => {
 					{ species: 'Frosmoth', ability: 'icescales', moves: ['sleeptalk'] },
 				],
 				[
-					{ species: 'Beartic', ability: 'slushrush', moves: ['smackdown'] },
+					{ species: 'Beartic', level: 1, ability: 'slushrush', moves: ['smackdown'] },
 					{ species: 'Glaceon', ability: 'snowcloak', moves: ['sleeptalk'] },
 				],
 			]);
@@ -696,9 +708,9 @@ describe('Rejuvenation fields', () => {
 			close(basePower[1], 2.25);
 			const beartic = battle.p2.active[0];
 			assert.equal(beartic.getStat('spe'), beartic.storedStats.spe * 2);
-			const damage = record('ModifyDamage');
 			battle.makeChoices('switch 2', 'move smackdown');
-			close(damage[0], 0.5);
+			assert(battle.log.some(line => line.startsWith('|-supereffective|p1a: Frosmoth')));
+			assert.equal(battle.p1.active[0].runEffectiveness(battle.dex.getActiveMove('smackdown')), 1);
 			const defense = battle.p1.active[0].getStat('def');
 			battle.field.setWeather('hail', 'debug');
 			assert.equal(battle.p1.active[0].getStat('def'), Math.floor(defense * 1.5));
@@ -847,6 +859,8 @@ describe('Rejuvenation fields', () => {
 			battle.field.clearWeather();
 			battle.makeChoices('move sunnyday', 'move calmmind');
 			assert.equal(battle.field.weather, '');
+			assert(battle.log.includes('|-ability|p2a: Golduck|Cloud Nine'));
+			assert(battle.log.some(line => line.startsWith('|-fail|p1a: Pidgeot|Sunny Day')));
 		});
 
 		it('should give Weather Ball Flying in strong winds, and power up Aerilate, Long Reach and Gale Wings', () => {
