@@ -236,6 +236,7 @@ export async function readDex(folder: string) {
 		official: settings.official, unlimited: settings.unlimited, visibility: settings.visibility, password: settings.password,
 		created: settings.created, updated: Number(stdout) * 1000, ...canonical(JSON.parse(FS(`${folder}/repo/dex.json`).readSync())),
 	};
+	if (/[<>&"]/.test(row.name)) throw new Error(`${folder}: the dex's name can't contain HTML.`);
 	row.parents = row.parents.map(parent => dexOf(parent, row.name));
 	if (folderOf(row) !== folder) FS(folder).renameSync(folderOf(row));
 	return { row, editors: new Map<string, string>(Object.entries(settings.editors)) };
@@ -363,6 +364,8 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 		for (const [id, list] of Object.entries(sets)) randbats[gameType].set(id as ID, canonical(list));
 	}
 	const formats = new Map(((read(folder, 'formats') || []) as FormatData[]).map(data => [formatID(row, data.name), canonical(data)]));
+	const unsafe = [...formats.values()].find(data => /[<>&"]/.test(data.name));
+	if (unsafe) throw new Error(`${row.name}'s format ${toID(unsafe.name)} can't contain HTML in its name.`);
 	return { entries, formats, effects, uploads, randbats };
 }
 

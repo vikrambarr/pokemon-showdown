@@ -541,6 +541,11 @@ function compile(
 		else fail(`${entry.data.name}'s original can't be found.`, () => listed.delete(id));
 	}
 	const shown = effectiveEffects(effects, entry => fail(`${entry.data.name}'s original can't be found.`, () => {}));
+	for (const table of TABLES.slice(1) as (EffectTable | 'TypeChart')[]) {
+		for (const [id, entry] of shown[table] as Map<ID, Entry>) {
+			if (/[<>&"]/.test(entry.data.name || '')) fail(`${id}'s name can't contain HTML.`, () => shown[table].delete(id));
+		}
+	}
 	const custom = sorted(listed).map(([id]) => id).filter(id => !base.data.Pokedex[id]);
 	const resolved = resolveEntries(base, sorted(listed).map(([, entry]) => entry), originals);
 	for (const id of originals.keys()) {
@@ -578,12 +583,17 @@ function compile(
 			const missing = species.types?.find(type => type !== '???' && !TypeChart[toID(type)] &&
 				!base.data.TypeChart[toID(type)] && !base.data.Pokedex[id]?.types.includes(type));
 			const baseSpecies = species.baseSpecies || '';
+			const unsafe = ['name', 'forme', 'cosmeticFormes', 'eggGroups', 'tags']
+				.find(field => [(species as AnyObject)[field]].flat().some(text => /[<>&"]/.test(text || ''))) ||
+				(/<[a-z!/?]/i.test(species.evoCondition || '') ? 'evoCondition' : '');
 			if (!species.types) {
 				fail(`${species.name || id} no longer has what a Pokemon needs.`, drop(id));
 			} else if (missing) {
 				fail(`${species.name} is ${missing} type, which isn't in this dex.`, drop(id));
 			} else if (baseSpecies && !exists(baseSpecies)) {
 				fail(`${species.name} is a forme of ${baseSpecies}, which isn't in this dex.`, drop(id));
+			} else if (unsafe) {
+				fail(`${id}'s ${unsafe} can't contain HTML.`, drop(id));
 			} else {
 				continue;
 			}

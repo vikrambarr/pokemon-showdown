@@ -693,6 +693,12 @@ export function buildDex(input: DexData, base = Dex, engine?: string): ModdedDex
 			['Pokedex', ...EFFECT_TABLES].some(table => dex.dataCache![table as 'Moves'][alias]);
 		dex.getAlias = alias => cosmetic.get(alias) || (own(alias) ? undefined : parent.getAlias(alias));
 		dex.forGen = gen => (!gen || gen === dex.gen ? dex : base.forGen(gen));
+		const getText = dex.text.get.bind(dex.text);
+		dex.text.get = ((effect: any, lang: any) => {
+			const text: AnyObject = getText(effect, lang);
+			if (!text.shortDesc) return text;
+			return { ...text, shortDesc: text.shortDesc.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') };
+		}) as typeof dex.text.get;
 		base.dexes[id] = dex;
 		built.set(id, { dex, base, refs: 1, parents: [parent], data });
 		return dex;

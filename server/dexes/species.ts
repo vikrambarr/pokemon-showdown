@@ -127,7 +127,7 @@ const FIELDS = new Map<string, Field>([
 		return abilities;
 	}],
 	['eggGroups', value => (Array.isArray(value) && !value.length ? [] : list(value, 'eggGroups', group => (
-		EGG_GROUPS.find(entry => toID(entry) === toID(group)) || text(group, 'eggGroups')
+		EGG_GROUPS.find(entry => toID(entry) === toID(group)) || validateName(group, 'egg group')
 	)))],
 	['weightkg', value => number(value, 'weightkg', 0, 10000)],
 	['heightm', value => number(value, 'heightm', 0.01, 200)],
@@ -149,9 +149,12 @@ const FIELDS = new Map<string, Field>([
 	['evoLevel', value => number(value, 'evoLevel', 1, 100, true)],
 	['evoItem', (value, dex) => fromDex(dex.items, value, 'item')],
 	['evoMove', (value, dex) => fromDex(dex.moves, value, 'move')],
-	['evoCondition', value => text(value, 'evoCondition')],
+	['evoCondition', value => {
+		if (/<[a-z!/?]/i.test(text(value, 'evoCondition'))) throw new Chat.ErrorMessage(`"evoCondition" can't contain HTML.`);
+		return text(value, 'evoCondition');
+	}],
 	['baseSpecies', (value, dex, names) => relative(value, 'baseSpecies', dex, names)],
-	['forme', value => text(value, 'forme')],
+	['forme', value => validateName(value, 'forme')],
 	['cosmeticFormes', value => list(value, 'cosmeticFormes', forme => validateName(forme, 'forme'))],
 	['requiredItem', (value, dex) => fromDex(dex.items, value, 'item')],
 	['requiredAbility', (value, dex) => fromDex(dex.abilities, value, 'ability')],
@@ -162,7 +165,7 @@ const FIELDS = new Map<string, Field>([
 	['changesFrom', (value, dex, names) => relative(value, 'changesFrom', dex, names)],
 	['sameNumberAs', (value, dex, names) => relative(value, 'sameNumberAs', dex, names)],
 	...[...TIER_FIELDS].map(([field, tiers]): [string, Field] => [field, value => fromList(value, tiers, field)]),
-	['tags', value => list(value, 'tags', tag => text(tag, 'tag'))],
+	['tags', value => list(value, 'tags', tag => validateName(tag, 'tag'))],
 	['maxHP', value => number(value, 'maxHP', 1, 999, true)],
 ]);
 
@@ -170,8 +173,8 @@ export function validateName(input: unknown, what: string) {
 	if (typeof input !== 'string') throw new Chat.ErrorMessage(`A ${what} needs a name.`);
 	const name = input.trim();
 	if (name.length > 40) throw new Chat.ErrorMessage(`Names can be at most 40 characters.`);
-	if (name !== Chat.stripFormatting(name) || /[|,[\]{}@]/.test(name)) {
-		throw new Chat.ErrorMessage(`Names can't contain formatting or any of: | , [ ] { } @`);
+	if (name !== Chat.stripFormatting(name) || /[|,[\]{}@<>&"]/.test(name)) {
+		throw new Chat.ErrorMessage(`Names can't contain formatting or any of: | , [ ] { } @ < > & "`);
 	}
 	if (!/[a-z]/i.test(name)) throw new Chat.ErrorMessage(`Names need at least one letter.`);
 	return name;

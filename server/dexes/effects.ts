@@ -506,6 +506,6 @@ export function describeEffect(
 export function describeText(dex: ModdedDex, table: EffectTable, edit: EffectEdit, id: ID) {
 	const { baseid, base } = baseEffect(dex, table, id, edit);
 	if (!base || table === 'Conditions') return {};
-	const descs = dex.text.get(dex[GETTERS[table]].get(baseid) as any) as AnyObject;
+	const descs = Object.getPrototypeOf(dex.text).get.call(dex.text, dex[GETTERS[table]].get(baseid)) as AnyObject;
 	return { desc: edit.data.desc ?? descs.desc, shortDesc: edit.data.shortDesc ?? descs.shortDesc };
 }
