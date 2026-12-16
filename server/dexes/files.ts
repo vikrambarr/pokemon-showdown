@@ -35,6 +35,13 @@ const git = (folder: string, ...args: string[]) => ProcessManager.exec(['git', '
 export const folderOf = (row: DexRow) => `${root()}/${toID(row.name)}-${row.dexid.slice(1)}`;
 export const uploadID = (dexid: ID, path: string) => crypto.createHash('sha256').update(`${dexid}/${path}`).digest('hex').slice(0, 24);
 
+export function storeSprite(upload: Upload, bytes: Buffer) {
+	if (FS(spritePath(upload)).existsSync()) return null;
+	FS(spritePath(upload)).parentDir().mkdirpSync();
+	FS(spritePath(upload)).writeSync(bytes);
+	return spritePath(upload);
+}
+
 function dexOf(value: string, where: string) {
 	const [dexid] = refTarget(value);
 	if (dexid) return dexid;
@@ -249,7 +256,7 @@ export async function readDex(folder: string) {
 	return { row, editors: new Map<string, string>(Object.entries(settings.editors)) };
 }
 
-export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => Promise<unknown>) {
+export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => Promise<unknown>, store = true) {
 	const originOf = (value: string | { dex: string } | undefined, name: string) => {
 		const [dexid] = typeof value === 'string' ? refTarget(value) : [null];
 		return value ? { dexid, dex: dexid || (typeof value === 'string' ? value : value.dex), name } : null;
@@ -347,7 +354,8 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 			const uploadid = uploadID(row.dexid, path);
 			entry.sprites[owner === id ? kind : `${id}:${kind}`] = uploadid;
 			const bytes = FS(`${folder}/sprites/${path}`).readBufferSync();
-			const { width, height } = require('probe-image-size').sync(bytes);
+			const { width, height } = require('probe-image-size').sync(bytes) || {};
+			if (!width) throw new Error(`${row.name}'s sprite ${path} isn't an image.`);
 			const { artist, credits, species, ...display } = images[path] || {};
 			const upload: Upload = {
 				uploadid, sha: crypto.createHash('sha256').update(bytes).digest('hex'), kind, dexid: row.dexid, path,
@@ -355,10 +363,7 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 				...(credits ? { credits: credits.map((credit: string | AnyObject) => (isObject(credit) ? credit : { name: credit })) } : {}),
 				format: file.slice(file.lastIndexOf('.') + 1), width, height, bytes: bytes.length,
 			};
-			if (!FS(spritePath(upload)).existsSync()) {
-				FS(spritePath(upload)).parentDir().mkdirpSync();
-				FS(spritePath(upload)).writeSync(bytes);
-			}
+			if (store) storeSprite(upload, bytes);
 			uploads.set(uploadid, upload);
 		}
 	}

@@ -1549,6 +1549,7 @@ export const pushDex = mutation(async (
 ) => {
 	const active = mutations.getStore()!;
 	const { dexid } = loaded.row;
+	const written: string[] = [];
 	await receive(folder => mutations.run(active, async () => {
 		const { description, species, removed, effectlists } = JSON.parse(FS(`${folder}/dex.json`).readSync());
 		const row = { ...loaded.row, description, species, removed, effectlists };
@@ -1561,6 +1562,8 @@ export const pushDex = mutation(async (
 			const other = currentDexes().get(source);
 			if (!other || !listed(other, account)) throw new Chat.ErrorMessage(`${source} isn't a dex you can use.`);
 			return Promise.resolve();
+		}, false).catch(e => {
+			throw e instanceof Chat.ErrorMessage ? e : new Chat.ErrorMessage(e.message);
 		});
 		for (const [formatid, data] of files.formats) {
 			const old = loaded.formats.get(formatid);
@@ -1589,7 +1592,63 @@ export const pushDex = mutation(async (
 		if (added && !unlimited && spritesUsed(row.ownerid, added) > MAX_SPRITE_STORAGE) {
 			throw new Chat.ErrorMessage(`That push would use more than ${row.ownername}'s ${megabytes(MAX_SPRITE_STORAGE)} sprite storage.`);
 		}
-		check(compile(row, files.entries, files.effects));
+		const layer = compile(row, files.entries, files.effects);
+		check(layer);
+		if (!unlimited) {
+			const base = baseOf(row);
+			const built = buildDex(layer, Dex);
+			const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+			const changes = (after: AnyObject = {}, before: AnyObject = {}, value = (key: string) => after[key] ?? null) => (
+				Object.fromEntries([...new Set([...Object.keys(after), ...Object.keys(before)])]
+					.filter(key => !['name', 'num'].includes(key) && !same(after[key], before[key])).map(key => [key, value(key)]))
+			);
+			try {
+				for (const [id, entry] of files.entries) {
+					const old = loaded.entries.get(id);
+					if (same(entry, old)) continue;
+					const original = entry.trackdex ? originalOf(entry) || undefined : undefined;
+					const resolved = (each: SpeciesEntry): AnyObject => ({ ...each.data, ...resolveSpecies(base, each, original), gen: 0 });
+					const input = {
+						name: resolved(entry).name, ...changes(resolved(entry), resolved(old || { ...entry, data: {} })),
+						learnset: changes(entry.learnset, old?.learnset),
+					};
+					named(input, () => validateEntry(input, base, files.entries, built, original));
+				}
+				const lookup = lookupTables(base, layer.Pokedex, effectiveEffects(files.effects));
+				for (const table of EFFECT_TABLES) {
+					for (const [id, entry] of files.effects[table]) {
+						const old = loaded.effects[table].get(id);
+						if (same(entry, old)) continue;
+						const original = entry.trackdex ? originalEffect(table, entry) as EffectEntry || undefined : undefined;
+						const effective = (effectiveOf(table, entry) || entry) as EffectEntry;
+						const before = old && (effectiveOf(table, old) || old) as EffectEntry;
+						const input: AnyObject = { name: effective.data.name, ...changes(effective.data, before?.data) };
+						if (!original && entry.inheritsfrom !== (old ? old.inheritsfrom : null) && !entry.inheritsfrom?.includes(':')) {
+							input.inheritsFrom = entry.inheritsfrom;
+						}
+						input.events = changes(entry.events, old?.events);
+						input.slots = {};
+						for (const path of new Set([...Object.keys(entry.slots), ...Object.keys(old?.slots || {})])) {
+							const edits = changes(entry.slots[path], old?.slots[path], key => entry.slots[path]?.[key]?.to ?? null);
+							for (const index in edits) input.slots[`${path}:${index}`] = edits[index];
+						}
+						named(input, () => validateEffect(input, table, base, loaded.effects[table], lookup, false, original));
+					}
+				}
+				for (const [id, entry] of files.effects.TypeChart) {
+					if (same(entry, loaded.effects.TypeChart.get(id))) continue;
+					const { name, damageTaken, attacks, removed: gone } = (effectiveOf('TypeChart', entry) || entry).data;
+					const input = { name, damageTaken, attacks, ...(gone === undefined ? {} : { removed: gone }) };
+					named(input, () => validateType(input, base, files.effects.TypeChart, built));
+				}
+			} finally {
+				releaseDex(built);
+			}
+		}
+		for (const upload of files.uploads.values()) {
+			const path = Files.storeSprite(upload, FS(`${folder}/sprites/${upload.path}`).readBufferSync());
+			if (path) written.push(path);
+		}
 		active.stored.set(dexid, { row, editors: loaded.editors, ...files });
 		note(dexid, 'push');
 		try {
@@ -1598,7 +1657,10 @@ export const pushDex = mutation(async (
 			active.stored.delete(dexid);
 			throw e;
 		}
-	}));
+	})).catch(async e => {
+		for (const path of written) await FS(path).unlinkIfExists();
+		throw e;
+	});
 	active.stored.delete(dexid);
 	return currentDexes().get(dexid)!;
 });
