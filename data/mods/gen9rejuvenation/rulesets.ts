@@ -252,6 +252,24 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			}
 		},
 		onAfterMoveSecondarySelf(source, target, move) {
+			const conversion = ['conversion', 'conversion2'].find(id => this.dex.countsAs('Moves', move.id, id));
+			const glitch = this.field.pseudoWeather['glitchfield'];
+			if (conversion && !source.hasItem('everstone') && (!glitch || glitch.temp) &&
+				!this.dex.conditions.get(this.effectState.field).fixedMessage) {
+				const last = this.effectState.conversion;
+				this.effectState.conversion = conversion;
+				if (!last || last === conversion) {
+					this.add('-message', "Some rogue data remains...");
+				} else {
+					this.add('-message', "TH~ R0GUE DAa/ta cor$upt?@####");
+					if (glitch) {
+						glitch.temp = Math.max(glitch.temp, source.hasItem('amplifieldrock') ? 8 : 5);
+					} else {
+						this.effectState.temp = source.hasItem('amplifieldrock') ? 8 : 5;
+						this.field.addPseudoWeather('glitchfield', source, move);
+					}
+				}
+			}
 			const pledge = ['firepledge', 'grasspledge', 'waterpledge'].find(id => this.dex.countsAs('Moves', move.id, id));
 			if (!pledge) return;
 			const previous = this.effectState.pledge;

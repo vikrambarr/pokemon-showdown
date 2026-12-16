@@ -3140,7 +3140,117 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		moveMessages: { "ERROR! MOVE NOT FOUND!": ['roar', 'whirlwind'] },
 		typeBoosts: { 1.2: ['Psychic'] },
 		typeMessages: { ".0P pl$ nerf!-//": ['Psychic'] },
-		isNonstandard: 'Unobtainable',
+		onEntry(pokemon) {
+			if (pokemon.getTypes().join() !== '???' && (pokemon.hasAbility('quarkdrive') ||
+				(pokemon.hasAbility('rkssystem') && pokemon.baseSpecies.baseSpecies === 'Silvally'))) {
+				pokemon.setType('???', true);
+				this.add('-start', pokemon, 'typechange', '???', `[from] ability: ${pokemon.getAbility().name}`);
+				this.add('-message', `${pokemon.name} was corrupted by the rogue data!`);
+			}
+			if (pokemon.hasAbility('download') && pokemon.foes().length) {
+				this.add('-message', `${pokemon.name} is glitching out!`);
+				let totaldef = 0;
+				let totalspd = 0;
+				for (const target of pokemon.foes()) {
+					totaldef += target.getStat('def', false, true);
+					totalspd += target.getStat('spd', false, true);
+				}
+				this.boost(totaldef && totaldef >= totalspd ? { atk: 1 } : { spa: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+		},
+		onDisableMove(pokemon) {
+			if (!pokemon.volatiles['rage']) return;
+			for (const moveSlot of pokemon.moveSlots) {
+				if (!this.dex.countsAs('Moves', moveSlot.id, 'rage')) pokemon.disableMove(moveSlot.id);
+			}
+		},
+		onNegateImmunity(pokemon, type) {
+			if (type === 'Dragon') return false;
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			if (move.type === 'Dragon' || (move.type === 'Ice' && type === 'Fire')) return 0;
+			if ((move.type === 'Bug' && type === 'Poison') || (move.type === 'Poison' && type === 'Bug')) return 1;
+			if (['Dark', 'Ghost'].includes(move.type) && type === 'Steel') return -1;
+		},
+		onTryHit(target, source, move) {
+			if (target === source || move.category === 'Status') return;
+			if (move.type === 'Ghost' && target.hasType('Psychic')) {
+				this.add('-immune', target);
+				return null;
+			}
+			if (target.baseSpecies.baseSpecies !== 'Genesect') return;
+			if (move.type === 'Electric' && target.hasItem('shockdrive')) {
+				if (!this.boost({ spe: 1 }, target, target, target.getItem())) this.add('-immune', target);
+				return null;
+			}
+			if (move.type === 'Fire' && target.hasItem('burndrive')) {
+				if (!target.addVolatile('flashfire')) this.add('-immune', target);
+				return null;
+			}
+			if ((move.type === 'Water' && target.hasItem('dousedrive')) || (move.type === 'Ice' && target.hasItem('chilldrive'))) {
+				if (!this.heal(target.baseMaxhp / 4, target, target, target.getItem())) this.add('-immune', target);
+				return null;
+			}
+		},
+		onModifyCritRatio(critRatio, source, target) {
+			if (source.getStat('spe') > target.getStat('spe')) return critRatio + 1;
+		},
+		onModifyDef(def, target, source, move) {
+			if (move && this.dex.countsAs('Moves', move.id, ['explosion', 'selfdestruct', 'mistyexplosion'])) {
+				return this.chainModify(0.5);
+			}
+		},
+		onModifySpD(spd, target, source, move) {
+			if (move && this.dex.countsAs('Moves', move.id, ['explosion', 'selfdestruct', 'mistyexplosion'])) {
+				return this.chainModify(0.5);
+			}
+		},
+		onModifyTypePriority: -2,
+		onModifyType(move) {
+			if (move.type === 'Fairy') move.type = move.typeChangerBoosted ? 'Normal' : '???';
+		},
+		onModifyMove(move, pokemon, target) {
+			move.pranksterBoosted = false;
+			if (move.category !== 'Status') {
+				move.category = [
+					'Fire', 'Water', 'Grass', 'Electric', 'Ice', 'Psychic', 'Dragon', 'Dark', 'Shadow',
+				].includes(move.type) ? 'Special' : 'Physical';
+				if (move.category === 'Special') {
+					if (!move.overrideOffensiveStat && !move.overrideOffensivePokemon &&
+						pokemon.getStat('spd') > pokemon.getStat('spa')) {
+						move.overrideOffensiveStat = 'spd';
+					}
+					if (!move.overrideDefensiveStat && target && target.getStat('spa') > target.getStat('spd')) {
+						move.overrideDefensiveStat = 'spa';
+					}
+				}
+			}
+			if (this.dex.countsAs('Moves', move.id, 'metronome')) {
+				move.onHit = function (source) {
+					const moves = this.dex.moves.all().filter(randomMove => (!randomMove.isNonstandard ||
+						randomMove.isNonstandard === 'Unobtainable') && randomMove.flags['metronome'] && randomMove.basePower >= 70);
+					if (!moves.length) return false;
+					moves.sort((a, b) => a.num - b.num);
+					this.actions.useMove(this.sample(moves).id, source);
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'rest') && move.sourceEffect === 'sleeptalk') {
+				move.onTry = function (source) {
+					if (source.hp === source.maxhp) {
+						this.add('-fail', source, 'heal');
+						return null;
+					}
+				};
+				move.onHit = function (source) {
+					source.statusState.time = 3;
+					source.statusState.startTime = 3;
+					this.heal(source.maxhp);
+				};
+			}
+		},
+		onAfterMove(source, target, move) {
+			if (source.hp && target && !target.hp) source.removeVolatile('mustrecharge');
+		},
 	},
 	murkwatersurface: {
 		name: "Murkwater Surface",
@@ -3369,7 +3479,100 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The holy light was consumed!": ['lightthatburnsthesky'],
 		},
 		keepBackup: ['curse', 'phantomforce', 'spectralscream', 'shadowforce', 'ominouswind', 'trickortreat'],
-		isNonstandard: 'Unobtainable',
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('rkssystem') && pokemon.baseSpecies.baseSpecies === 'Silvally' &&
+				pokemon.getTypes().join() !== 'Dark') {
+				pokemon.setType('Dark', true);
+				this.add('-start', pokemon, 'typechange', 'Dark', '[from] ability: RKS System');
+				this.add('-message', "A false god holds no power here...");
+			}
+		},
+		onNegateImmunity(pokemon, type) {
+			if (type === 'Normal' && pokemon.hasType('Ghost')) return false;
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			if (move.type === 'Normal' && ['Ghost', 'Dark'].includes(type)) return 1;
+			if (type === 'Ghost' && this.dex.countsAs('Moves', move.id, 'spiritbreak')) return 1;
+		},
+		onTryHit(target, source, move) {
+			if (target !== source && target.isAlly(source) && move.category !== 'Status') {
+				this.add('-message', `${target.name} avoids attacks by its ally Pokémon!`);
+				return null;
+			}
+		},
+		onTryAddVolatile(status, target, source, effect) {
+			if (['perishbody', 'cursedbody'].includes(effect?.id)) return null;
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (effect?.id === 'justified' && boost.atk) boost.atk *= 2;
+		},
+		onModifyAtk(atk, source) {
+			if (source.hasAbility('purifyingsalt')) this.chainModify(1.5);
+			if (!source.hasAbility('tabletsofruin') && this.getAllActive().some(pokemon => pokemon.hasAbility('tabletsofruin'))) {
+				this.chainModify(7, 6);
+			}
+		},
+		onModifySpA(spa, source) {
+			if (source.hasAbility('purifyingsalt')) this.chainModify(1.5);
+			if (!source.hasAbility('vesselofruin') && this.getAllActive().some(pokemon => pokemon.hasAbility('vesselofruin'))) {
+				this.chainModify(7, 6);
+			}
+		},
+		onModifyDef(def, target) {
+			if (!target.hasAbility('swordofruin') && this.getAllActive().some(pokemon => pokemon.hasAbility('swordofruin'))) {
+				this.chainModify(7, 6);
+			}
+		},
+		onModifySpD(spd, target) {
+			if (!target.hasAbility('beadsofruin') && this.getAllActive().some(pokemon => pokemon.hasAbility('beadsofruin'))) {
+				this.chainModify(7, 6);
+			}
+		},
+		onBasePower(basePower, source) {
+			if (source.allies().some(ally => ally.hasAbility('powerspot'))) this.chainModify(15, 13);
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'cosmicpower')) move.boosts = { def: 2, spd: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'takeheart')) {
+				move.onHit = function (pokemon) {
+					const success = !!this.boost({ spa: 2, spd: 2 });
+					return pokemon.cureStatus() || success;
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'naturesmadness')) {
+				move.damageCallback = function (pokemon, target) {
+					return this.clampIntRange(Math.floor(target.getUndynamaxedHP() * 0.66), 1);
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'lifedew')) move.heal = [1, 2];
+			if (this.dex.countsAs('Moves', move.id, ['junglehealing', 'lunarblessing'])) {
+				move.onHit = function (pokemon) {
+					const success = !!this.heal(this.modify(pokemon.maxhp, 0.33));
+					return pokemon.cureStatus() || success;
+				};
+			}
+		},
+		onHit(target, source, move) {
+			const wish = source.side.slotConditions[source.position]['wish'];
+			if (this.dex.countsAs('Moves', move.id, 'wish') && wish?.startingTurn === this.getOverflowedTurnCount()) {
+				wish.hp = source.maxhp * 0.75;
+			}
+		},
+		onAfterMove(source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'miracleeye') && this.lastSuccessfulMoveThisTurn === move.id && source.hp) {
+				this.boost({ spa: 2 }, source, source, move);
+			}
+		},
+		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'saltcure') return target.baseMaxhp / (target.hasType(['Water', 'Steel']) ? 3 : 6);
+		},
+		onResidualOrder: 11,
+		onResidual(pokemon) {
+			if (!pokemon.volatiles['curse']) return;
+			delete pokemon.volatiles['curse'];
+			this.add('-end', pokemon, 'Curse', '[silent]');
+			this.add('-message', `${pokemon.name}'s curse was lifted!`);
+		},
 	},
 	deepearth: {
 		name: "Deep Earth",
