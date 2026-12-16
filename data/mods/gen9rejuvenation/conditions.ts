@@ -506,7 +506,81 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The mountain erupted!": ['eruption', 'magmadrift'],
 			"The battle was taken to the skies!": ['fly', 'bounce'],
 		},
-		isNonstandard: 'Unobtainable',
+		onBasePower(basePower, source, target, move) {
+			if (['aerilate', 'refrigerate'].includes(move.typeChangerBoosted?.id || '')) this.chainModify(1.25);
+			if (this.field.isWeather('deltastream') &&
+				(move.flags['wind'] || (move.type === 'Flying' && move.category === 'Special'))) {
+				if (move.flags['wind'] && !move.fieldMessages?.includes('wind')) {
+					(move.fieldMessages ||= []).push('wind');
+					this.add('-message', "The windy weather strengthened the attack!");
+				}
+				this.chainModify(1.5);
+			}
+		},
+		onModifyAtk(atk, source, target, move) {
+			if (source.hasAbility('longreach')) this.chainModify(1.5);
+			if (source.hasAbility('rockypayload') && move.type === 'Rock') this.chainModify(4, 3);
+		},
+		onModifySpA(atk, source, target, move) {
+			if (source.hasAbility('longreach')) this.chainModify(1.5);
+			if (source.hasAbility('rockypayload') && move.type === 'Rock') this.chainModify(4, 3);
+		},
+		onModifyDef(def, target) {
+			if (target.hasType('Ice') && this.field.isWeather('hail')) this.chainModify(1.5);
+		},
+		onModifySpe(spe, pokemon) {
+			if (pokemon.hasAbility('slushrush') && !this.field.isWeather(['hail', 'snowscape'])) return this.chainModify(2);
+		},
+		onModifyAccuracy(accuracy, target) {
+			if (typeof accuracy === 'number' && target.hasAbility('snowcloak') && !this.suppressingAbility(target) &&
+				!this.field.isWeather(['hail', 'snowscape'])) {
+				return this.chainModify([3277, 4096]);
+			}
+		},
+		onModifyPriority(priority, source, target, move) {
+			if (move.type === 'Flying' && source.hasAbility('galewings') && source.hp < source.maxhp &&
+				this.field.isWeather('deltastream')) {
+				return priority + 1;
+			}
+		},
+		onModifyDamage(damage, source, target, move) {
+			if (target.hasType('Ice') && target.hasAbility('icescales') && !this.suppressingAbility(target) &&
+				this.dex.getEffectiveness(move, 'Ice') > 0) {
+				return this.chainModify(0.5);
+			}
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'auroraveil')) move.onTry = undefined;
+			if (this.dex.countsAs('Moves', move.id, 'bittermalice')) {
+				move.secondaries = [...move.secondaries || [], { chance: 10, status: 'frz' }];
+			}
+			if (this.dex.countsAs('Moves', move.id, 'matchagotcha')) move.drain = [13, 20];
+		},
+		onTryHeal(damage, target, source, effect) {
+			if (effect?.id === 'drain' && this.activeMove && this.dex.countsAs('Moves', this.activeMove.id, 'matchagotcha')) {
+				this.add('-message', "Warm tea tastes best in the cold!");
+			}
+		},
+		onWeatherChange() {
+			if (['sunnyday', 'hail', 'snowscape'].includes(this.field.weather) && this.field.weatherState.duration === 5) {
+				this.field.weatherState.duration = 8;
+			}
+		},
+		onSideConditionStart(side, source, condition) {
+			if (condition.id !== 'tailwind') return;
+			side.sideConditions['tailwind'].duration = 6;
+			if (this.field.setWeather('deltastream', source)) this.field.weatherState.duration = 6;
+		},
+		onResidualOrder: 28,
+		onResidual(pokemon) {
+			if (pokemon.hasAbility('icebody')) this.heal(pokemon.baseMaxhp / 16, pokemon, pokemon, pokemon.getAbility());
+			if (!this.field.isWeather('deltastream')) return;
+			if (pokemon.hasAbility('windrider')) this.boost({ atk: 1 }, pokemon, pokemon);
+			if (pokemon.hasAbility('windpower')) {
+				this.add('-message', `The wind charged ${pokemon.name} with power!`);
+				pokemon.addVolatile('charge');
+			}
+		},
 	},
 	skyfield: {
 		name: "Sky Field",
@@ -593,7 +667,137 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The battle was taken to the skies!": ['fly', 'bounce'],
 			"The field cooled off!": ['blizzard', 'glaciate', 'subzeroslammer'],
 		},
-		isNonstandard: 'Unobtainable',
+		onFieldStart() {
+			if (!['hail', 'snowscape'].includes(this.field.weather)) return;
+			this.add('-message', this.field.weather === 'hail' ? "The hail melted away!" : "The snow melted away!");
+			this.field.clearWeather();
+		},
+		onSetWeather(target, source, weather) {
+			if (!['hail', 'snowscape'].includes(weather.id)) return;
+			this.add('-message', weather.id === 'hail' ? "The hail melted away." : "The snow melted away.");
+			return false;
+		},
+		onBasePower(basePower, source, target, move) {
+			if (this.field.isWeather('deltastream') &&
+				(move.flags['wind'] || (move.type === 'Flying' && move.category === 'Special'))) {
+				if (move.flags['wind'] && !move.fieldMessages?.includes('wind')) {
+					(move.fieldMessages ||= []).push('wind');
+					this.add('-message', "The windy weather strengthened the attack!");
+				}
+				this.chainModify(1.5);
+			}
+		},
+		onModifyAtk(atk, source, target, move) {
+			if (source.hasAbility('longreach')) this.chainModify(1.5);
+			if (source.hasAbility('rockypayload') && move.type === 'Rock') this.chainModify(4, 3);
+		},
+		onModifySpA(atk, source, target, move) {
+			if (source.hasAbility('longreach')) this.chainModify(1.5);
+			if (source.hasAbility('rockypayload') && move.type === 'Rock') this.chainModify(4, 3);
+		},
+		onModifyPriority(priority, source, target, move) {
+			if (move.type === 'Flying' && source.hasAbility('galewings') && source.hp < source.maxhp &&
+				this.field.isWeather('deltastream')) {
+				return priority + 1;
+			}
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			if (move.id === 'stealthrock') return this.dex.getEffectiveness('Fire', type);
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'smokescreen')) move.boosts = { accuracy: -2 };
+			if (this.dex.countsAs('Moves', move.id, 'poisongas')) move.status = 'tox' as ID;
+			if (move.self?.volatileStatus === 'lockedmove') {
+				move.self = this.dex.countsAs('Moves', move.id, 'ragingfury') ? undefined : { volatileStatus: 'confusion' };
+			}
+		},
+		onTryHit(target, source, move) {
+			if (move.type === 'Fire' && target !== source && target.hasAbility('magmaarmor') && !this.suppressingAbility(target)) {
+				this.add('-immune', target, '[from] ability: Magma Armor');
+				return null;
+			}
+		},
+		onSideConditionStart(side, source, condition) {
+			if (condition.id !== 'tailwind') return;
+			side.sideConditions['tailwind'].duration = 6;
+			if (this.field.setWeather('deltastream', source)) this.field.weatherState.duration = 6;
+		},
+		onSwitchIn(pokemon) {
+			if (pokemon.species.id === 'eiscue' && pokemon.hasAbility('iceface')) {
+				pokemon.formeChange('Eiscue-Noice', pokemon.getAbility(), true);
+			}
+		},
+		onAfterMove(source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, [
+				'surf', 'muddywater', 'waterpledge', 'waterspout', 'sparklingaria', 'oceanicoperetta', 'hydrovortex', 'hydropump',
+				'watersport',
+			])) {
+				this.add('-message', "Steam shot up from the field!");
+				for (const pokemon of this.getAllActive()) {
+					if (!pokemon.isSemiInvulnerable() && !pokemon.volatiles['commanding']) this.boost({ accuracy: -1 }, pokemon);
+				}
+			}
+			if (this.dex.countsAs('Moves', move.id, [
+				'bulldoze', 'earthquake', 'magnitude', 'eruption', 'precipiceblades', 'lavaplume', 'magmadrift', 'earthpower',
+				'feverpitch',
+			]) && !this.effectState.eruption) {
+				this.add('-message', "The volcano is going to erupt!");
+				this.effectState.eruption = true;
+			}
+		},
+		onFieldResidualOrder: 2,
+		onFieldResidual() {
+			if (this.field.isWeather('desolateland') && !this.effectState.eruption) {
+				this.add('-message', "The volcano is going to erupt!");
+				this.effectState.eruption = true;
+			}
+			if (!this.effectState.eruption) return;
+			this.effectState.eruption = false;
+			for (const pokemon of this.getAllActive()) {
+				if (pokemon.hasType('Fire') || pokemon.volatiles['aquaring'] || pokemon.side.sideConditions['wideguard'] ||
+					pokemon.hasAbility([
+						'magmaarmor', 'flashfire', 'flareboost', 'blaze', 'flamebody', 'solidrock', 'sturdy', 'battlearmor',
+						'shellarmor', 'waterbubble', 'magicguard', 'wonderguard', 'prismarmor',
+					])) {
+					this.add('-message', `${pokemon.name} is immune to the eruption!`);
+				} else {
+					this.add('-message', `${pokemon.name} is hurt by the eruption!`);
+					const multiplier = 2 ** this.dex.getEffectiveness('Fire', pokemon) / (pokemon.hasAbility('thickfat') ? 2 : 1) *
+						(pokemon.volatiles['tarshot'] ? 2 : 1);
+					this.damage(Math.floor(pokemon.baseMaxhp / 8 * multiplier), pokemon, null, this.effect);
+					if (pokemon.fainted) continue;
+				}
+				if (pokemon.hasAbility('magmaarmor')) this.boost({ def: 1, spd: 1 }, pokemon, pokemon, pokemon.getAbility());
+				if (pokemon.hasAbility('flareboost')) this.boost({ spa: 1 }, pokemon, pokemon, pokemon.getAbility());
+				if (pokemon.hasAbility('flashfire')) pokemon.addVolatile('flashfire');
+				if (pokemon.hasAbility('blaze')) pokemon.addVolatile('blazed');
+				if (pokemon.status === 'slp' && !pokemon.hasAbility('soundproof')) {
+					this.add('-message', `${pokemon.name} woke up due to the eruption!`);
+					pokemon.cureStatus();
+				}
+				if (pokemon.removeVolatile('leechseed')) {
+					this.add('-message', `${pokemon.name}'s Leech Seed burned away in the eruption!`);
+				}
+			}
+			let removed = false;
+			for (const side of this.sides) {
+				for (const hazard of ['spikes', 'toxicspikes', 'stealthrock', 'stickyweb']) {
+					if (side.removeSideCondition(hazard)) removed = true;
+				}
+			}
+			if (removed) this.add('-message', "The eruption removed all hazards from the field!");
+		},
+		onResidualOrder: 28,
+		onResidual(pokemon) {
+			if (pokemon.hasAbility('steamengine') && pokemon.activeTurns) this.boost({ spe: 1 }, pokemon, pokemon);
+			if (pokemon.species.id === 'eiscue' && pokemon.hasAbility('iceface')) {
+				pokemon.formeChange('Eiscue-Noice', pokemon.getAbility(), true);
+			}
+			if (pokemon.moveThisTurn === 'burnup') {
+				pokemon.setType(pokemon.species.types);
+				this.add('-start', pokemon, 'typechange', pokemon.getTypes().join('/'), '[silent]');
+			}
+		},
 	},
 	cave: {
 		name: "Cave",
@@ -649,6 +853,25 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		keepBackup: ['blizzard', 'subzeroslammer'],
 		isNonstandard: 'Unobtainable',
+	},
+	blazed: {
+		name: "Blazed",
+		noCopy: true,
+		onStart(pokemon) {
+			this.add('-message', `The power of ${pokemon.name}'s Fire-type moves rose!`);
+		},
+		onModifyAtk(atk, attacker, defender, move) {
+			if (move.type === 'Fire' && attacker.hp > attacker.maxhp / 3 && attacker.hasAbility('blaze') &&
+				this.field.pseudoWeather['volcanictop']) {
+				return this.chainModify(1.5);
+			}
+		},
+		onModifySpA(atk, attacker, defender, move) {
+			if (move.type === 'Fire' && attacker.hp > attacker.maxhp / 3 && attacker.hasAbility('blaze') &&
+				this.field.pseudoWeather['volcanictop']) {
+				return this.chainModify(1.5);
+			}
+		},
 	},
 	electricterrainfield: {
 		name: "Electric Terrain Field",

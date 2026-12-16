@@ -667,6 +667,135 @@ describe('Rejuvenation fields', () => {
 		});
 	});
 
+	describe('Snowy Mountain', () => {
+		it('should strengthen Refrigerate, Ice defense in hail, Slush Rush, Snow Cloak and Ice Scales', () => {
+			createBattle(['Initial Field = Snowy Mountain'], [
+				[
+					{ species: 'Aurorus', ability: 'refrigerate', moves: ['return'] },
+					{ species: 'Frosmoth', ability: 'icescales', moves: ['sleeptalk'] },
+				],
+				[
+					{ species: 'Beartic', ability: 'slushrush', moves: ['smackdown'] },
+					{ species: 'Glaceon', ability: 'snowcloak', moves: ['sleeptalk'] },
+				],
+			]);
+			const basePower = record('BasePower');
+			battle.makeChoices('move return', 'move smackdown');
+			close(basePower[1], 2.25);
+			const beartic = battle.p2.active[0];
+			assert.equal(beartic.getStat('spe'), beartic.storedStats.spe * 2);
+			const damage = record('ModifyDamage');
+			battle.makeChoices('switch 2', 'move smackdown');
+			close(damage[0], 0.5);
+			const defense = battle.p1.active[0].getStat('def');
+			battle.field.setWeather('hail', 'debug');
+			assert.equal(battle.p1.active[0].getStat('def'), Math.floor(defense * 1.5));
+			battle.field.clearWeather();
+			const accuracy = record('ModifyAccuracy');
+			battle.makeChoices('switch 2', 'switch 2');
+			battle.makeChoices('move return', 'move sleeptalk');
+			close(accuracy[0], 0.8);
+		});
+
+		it('should lengthen sun, hail and snow, and change Aurora Veil, Bitter Malice, Matcha Gotcha and Ice Body', () => {
+			createBattle(['Initial Field = Snowy Mountain'], [
+				[{ species: 'Mew', moves: ['snowscape', 'auroraveil', 'bittermalice', 'matchagotcha'] }],
+				[{ species: 'Glalie', ability: 'icebody', moves: ['sleeptalk'] }],
+			]);
+			battle.makeChoices('move snowscape', 'move sleeptalk');
+			assert.equal(battle.field.weatherState.duration, 7);
+			battle.field.clearWeather();
+			battle.makeChoices('move auroraveil', 'move sleeptalk');
+			assert(battle.p1.sideConditions['auroraveil']);
+			const secondaries = record('ModifyMove', move => move.id === 'bittermalice' && move.secondaries);
+			battle.makeChoices('move bittermalice', 'move sleeptalk');
+			assert.deepEqual(secondaries.find(Boolean).map(secondary => secondary.status || ''), ['', 'frz']);
+			assert(battle.log.some(line => line.startsWith('|-heal|p2a: Glalie|') && line.endsWith('|[from] ability: Ice Body')));
+			battle.p1.active[0].hp = 1;
+			const drain = record('ModifyMove', move => move.id === 'matchagotcha' && move.drain);
+			battle.makeChoices('move matchagotcha', 'move sleeptalk');
+			assert.deepEqual(drain.find(Boolean), [13, 20]);
+			assert(messages().includes('Warm tea tastes best in the cold!'));
+		});
+	});
+
+	describe('Volcanic Top', () => {
+		it('should melt hail and snow', () => {
+			createBattle(['Initial Field = Mountain'], [
+				[{ species: 'Mew', moves: ['snowscape', 'eruption'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move snowscape', 'move softboiled');
+			battle.makeChoices('move eruption', 'move softboiled');
+			assert.deepEqual(fields(), ['volcanictop']);
+			assert(messages().includes('The snow melted away!'));
+			assert.equal(battle.field.weather, '');
+			battle.makeChoices('move snowscape', 'move softboiled');
+			assert(messages().includes('The snow melted away.'));
+			assert.equal(battle.field.weather, '');
+		});
+
+		it('should erupt after a quake move, hurting by Fire effectiveness, waking sleepers and clearing hazards', () => {
+			createBattle(['Initial Field = Volcanic Top'], [
+				[{ species: 'Golem', ability: 'rockhead', moves: ['earthpower'] }],
+				[{ species: 'Skarmory', ability: 'keeneye', moves: ['sleeptalk'] }, { species: 'Blaziken', ability: 'blaze', moves: ['flamethrower'] }],
+			]);
+			const [golem, skarmory] = [battle.p1.active[0], battle.p2.active[0]];
+			skarmory.setStatus('slp');
+			battle.p1.addSideCondition('spikes', 'debug');
+			battle.makeChoices('move earthpower', 'move sleeptalk');
+			assert(messages().includes('The volcano is going to erupt!'));
+			assert.equal(skarmory.maxhp - skarmory.hp, Math.floor(skarmory.maxhp / 4));
+			assert.equal(golem.maxhp - golem.hp, Math.floor(golem.maxhp / 16));
+			assert.equal(skarmory.status, '');
+			assert.false(battle.p1.sideConditions['spikes']);
+			assert(messages().includes('The eruption removed all hazards from the field!'));
+			battle.makeChoices('move earthpower', 'switch 2');
+			assert(messages().includes('Blaziken is immune to the eruption!'));
+			assert(battle.p2.active[0].volatiles['blazed']);
+			const atk = record('ModifySpA');
+			battle.makeChoices('move earthpower', 'move flamethrower');
+			close(atk[0], 1.5);
+		});
+
+		it('should raise steam on water moves, fatigue thrashing moves at once, and power up Poison Gas and Smokescreen', () => {
+			createBattle(['Initial Field = Volcanic Top'], [
+				[{ species: 'Mew', level: 20, moves: ['surf', 'outrage', 'ragingfury', 'poisongas'] }],
+				[{ species: 'Blissey', moves: ['softboiled', 'smokescreen'] }],
+			]);
+			battle.makeChoices('move surf', 'move softboiled');
+			assert(messages().includes('Steam shot up from the field!'));
+			assert.statStage(battle.p1.active[0], 'accuracy', -1);
+			assert.statStage(battle.p2.active[0], 'accuracy', -1);
+			battle.makeChoices('move outrage', 'move smokescreen');
+			assert(battle.p1.active[0].volatiles['confusion']);
+			assert.false(battle.p1.active[0].volatiles['lockedmove']);
+			assert.statStage(battle.p1.active[0], 'accuracy', -3);
+			battle.p1.active[0].removeVolatile('confusion');
+			battle.makeChoices('move ragingfury', 'move softboiled');
+			assert.false(battle.p1.active[0].volatiles['confusion']);
+			assert.false(battle.p1.active[0].volatiles['lockedmove']);
+			const status = record('ModifyMove', move => move.id === 'poisongas' && move.status);
+			battle.makeChoices('move poisongas', 'move softboiled');
+			assert.equal(status.find(Boolean), 'tox');
+		});
+
+		it('should make Magma Armor immune to Fire, and Stealth Rock Fire-type', () => {
+			createBattle(['Initial Field = Volcanic Top'], [
+				[{ species: 'Camerupt', ability: 'magmaarmor', moves: ['sleeptalk'] }],
+				[{ species: 'Charizard', moves: ['flamethrower', 'stealthrock'] }, { species: 'Pidgeot', moves: ['roost'] }],
+			]);
+			battle.makeChoices('move sleeptalk', 'move flamethrower');
+			assert.fullHP(battle.p1.active[0]);
+			assert(battle.log.includes('|-immune|p1a: Camerupt|[from] ability: Magma Armor'));
+			battle.p2.addSideCondition('stealthrock', 'debug');
+			battle.makeChoices('move sleeptalk', 'switch 2');
+			battle.makeChoices('move sleeptalk', 'switch 2');
+			const charizard = battle.p2.active[0];
+			assert.equal(charizard.maxhp - charizard.hp, Math.floor(charizard.maxhp / 16));
+		});
+	});
+
 	describe('Dark Crystal Cavern', () => {
 		it('should raise Dark and Ghost defenses and Prism Armor, and shield Shadow Shield from super effective hits', () => {
 			createBattle(['Initial Field = Dark Crystal Cavern'], [
