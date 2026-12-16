@@ -196,11 +196,13 @@ function read(folder: string, file: string) {
 			return -node.argument.value;
 		}
 		if (node.type === 'ArrayExpression') return node.elements.map(value);
-		if (node.type !== 'ObjectExpression') throw new Error(`${folder}/${file}.ts has ${node.type} at ${node.start}.`);
+		if (node.type !== 'ObjectExpression') {
+			throw new Error(`${folder}/${file}.ts: ${node.type} at ${node.start} is not allowed.`);
+		}
 		return Object.fromEntries(node.properties.map((property: AnyObject) => {
 			const key = property.key.type === 'Identifier' ? property.key.name : `${property.key.value}`;
 			if (UNSAFE.includes(key) || property.computed) {
-				throw new Error(`${folder}/${file}.ts has ${key} at ${property.start}.`);
+				throw new Error(`${folder}/${file}.ts: ${key} at ${property.start} is not allowed.`);
 			}
 			if (!property.method && !/Function/.test(property.value.type)) return [key, value(property.value)];
 			return [key, { [CODE]: src.slice(property.method ? property.start : property.value.start, property.end) }];
@@ -288,7 +290,7 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 		for (const [key, value] of Object.entries<string>(typeof refs === 'string' ? { '*': refs } : refs)) {
 			const table: Table = key === 'item' ? 'Items' : key === 'type' ? 'TypeChart' : 'Pokedex';
 			const entry = entriesOf({ entries, effects }, table).get(id as ID);
-			if (!entry) throw new Error(`${row.name}'s sprite reference ${id} has no entry.`);
+			if (!entry) throw new Error(`${row.name}'s sprite reference ${id} does not exist.`);
 			entry.sprites[key] = `${dexOf(value, row.name)}/${refTarget(value)[1]}`;
 		}
 	}
@@ -308,7 +310,7 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 			const table: Table = kind === 'item' ? 'Items' : kind === 'type' ? 'TypeChart' : 'Pokedex';
 			const owner = table !== 'Pokedex' || entries.has(id) ? id : images[path]?.species || formeOwner(base, entries, id);
 			const entry = owner && entriesOf({ entries, effects }, table).get(owner);
-			if (!entry) throw new Error(`${row.name}'s sprite ${path} has no entry.`);
+			if (!entry) throw new Error(`${row.name}'s sprite ${path} is for something that does not exist.`);
 			const uploadid = uploadID(row.dexid, path);
 			entry.sprites[owner === id ? kind : `${id}:${kind}`] = uploadid;
 			const bytes = FS(`${folder}/sprites/${path}`).readBufferSync();

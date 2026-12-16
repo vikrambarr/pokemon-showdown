@@ -401,12 +401,14 @@ export function render(slot: Slot, value: string | number) {
 	return JSON.stringify(value);
 }
 
-export function compileHandler(handler: Handler, replacements: { start: number, end: number, text: string }[]) {
+export function compileHandler(
+	handler: Handler, replacements: { start: number, end: number, text: string }[], source = handler.src
+) {
 	let src = handler.src;
 	for (const { start, end, text } of [...replacements].sort((a, b) => b.start - a.start)) {
 		src = src.slice(0, start) + text + src.slice(end);
 	}
 	const compiled: Function = handler.name === null ? vm.runInThisContext(`'use strict'; (${src});`) :
 		vm.runInThisContext(`'use strict'; ({${src}});`)[handler.name];
-	return Object.defineProperty(compiled, 'source', { value: handler.src });
+	return Object.defineProperty(compiled, 'source', { value: source });
 }

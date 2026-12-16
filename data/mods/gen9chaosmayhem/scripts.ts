@@ -4,7 +4,9 @@ const SKIPPED: { [table: string]: string[] } = {
 		'frustration', 'gearup', 'fishiousrend', 'rollingkick', 'flameburst', 'snaptrap', 'eggbomb', 'grassyterrain',
 		'electricterrain', 'psychicterrain', 'thousandarrows', 'fireball', 'infernalblade', 'dig', 'skydrop',
 	],
-	Abilities: ['disguise', 'illuminate', 'hivemind', 'retribution', 'ripen'],
+	Abilities: [
+		'disguise', 'illuminate', 'hivemind', 'retribution', 'ripen', 'waterveil', 'protean', 'wimpout', 'transistor',
+	],
 	Items: ['yacheberry'],
 	Conditions: ['frb', 'gem'],
 };
@@ -28,11 +30,10 @@ const RENAMED: { [table: string]: string[] } = {
 		'risingvoltage', 'feintattack', 'shockwave', 'acupressure', 'captivate', 'weatherball',
 	],
 	Abilities: [
-		'windrider', 'sandveil', 'snowcloak', 'icebody', 'moxie', 'cloudnine', 'waterveil', 'raindish', 'protean',
-		'serenegrace', 'moody', 'emergencyexit', 'wimpout', 'rivalry', 'stakeout', 'merciless', 'justified',
-		'thermalexchange', 'steadfast', 'flamebody', 'sandforce', 'cutecharm', 'ironbarbs', 'roughskin', 'healer',
-		'transistor', 'hadronengine', 'bigpecks', 'magmaarmor', 'sandstream', 'sandspit', 'snowwarning', 'slushrush',
-		'toxicdebris', 'icescales',
+		'windrider', 'sandveil', 'snowcloak', 'icebody', 'moxie', 'cloudnine', 'raindish', 'serenegrace', 'moody',
+		'emergencyexit', 'rivalry', 'stakeout', 'merciless', 'justified', 'thermalexchange', 'steadfast', 'flamebody',
+		'sandforce', 'cutecharm', 'ironbarbs', 'roughskin', 'healer', 'hadronengine', 'bigpecks', 'magmaarmor',
+		'sandstream', 'sandspit', 'snowwarning', 'slushrush', 'toxicdebris', 'icescales',
 	],
 	Items: [
 		'babiriberry', 'chartiberry', 'chilanberry', 'chopleberry', 'cobaberry', 'colburberry', 'habanberry', 'kasibberry',

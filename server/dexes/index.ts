@@ -2749,7 +2749,7 @@ function randbatsSet(loaded: LoadedDex, speciesid: ID, input: unknown) {
 
 export const putRandbats = mutation(async (loaded: LoadedDex, gameType: string, changes: unknown) => {
 	if (!RANDBATS_GAME_TYPES.includes(gameType as RandbatsGameType)) {
-		throw new Chat.ErrorMessage(`Random sets are for ${RANDBATS_GAME_TYPES.join(' or ')}.`);
+		throw new Chat.ErrorMessage(`"${gameType}" is not a valid game type. Valid game types: ${RANDBATS_GAME_TYPES.join(', ')}.`);
 	}
 	if (!isObject(changes)) throw new Chat.ErrorMessage(`Those are not valid random sets.`);
 	const type = gameType as RandbatsGameType;
