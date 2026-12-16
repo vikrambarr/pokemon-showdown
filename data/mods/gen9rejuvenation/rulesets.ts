@@ -78,7 +78,10 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 				return;
 			}
 			for (const id in this.field.pseudoWeather) {
-				if (id.endsWith('overlay') && id !== `${this.field.terrain}overlay`) this.field.removePseudoWeather(id);
+				if (id.endsWith('overlay') && id !== `${this.field.terrain}overlay` &&
+					(id !== 'rainbowoverlay' || (this.field.terrain && field.terrain !== this.field.terrain))) {
+					this.field.removePseudoWeather(id);
+				}
 			}
 			if (this.dex.conditions.get(`${this.field.terrain}overlay`).exists) {
 				this.field.addPseudoWeather(`${this.field.terrain}overlay`, pokemon);
@@ -113,7 +116,16 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			const state = this.field.pseudoWeather['rainbowfield'];
 			const duration = this.field.weatherState.duration ||
 				(this.field.weatherState.source?.hasItem(weather === 'sunnyday' ? 'heatrock' : 'damprock') ? 8 : 5);
-			if (!state) {
+			const overlay = this.field.pseudoWeather['rainbowoverlay'];
+			if (overlay) {
+				this.add('-message', "The weather refreshed the rainbow!");
+				overlay.duration = Math.max(overlay.duration!, duration);
+			} else if (!state && this.effectState.field) {
+				this.add('-message', "The weather created a rainbow!");
+				if (this.field.terrain !== this.dex.conditions.get(this.effectState.field).terrain) this.field.clearTerrain();
+				this.field.addPseudoWeather('rainbowoverlay', pokemon);
+				this.field.pseudoWeather['rainbowoverlay'].duration = duration;
+			} else if (!state) {
 				this.add('-message', "The weather created a rainbow!");
 				this.effectState.temp = duration;
 				this.field.addPseudoWeather('rainbowfield', pokemon);
@@ -192,8 +204,8 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			}
 			if (multiplier) this.chainModify(Number(multiplier));
 			if (boost) this.chainModify(Number(boost));
-			const overlay = field.terrain === this.field.terrain ? undefined :
-				this.dex.conditions.get(`${this.field.terrain}field`).overlay;
+			const overlay = this.field.pseudoWeather['rainbowoverlay'] ? this.dex.conditions.get('rainbowfield').overlay :
+				field.terrain === this.field.terrain ? undefined : this.dex.conditions.get(`${this.field.terrain}field`).overlay;
 			if (!overlay) return;
 			const overlayMultiplier = Object.keys(overlay.damageMods || {})
 				.find(key => this.dex.countsAs('Moves', move.id, overlay.damageMods![key]));
@@ -209,8 +221,8 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 		onEffectiveness(typeMod, target, type, move) {
 			if (move.category === 'Status') return;
 			const field = this.dex.conditions.get(this.effectState.field);
-			const overlay = field.terrain === this.field.terrain ? undefined :
-				this.dex.conditions.get(`${this.field.terrain}field`).overlay;
+			const overlay = this.field.pseudoWeather['rainbowoverlay'] ? this.dex.conditions.get('rainbowfield').overlay :
+				field.terrain === this.field.terrain ? undefined : this.dex.conditions.get(`${this.field.terrain}field`).overlay;
 			let types = move.rolledType ? [move.rolledType] : Object.keys({ ...field.typeMods, ...overlay?.typeMods })
 				.filter(key => this.dex.countsAs('Moves', move.id, [
 					...field.typeMods?.[key] || [], ...overlay?.typeMods?.[key] || [],

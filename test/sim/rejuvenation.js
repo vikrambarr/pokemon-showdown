@@ -1507,17 +1507,17 @@ describe('Rejuvenation fields', () => {
 			assert(messages().includes('The rainbow disappeared.'));
 		});
 
-		it('should not refresh a permanent rainbow, and break in a sandstorm back to the field under it', () => {
+		it('should be an overlay over another field, and as a permanent field not refresh and break in a sandstorm', () => {
 			createBattle(['Initial Field = Mountain'], [
 				[{ species: 'Blissey', moves: ['sunnyday', 'raindance', 'sandstorm'] }],
 				[{ species: 'Chansey', moves: ['softboiled'] }],
 			]);
 			battle.makeChoices('move sunnyday', 'move softboiled');
 			battle.makeChoices('move raindance', 'move softboiled');
-			assert.deepEqual(fields(), ['rainbowfield']);
-			battle.makeChoices('move sandstorm', 'move softboiled');
-			assert(messages().includes('The weather blocked out the rainbow!'));
 			assert.deepEqual(fields(), ['mountain']);
+			assert(battle.field.pseudoWeather['rainbowoverlay']);
+			battle.makeChoices('move sandstorm', 'move softboiled');
+			assert(battle.field.pseudoWeather['rainbowoverlay']);
 			battle.destroy();
 			createBattle(['Initial Field = Rainbow Field'], [
 				[{ species: 'Blissey', moves: ['sunnyday', 'raindance', 'sandstorm'] }],
@@ -1527,6 +1527,7 @@ describe('Rejuvenation fields', () => {
 			battle.makeChoices('move raindance', 'move softboiled');
 			assert(!messages().includes('The weather refreshed the rainbow!'));
 			battle.makeChoices('move sandstorm', 'move softboiled');
+			assert(messages().includes('The weather blocked out the rainbow!'));
 			assert.deepEqual(fields(), []);
 		});
 

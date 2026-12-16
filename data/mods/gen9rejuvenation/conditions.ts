@@ -409,6 +409,39 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			}
 		},
 	},
+	rainbowoverlay: {
+		name: "Rainbow Overlay",
+		onFieldEnd() {
+			this.add('-message', "The rainbow disappeared.");
+		},
+		onBasePower(basePower, source, target, move) {
+			if (move.type !== 'Normal' || move.category !== 'Special') return;
+			this.add('-message', "The rainbow energized the attack!");
+			return this.chainModify(1.3);
+		},
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, ['solarbeam', 'solarblade'])) {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
+		},
+		onModifyMovePriority: -3,
+		onModifyMove(move, pokemon) {
+			if (move.type === 'Normal' && move.category === 'Special') {
+				move.rolledType = this.sample(this.dex.types.names().filter(type => !['Normal', 'Stellar'].includes(type)));
+			}
+			const flinches = this.dex.moves.get(move.id).secondaries?.some(secondary => secondary.volatileStatus === 'flinch');
+			const grace = pokemon.hasAbility('serenegrace');
+			if (grace && flinches) return;
+			for (const secondary of move.secondaries || []) {
+				if (secondary.volatileStatus === 'flinch' && !flinches && (grace || pokemon.hasAbility('stench'))) continue;
+				if (secondary.chance) secondary.chance *= 2;
+			}
+			if (move.self?.chance) move.self.chance *= 2;
+		},
+	},
 	psychicterrainoverlay: {
 		name: "Psychic Terrain Overlay",
 		onSwitchInPriority: -2,
@@ -2166,6 +2199,24 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				'luminacrash',
 			],
 			"The rainbow softened the attack...": ['darkpulse', 'shadowball', 'nightdaze', 'neverendingnightmare'],
+		},
+		overlay: {
+			damageMods: {
+				1.5: [
+					'silverwind', 'mysticalfire', 'dragonpulse', 'triattack', 'sacredfire', 'firepledge', 'waterpledge',
+					'grasspledge', 'aurorabeam', 'mirrorbeam', 'judgment', 'relicsong', 'hiddenpower', 'secretpower',
+					'weatherball', 'mistball', 'heartstamp', 'moonblast', 'zenheadbutt', 'sparklingaria', 'fleurcannon',
+					'prismaticlaser',
+				],
+			},
+			moveMessages: {
+				"The attack was rainbow-charged!": [
+					'silverwind', 'mysticalfire', 'dragonpulse', 'triattack', 'sacredfire', 'firepledge', 'waterpledge',
+					'grasspledge', 'aurorabeam', 'mirrorbeam', 'judgment', 'relicsong', 'hiddenpower', 'secretpower',
+					'weatherball', 'mistball', 'heartstamp', 'moonblast', 'zenheadbutt', 'sparklingaria', 'fleurcannon',
+					'prismaticlaser',
+				],
+			},
 		},
 		typeBoosts: { 1.5: ['Normal'] },
 		typeMessages: { "The rainbow energized the attack!": ['Normal'] },
