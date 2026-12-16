@@ -1275,6 +1275,86 @@ describe('Rejuvenation fields', () => {
 		});
 	});
 
+	describe('Swamp Field', () => {
+		const sum = pokemon => Object.values(pokemon.boosts).reduce((a, b) => a + b, 0);
+
+		it('should sink grounded Speed, heal Dry Skin, compact water, sap sleepers and rattle on entry', () => {
+			createBattle(['Initial Field = Swamp Field'], [
+				[
+					{ species: 'Toxicroak', ability: 'dryskin', moves: ['sleeptalk'] },
+					{ species: 'Palossand', ability: 'watercompaction', moves: ['sleeptalk'] },
+				],
+				[
+					{ species: 'Pidgeot', moves: ['sleeptalk'] }, { species: 'Sudowoodo', ability: 'rattled', moves: ['sleeptalk'] },
+				],
+			]);
+			const toxicroak = battle.p1.active[0];
+			toxicroak.hp = 1;
+			battle.makeChoices('move sleeptalk', 'move sleeptalk');
+			assert.statStage(toxicroak, 'spe', -1);
+			assert.statStage(battle.p2.active[0], 'spe', 0);
+			assert.equal(toxicroak.hp, 1 + Math.floor(toxicroak.maxhp / 16));
+			assert(messages().includes('The Pokémon\'s Speed sank...'));
+			battle.makeChoices('switch 2', 'switch 2');
+			assert.statStage(battle.p2.active[0], 'spe', 0);
+			assert.statStage(battle.p1.active[0], 'def', 2);
+			const palossand = battle.p1.active[0];
+			palossand.setStatus('slp');
+			palossand.statusState.time = 5;
+			full(palossand);
+			battle.makeChoices('move sleeptalk', 'move sleeptalk');
+			assert(messages().includes('Palossand\'s strength is sapped by the swamp!'));
+			assert.equal(palossand.hp, palossand.maxhp - Math.floor(palossand.maxhp / 16));
+		});
+
+		it('should change Mud Shot, Struggle Bug, String Shot, Attack Order, Shelter, Roar and Gooey', () => {
+			createBattle(['Initial Field = Swamp Field'], [
+				[{ species: 'Vespiquen', level: 1, moves: ['mudshot', 'strugglebug', 'stringshot', 'attackorder', 'bugbite'] }],
+				[{ species: 'Goodra', ability: 'gooey', item: 'heavydutyboots', moves: ['shelter', 'sleeptalk', 'roar'] }],
+			], { forceRandomChance: true });
+			const vespiquen = battle.p1.active[0];
+			const goodra = battle.p2.active[0];
+			battle.makeChoices('move mudshot', 'move shelter');
+			assert.statStage(goodra, 'spe', -2);
+			assert.statStage(goodra, 'def', 3);
+			goodra.clearBoosts();
+			battle.makeChoices('move strugglebug', 'move sleeptalk');
+			assert.statStage(goodra, 'spa', -2);
+			goodra.clearBoosts();
+			battle.makeChoices('move stringshot', 'move sleeptalk');
+			assert.equal(sum(goodra), -3);
+			assert(goodra.boosts.spe <= -2);
+			goodra.clearBoosts();
+			battle.makeChoices('move attackorder', 'move sleeptalk');
+			assert.equal(sum(goodra), -1);
+			battle.makeChoices('move bugbite', 'move sleeptalk');
+			assert.statStage(vespiquen, 'spe', -2);
+			battle.makeChoices('move bugbite', 'move roar');
+			assert(messages().includes('What are ya doin\' in my swamp?!'));
+		});
+
+		it('should drop a random stat on draining and trapping, double Aqua Ring and keep Cramorant gulping', () => {
+			createBattle(['Initial Field = Swamp Field'], [
+				[{ species: 'Cramorant', ability: 'gulpmissile', moves: ['gigadrain', 'infestation', 'aquaring', 'surf'] }],
+				[{ species: 'Blissey', item: 'heavydutyboots', moves: ['sleeptalk', 'spiderweb'] }],
+			], { forceRandomChance: true });
+			const cramorant = battle.p1.active[0];
+			const blissey = battle.p2.active[0];
+			battle.makeChoices('move gigadrain', 'move sleeptalk');
+			assert.equal(sum(blissey), -1);
+			blissey.clearBoosts();
+			battle.makeChoices('move infestation', 'move sleeptalk');
+			assert.equal(sum(blissey), -1);
+			cramorant.hp = 1;
+			battle.makeChoices('move aquaring', 'move spiderweb');
+			assert.equal(cramorant.hp, 1 + 2 * Math.floor(cramorant.baseMaxhp / 16));
+			assert.equal(sum(cramorant), -1);
+			battle.makeChoices('move surf', 'move sleeptalk');
+			assert.equal(cramorant.species.id, 'cramorantgulping');
+			assert.equal(sum(cramorant), -2);
+		});
+	});
+
 	describe('Dark Crystal Cavern', () => {
 		it('should raise Dark and Ghost defenses and Prism Armor, and shield Shadow Shield from super effective hits', () => {
 			createBattle(['Initial Field = Dark Crystal Cavern'], [

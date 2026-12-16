@@ -32,6 +32,7 @@ declare module '../../../sim/dex-conditions' {
 		counterIncreases?: { [increase: string]: string[] };
 		counterMessages?: { [message: string]: string[] };
 		keepBackup?: string[];
+		gulpMissile?: string;
 	}
 }
 
@@ -43,6 +44,7 @@ declare module '../../../sim/dex-moves' {
 }
 
 const CRYSTAL_ROLLS = ['Fire', 'Water', 'Grass', 'Psychic'];
+const OMNI_STATS = ['atk', 'def', 'spa', 'spd', 'spe'];
 
 const PROTECTS = ['protect', 'kingsshield', 'spikyshield', 'banefulbunker', 'obstruct', 'silktrap', 'burningbulwark'];
 
@@ -1374,7 +1376,69 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"Thick mangroves line the area!": ['Grass'],
 			"The dampness weakened the flame...": ['Fire'],
 		},
-		isNonstandard: 'Unobtainable',
+		gulpMissile: 'cramorantgulping',
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('rattled')) this.boost({ spe: 1 }, pokemon, pokemon, pokemon.getAbility());
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'mudshot')) move.secondaries = [{ chance: 100, boosts: { spe: -2 } }];
+			if (this.dex.countsAs('Moves', move.id, 'strugglebug')) move.secondaries = [{ chance: 100, boosts: { spa: -2 } }];
+			if (this.dex.countsAs('Moves', move.id, 'shelter')) move.boosts = { def: 3 };
+			if (this.dex.countsAs('Moves', move.id, 'stringshot')) {
+				const stat = this.sample(OMNI_STATS);
+				move.boosts = stat === 'spe' ? { spe: -3 } : { spe: -2, [stat]: -1 };
+			}
+		},
+		onPrepareHit(source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'roar')) this.add('-message', "What are ya doin' in my swamp?!");
+		},
+		onHit(target, source, move) {
+			if (this.dex.countsAs('Moves', move.id, 'spiderweb') && target.volatiles['trapped']) {
+				target.volatiles['trapped'].swampWeb = true;
+			}
+		},
+		onDamagingHit(damage, target, source, move) {
+			if (this.dex.countsAs('Moves', move.id, 'attackorder')) this.boost({ [this.sample(OMNI_STATS)]: -1 }, target, source);
+			if (target.hasAbility('gooey') && source.hp && this.checkMoveMakesContact(move, source, target)) {
+				this.boost({ spe: -1 }, source, target, target.getAbility(), true);
+			}
+		},
+		onTryHealPriority: 1,
+		onTryHeal(damage, target, source, effect) {
+			if (effect?.id === 'aquaring') return damage * 2;
+			if (['drain', 'leechseed', 'strengthsap'].includes(effect?.id) && source?.hp && source !== target) {
+				this.boost({ [this.sample(OMNI_STATS)]: -1 }, source, target);
+			}
+		},
+		onFieldResidualOrder: 2,
+		onFieldResidual() {
+			let sank = false;
+			for (const pokemon of this.getAllActive()) {
+				if (pokemon.isGrounded() && !pokemon.hasItem(['heavydutyboots', 'clearamulet']) &&
+					!pokemon.hasAbility(['whitesmoke', 'clearbody', 'quickfeet', 'swiftswim', 'propellertail']) &&
+					this.boost({ spe: pokemon.volatiles['partiallytrapped'] ? -2 : -1 }, pokemon)) {
+					sank = true;
+				}
+				if (pokemon.hasAbility('dryskin')) this.heal(pokemon.baseMaxhp / 16, pokemon, pokemon, pokemon.getAbility());
+				const trapped = pokemon.volatiles['trapped'];
+				if (trapped?.swampWeb) this.boost({ [this.sample(OMNI_STATS)]: -1 }, pokemon, trapped.source);
+				if (pokemon.hasAbility('watercompaction') && pokemon.isGrounded()) {
+					this.boost({ def: 2 }, pokemon, pokemon, pokemon.getAbility());
+				}
+			}
+			if (sank) this.add('-message', "The Pokémon's Speed sank...");
+		},
+		onResidualOrder: 13,
+		onResidual(pokemon) {
+			const trap = pokemon.volatiles['partiallytrapped'];
+			if (trap && this.dex.countsAs('Moves', trap.sourceEffect.id, ['snaptrap', 'infestation'])) {
+				this.boost({ [this.sample(OMNI_STATS)]: -1 }, pokemon);
+			}
+			if ((pokemon.status === 'slp' || pokemon.hasAbility('comatose')) && !pokemon.hasAbility('magicguard')) {
+				this.add('-message', `${pokemon.name}'s strength is sapped by the swamp!`);
+				this.damage(pokemon.baseMaxhp / (trap ? 8 : 16), pokemon, null, this.effect);
+			}
+		},
 	},
 	rainbowfield: {
 		name: "Rainbow Field",

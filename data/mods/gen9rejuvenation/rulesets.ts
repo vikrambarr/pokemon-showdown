@@ -184,8 +184,12 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			return this.chainModify(1.3);
 		},
 		onAfterMove(source, target, move) {
-			if (source.volatiles['twoturnmove'] && source.volatiles[move.id]) return;
 			const field = this.dex.conditions.get(this.effectState.field);
+			if (field.gulpMissile && ['cramorantgulping', 'cramorantgorging'].includes(source.species.id) &&
+				source.species.id !== field.gulpMissile && this.dex.countsAs('Moves', move.id, ['surf', 'dive'])) {
+				source.formeChange(field.gulpMissile, move);
+			}
+			if (source.volatiles['twoturnmove'] && source.volatiles[move.id]) return;
 			const change = Object.keys(field.fieldChange || {})
 				.find(key => this.dex.countsAs('Moves', move.id, field.fieldChange![key]));
 			if (!change) return;
