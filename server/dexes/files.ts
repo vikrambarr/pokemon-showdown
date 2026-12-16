@@ -236,9 +236,10 @@ export async function readDex(folder: string) {
 	const settings = JSON.parse(FS(`${folder}/settings.json`).readSync());
 	const { stdout } = await git(folder, 'log', '-1', '--format=%ct');
 	const row: DexRow = {
+		...canonical(JSON.parse(FS(`${folder}/repo/dex.json`).readSync())),
 		dexid: `d${settings.number}` as ID, ownerid: settings.owner.id, ownername: settings.owner.name,
 		official: settings.official, unlimited: settings.unlimited, visibility: settings.visibility, password: settings.password,
-		created: settings.created, updated: Number(stdout) * 1000, ...canonical(JSON.parse(FS(`${folder}/repo/dex.json`).readSync())),
+		created: settings.created, updated: Number(stdout) * 1000,
 	};
 	if (/[<>&"|\p{Cc}]/u.test(row.name)) {
 		throw new Error(`${folder}: the dex's name can't contain HTML, | or line breaks.`);

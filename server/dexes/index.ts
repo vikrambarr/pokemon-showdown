@@ -530,7 +530,7 @@ const kindOf = (value: unknown) => (Array.isArray(value) ? 'array' : value === n
 const has = (value: unknown, pattern: RegExp): boolean => (typeof value === 'string' ? pattern.test(value) : !!value &&
 	typeof value === 'object' && Object.entries(value).some(([key, each]) => pattern.test(key) || has(each, pattern)));
 
-function problemsOf(dex: ModdedDex, table: Table, data: AnyObject) {
+function problemsOf(dex: ModdedDex, table: Table, data: AnyObject, open: boolean) {
 	if (!shapes.has(dex)) {
 		const found = new Map<string, Set<string>>();
 		const add = (key: string, value: unknown) => {
@@ -562,6 +562,10 @@ function problemsOf(dex: ModdedDex, table: Table, data: AnyObject) {
 		if (!FREE_TEXT.includes(field) && has({ [field]: value }, /[<>&"]/)) problems.push(`${field} can't contain HTML.`);
 		if (!FREE_TEXT.includes(field) && has({ [field]: value }, /\|/)) problems.push(`${field} can't contain |.`);
 		const outer = `${table}.${field}`;
+		if (!open && !found.has(outer) && ![...FREE_TEXT, 'name', 'num'].includes(field) &&
+			!['Conditions', 'TypeChart'].includes(table)) {
+			problems.push(`${field} isn't something ${table} has.`);
+		}
 		if (value === null || !found.has(outer)) continue;
 		if (!found.get(outer)!.has(kindOf(value))) {
 			problems.push(`${field} must be ${kinds(outer)}.`);
@@ -606,7 +610,7 @@ function compile(
 				onDrive: data.onDrive, zMoveType: data.zMoveType,
 			}).filter(([, type]) => missingType(type));
 			const found = [
-				...problemsOf(base, table, data), toID(data.name ?? id) !== id && `name doesn't match its id.`,
+				...problemsOf(base, table, data, row.official), toID(data.name ?? id) !== id && `name doesn't match its id.`,
 				data.name !== (base.data[table] as AnyObject)[id]?.name && /[,[\]{}@]/.test(data.name) &&
 				`name can't contain , [ ] { } @.`,
 				...typed.map(([field, type]) => `${field} is ${type}, which isn't a type in this dex.`),
@@ -658,7 +662,9 @@ function compile(
 		dropped = false;
 		for (const [id, species] of Object.entries(resolved.Pokedex)) {
 			const shape = [
-				...problemsOf(base, 'Pokedex', { ...resolved.Learnsets[id], ...resolved.FormatsData[id], ...species, learnset: null }),
+				...problemsOf(base, 'Pokedex', {
+					...resolved.Learnsets[id], ...resolved.FormatsData[id], ...species, learnset: null,
+				}, row.official),
 				toID(species.name) !== id && `name doesn't match its id.`,
 				species.name !== base.data.Pokedex[id]?.name && /[,[\]{}@]/.test(species.name) && `name can't contain , [ ] { } @.`,
 				species.requiredAbility && !species.battleOnly && `requiredAbility needs battleOnly.`,
@@ -1536,6 +1542,53 @@ export const setBase = mutation(async (loaded: LoadedDex, on: string, mod?: stri
 	Object.assign(stage(loaded.row.dexid).row, { mod: modid, parents: row.parents, species, removed: [] });
 	note(loaded.row.dexid, `set world to ${baseName(row)}`);
 	return { loaded: await save(loaded), stale };
+});
+
+export const pushDex = mutation(async (
+	loaded: LoadedDex, account: string, receive: (check: (folder: string) => Promise<void>) => Promise<void>
+) => {
+	const active = mutations.getStore()!;
+	const { dexid } = loaded.row;
+	await receive(folder => mutations.run(active, async () => {
+		const { description, species, removed, effectlists } = JSON.parse(FS(`${folder}/dex.json`).readSync());
+		const row = { ...loaded.row, description, species, removed, effectlists };
+		const unlimited = row.official || row.unlimited;
+		if (typeof description !== 'string' || (!unlimited && description.length > MAX_DESCRIPTION) || !isObject(effectlists) ||
+			![species, removed].every(list => Array.isArray(list) && list.every(id => typeof id === 'string'))) {
+			throw new Chat.ErrorMessage(`dex.json's description, species, removed and effectlists must be what the site writes.`);
+		}
+		const files = await Files.loadDex(row, folder, source => {
+			const other = currentDexes().get(source);
+			if (!other || !listed(other, account)) throw new Chat.ErrorMessage(`${source} isn't a dex you can use.`);
+			return Promise.resolve();
+		});
+		for (const [formatid, data] of files.formats) {
+			const old = loaded.formats.get(formatid);
+			if (JSON.stringify(old) !== JSON.stringify(data)) files.formats.set(formatid, validateFormat(loaded, data, old));
+		}
+		let added = 0;
+		for (const upload of files.uploads.values()) {
+			if (loaded.uploads.get(upload.uploadid)?.sha === upload.sha) continue;
+			sprites.checkKind(upload.kind, unlimited);
+			sprites.decode(upload.kind, FS(`${folder}/sprites/${upload.path}`).readBufferSync().toString('base64'), unlimited);
+			sprites.toSettings({ ...upload.display, ...(upload.artist ? { artist: upload.artist } : {}) }, unlimited);
+			added += upload.bytes;
+		}
+		if (added && !unlimited && spritesUsed(row.ownerid, added) > MAX_SPRITE_STORAGE) {
+			throw new Chat.ErrorMessage(`That push would use more than ${row.ownername}'s ${megabytes(MAX_SPRITE_STORAGE)} sprite storage.`);
+		}
+		check(compile(row, files.entries, files.effects));
+		active.stored.set(dexid, { row, editors: loaded.editors, ...files });
+		note(dexid, 'push');
+		try {
+			await save(loaded);
+		} catch (e) {
+			active.stored.delete(dexid);
+			throw e;
+		}
+	}));
+	active.stored.delete(dexid);
+	return currentDexes().get(dexid)!;
 });
 
 export const setDescription = mutation(async (loaded: LoadedDex, description: string) => {

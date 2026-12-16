@@ -2,6 +2,7 @@ import * as crypto from 'crypto';
 import { Utils } from '../../lib';
 import * as Dexes from '../dexes';
 import * as Credits from '../dexes/credits';
+import * as Git from '../dexes/git';
 import { EFFECT_NAMES, GETTERS, engineChecks } from '../dexes/effects';
 import { fusedEngine, type EffectTable } from '../../sim/dex-custom';
 import { STATUSES, handlersOf, parseHandler } from '../../sim/dex-handlers';
@@ -9,6 +10,7 @@ import { toKind } from '../dexes/sprites';
 
 export function start() {
 	void Dexes.load().catch(err => Monitor.crashlog(err, 'Loading dexes'));
+	if (Config.dexgitport) void Git.listen(Config.dexgitport);
 }
 
 function checkEnabled(user: User) {
@@ -498,6 +500,14 @@ export const commands: Chat.ChatCommands = {
 			const loaded = await Dexes.setOfficial(Dexes.getDex(dexName), toID(value) === 'on');
 			this.sendReply(`${loaded.row.name} is ${loaded.row.official ? 'now' : 'no longer'} official.`);
 		},
+		async token(target, room, user) {
+			checkEnabled(user);
+			if (toID(target) === 'revoke') {
+				return this.sendReply(Git.revokeToken(user.id) ? `Your dex git token is revoked.` : `You don't have a dex git token.`);
+			}
+			const token = Git.makeToken(user.id, await Dexes.accountOf(user));
+			this.sendReply(`|html|Your dex git token, shown only this once: <code>${token}</code><br />Use it as the password with your username. A new token replaces the old one.`);
+		},
 		async unlimited(target, room, user) {
 			this.checkCan('bypassall');
 			const [dexName, value] = Utils.splitFirst(target, ',').map(part => part.trim());
@@ -509,6 +519,7 @@ export const commands: Chat.ChatCommands = {
 	dexeshelp: [
 		`/dexes official [dex], [on|off] - Official dexes, like a fangame's, have no limits: on their size, editors, description or sprites. Requires: ~`,
 		`/dexes unlimited [dex], [on|off] - Gives a dex official dexes' limits without making it official. Requires: ~`,
+		`/dexes token - Makes a token for cloning and pushing dexes with git. /dexes token revoke removes it.`,
 	],
 };
 
