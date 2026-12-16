@@ -500,14 +500,6 @@ export const commands: Chat.ChatCommands = {
 			const loaded = await Dexes.setOfficial(Dexes.getDex(dexName), toID(value) === 'on');
 			this.sendReply(`${loaded.row.name} is ${loaded.row.official ? 'now' : 'no longer'} official.`);
 		},
-		async token(target, room, user) {
-			checkEnabled(user);
-			if (toID(target) === 'revoke') {
-				return this.sendReply(Git.revokeToken(user.id) ? `Your dex git token is revoked.` : `You don't have a dex git token.`);
-			}
-			const token = Git.makeToken(user.id, await Dexes.accountOf(user));
-			this.sendReply(`|html|Your dex git token, shown only this once: <code>${token}</code><br />Use it as the password with your username. A new token replaces the old one.`);
-		},
 		async unlimited(target, room, user) {
 			this.checkCan('bypassall');
 			const [dexName, value] = Utils.splitFirst(target, ',').map(part => part.trim());
@@ -519,7 +511,6 @@ export const commands: Chat.ChatCommands = {
 	dexeshelp: [
 		`/dexes official [dex], [on|off] - Official dexes, like a fangame's, have no limits: on their size, editors, description or sprites. Requires: ~`,
 		`/dexes unlimited [dex], [on|off] - Gives a dex official dexes' limits without making it official. Requires: ~`,
-		`/dexes token - Makes a token for cloning and pushing dexes with git. /dexes token revoke removes it.`,
 	],
 };
 
@@ -592,6 +583,13 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 		checkEnabled(user);
 		const [uploadid, input] = Utils.splitFirst(target, ',').map(part => part.trim());
 		return { uploadid, credits: await Credits.setCredits(user, uploadid, parseJSON(input).credits) };
+	},
+	async dextoken(target, user) {
+		checkEnabled(user);
+		if (toID(target) === 'revoke') return { revoked: Git.revokeToken(user.id) };
+		const account = await Dexes.accountOf(user);
+		if (toID(target) === 'ticket') return { ticket: Git.makeTicket(user.id, account) };
+		return { token: Git.makeToken(user.id, account) };
 	},
 	async dexeditors(target, user) {
 		const loaded = await readable(user, target);

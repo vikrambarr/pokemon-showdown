@@ -21,6 +21,7 @@ const root = () => Config.dexpath || 'dexes';
 const tokens = () => FS(`${root()}/tokens.json`);
 const hash = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 const pending = new Map<string, (body: string, env: AnyObject) => Promise<string | null>>();
+const tickets = new Map<string, { userid: ID, account: string, expires: number }>();
 let port = 0;
 
 function git(folder: string, args: string[], env: AnyObject = {}, input?: Buffer) {
@@ -49,7 +50,18 @@ export function revokeToken(userid: ID) {
 	return true;
 }
 
-function login(req: http.IncomingMessage) {
+export function makeTicket(userid: ID, account: string) {
+	for (const [key, ticket] of tickets) {
+		if (ticket.expires < Date.now()) tickets.delete(key);
+	}
+	const ticket = crypto.randomBytes(24).toString('hex');
+	tickets.set(ticket, { userid, account, expires: Date.now() + 5 * 60 * 1000 });
+	return ticket;
+}
+
+function login(req: http.IncomingMessage, url: URL) {
+	const ticket = tickets.get(url.searchParams.get('ticket') || '');
+	if (ticket && ticket.expires > Date.now()) return ticket;
 	const [type, encoded] = (req.headers.authorization || '').split(' ');
 	if (type !== 'Basic' || !encoded) return null;
 	const [name, token] = Utils.splitFirst(Buffer.from(encoded, 'base64').toString(), ':');
@@ -265,7 +277,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
 	const [, num, kind, path] = /^\/(?:[^/]*-)?([0-9]+)\.(git|zip)(?:\/(.*))?$/.exec(url.pathname) || [];
 	const loaded = num && Dexes.dexes.get(`d${num}` as ID);
 	const service = path === 'info/refs' ? url.searchParams.get('service') : path;
-	const user = login(req);
+	const user = login(req, url);
 	if (!loaded || (kind === 'git' && !['git-upload-pack', 'git-receive-pack'].includes(service!))) {
 		return void res.writeHead(404).end();
 	}
