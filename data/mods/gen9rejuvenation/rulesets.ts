@@ -77,6 +77,12 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 				this.field.clearTerrain();
 				return;
 			}
+			for (const id in this.field.pseudoWeather) {
+				if (id.endsWith('overlay') && id !== `${this.field.terrain}overlay`) this.field.removePseudoWeather(id);
+			}
+			if (this.dex.conditions.get(`${this.field.terrain}overlay`).exists) {
+				this.field.addPseudoWeather(`${this.field.terrain}overlay`, pokemon);
+			}
 			const state = this.field.pseudoWeather[field.id];
 			if (this.field.terrain && !state && this.dex.conditions.get(`${this.field.terrain}field`).terrain) {
 				this.effectState.temp = this.field.terrainState.duration;
@@ -260,6 +266,17 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			return this.chainModify(1.3);
 		},
 		onAfterMove(source, target, move) {
+			const terrain = this.dex.countsAs('Moves', move.id, ['iondeluge', 'plasmafists']) ? 'electricterrain' :
+				this.dex.countsAs('Moves', move.id, 'mist') ? 'mistyterrain' : '';
+			if (terrain && !source.hasItem('everstone') && this.lastSuccessfulMoveThisTurn === move.id &&
+				this.field.setTerrain(terrain, source, move)) {
+				const temporary = this.field.pseudoWeather[`${terrain}field`];
+				if (temporary?.temp) {
+					temporary.temp = source.hasItem('amplifieldrock') ? 6 : 3;
+				} else if (this.field.terrainState.duration) {
+					this.field.terrainState.duration = source.hasItem('amplifieldrock') ? 6 : 3;
+				}
+			}
 			const field = this.dex.conditions.get(this.effectState.field);
 			if (field.gulpMissile && ['cramorantgulping', 'cramorantgorging'].includes(source.species.id) &&
 				source.species.id !== field.gulpMissile && this.dex.countsAs('Moves', move.id, ['surf', 'dive'])) {

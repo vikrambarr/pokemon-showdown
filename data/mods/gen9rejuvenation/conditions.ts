@@ -338,6 +338,82 @@ const CONCERT_VENUE: import('../../../sim/dex-conditions').ModdedConditionData =
 };
 
 export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDataTable = {
+	electricterrainoverlay: {
+		name: "Electric Terrain Overlay",
+		onModifySpA(spa, source) {
+			if (source.hasAbility(['plus', 'minus']) && !source.allies().some(ally => ally.hasAbility(['plus', 'minus']))) {
+				return this.chainModify(1.5);
+			}
+		},
+		onModifySpe(spe, pokemon) {
+			if (pokemon.hasAbility('steadfast')) return this.chainModify(1.5);
+		},
+		onAfterMove(source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'magnetrise') && this.lastSuccessfulMoveThisTurn === move.id &&
+				source.volatiles['magnetrise']) {
+				source.volatiles['magnetrise'].duration = 8;
+			}
+		},
+	},
+	grassyterrainoverlay: {
+		name: "Grassy Terrain Overlay",
+		onSetStatus(status, target, source, effect) {
+			if (!target.hasAbility('leafguard') || this.activeMove?.ignoreAbility ||
+				['sunnyday', 'desolateland'].includes(target.effectiveWeather())) {
+				return;
+			}
+			if ((effect as Move)?.status) this.add('-immune', target, '[from] ability: Leaf Guard');
+			return false;
+		},
+		onTryAddVolatile(status, target) {
+			if (status.id === 'yawn' && target.hasAbility('leafguard') && !this.activeMove?.ignoreAbility) {
+				this.add('-immune', target, '[from] ability: Leaf Guard');
+				return null;
+			}
+		},
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'razorwind')) {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
+		},
+		onTryHealPriority: 2,
+		onTryHeal(damage, target, source, effect) {
+			if (effect?.id === 'ingrain') return damage * 2;
+		},
+	},
+	mistyterrainoverlay: {
+		name: "Misty Terrain Overlay",
+		onSwitchInPriority: -2,
+		onSwitchIn(pokemon) {
+			if (pokemon.hasAbility('watercompaction') && !this.field.pseudoWeather['mistyterrainfield']) {
+				this.boost({ def: 2 }, pokemon, pokemon, pokemon.getAbility());
+			}
+		},
+		onModifyDamage(damage, source, target, move) {
+			if (move.type === 'Poison' && !move.ignoreAbility &&
+				target.alliesAndSelf().some(ally => ally.hasAbility('pastelveil'))) {
+				return this.chainModify(0.5);
+			}
+		},
+	},
+	psychicterrainoverlay: {
+		name: "Psychic Terrain Overlay",
+		onSwitchInPriority: -2,
+		onSwitchIn(pokemon) {
+			if (pokemon.hasAbility(['anticipation', 'forewarn']) && !this.field.pseudoWeather['psychicterrainfield']) {
+				this.boost({ spa: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+		},
+		onModifyAtk(atk, source) {
+			if (source.hasAbility('purepower')) return this.chainModify(0.5);
+		},
+		onModifySpA(spa, source) {
+			if (source.hasAbility('purepower')) return this.chainModify(2);
+		},
+	},
 	deltastream: {
 		inherit: true,
 		onFieldStart(field, source, effect) {
@@ -458,6 +534,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onTryMovePriority: 1,
 		onTryMove(source, target, move) {
+			if (source.m.piece === 'king' && this.field.isTerrain('psychicterrain')) move.priority = 0;
 			if (source.hasAbility('klutz') && this.dex.countsAs('Moves', move.id, CHESS_MOVES)) {
 				this.add('-message', "It was too much of a klutz to move the chess piece.");
 				this.attrLastMove('[still]');
@@ -1406,6 +1483,11 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.boost({ spa: 1 }, pokemon, pokemon, pokemon.getAbility());
 			}
 		},
+		onNegateImmunity(pokemon, type) {
+			if (type === 'Electric' && this.activePokemon?.hasAbility('teravolt') && this.activeMove?.type === 'Electric') {
+				return false;
+			}
+		},
 		onTryMove(source, target, move) {
 			if (this.dex.countsAs('Moves', move.id, 'focuspunch')) {
 				this.add('-fail', source);
@@ -1424,13 +1506,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (source.hasAbility('transistor') && move.type === 'Electric') return this.chainModify(16, 13);
 		},
 		onModifySpA(spa, source, target, move) {
-			if (source.hasAbility('transistor') && move.type === 'Electric') this.chainModify(16, 13);
-			if (source.hasAbility(['plus', 'minus']) && !source.allies().some(ally => ally.hasAbility(['plus', 'minus']))) {
-				this.chainModify(1.5);
-			}
-		},
-		onModifySpe(spe, pokemon) {
-			if (pokemon.hasAbility('steadfast')) return this.chainModify(1.5);
+			if (source.hasAbility('transistor') && move.type === 'Electric') return this.chainModify(16, 13);
 		},
 		onModifyMove(move) {
 			if (this.dex.countsAs('Moves', move.id, 'paraboliccharge')) move.drain = [3, 4];
@@ -1464,9 +1540,6 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onAfterMove(source, target, move) {
 			if (this.lastSuccessfulMoveThisTurn !== move.id) return;
-			if (this.dex.countsAs('Moves', move.id, 'magnetrise') && source.volatiles['magnetrise']) {
-				source.volatiles['magnetrise'].duration = 8;
-			}
 			if (this.dex.countsAs('Moves', move.id, 'electrify') && target?.hp && target.setType('Electric')) {
 				this.add('-start', target, 'typechange', 'Electric');
 			}
@@ -1555,20 +1628,6 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				return this.chainModify(1.5);
 			}
 		},
-		onSetStatus(status, target, source, effect) {
-			if (!target.hasAbility('leafguard') || this.activeMove?.ignoreAbility ||
-				['sunnyday', 'desolateland'].includes(target.effectiveWeather())) {
-				return;
-			}
-			if ((effect as Move)?.status) this.add('-immune', target, '[from] ability: Leaf Guard');
-			return false;
-		},
-		onTryAddVolatile(status, target) {
-			if (status.id === 'yawn' && target.hasAbility('leafguard') && !this.activeMove?.ignoreAbility) {
-				this.add('-immune', target, '[from] ability: Leaf Guard');
-				return null;
-			}
-		},
 		onChangeBoost(boost, target, source, effect) {
 			if (effect?.id !== 'cottondown') return;
 			let stat: BoostID;
@@ -1593,14 +1652,6 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				};
 			}
 		},
-		onChargeMovePriority: 1,
-		onChargeMove(pokemon, target, move) {
-			if (this.dex.countsAs('Moves', move.id, 'razorwind')) {
-				this.attrLastMove('[still]');
-				this.addMove('-anim', pokemon, move.name, target);
-				return false;
-			}
-		},
 		onAfterMove(source, target, move) {
 			if (this.dex.countsAs('Moves', move.id, 'worryseed') && this.lastSuccessfulMoveThisTurn === move.id && target?.hp) {
 				this.boost({ atk: -1 }, target, source, move);
@@ -1608,7 +1659,6 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onTryHealPriority: 1,
 		onTryHeal(damage, target, source, effect) {
-			if (effect?.id === 'ingrain') return damage * 2;
 			if (effect?.id === 'leechseed') return Math.round(damage * 1.3);
 			if (effect?.effectType === 'Move' && this.dex.countsAs('Moves', effect.id, 'synthesis')) {
 				return this.modify(target.maxhp, 0.75);
@@ -1706,12 +1756,6 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onModifySpD(spd, target) {
 			if (target.hasType('Fairy')) return this.chainModify(1.5);
-		},
-		onModifyDamage(damage, source, target, move) {
-			if (move.type === 'Poison' && !move.ignoreAbility &&
-				target.alliesAndSelf().some(ally => ally.hasAbility('pastelveil'))) {
-				return this.chainModify(0.5);
-			}
 		},
 		onChangeBoost(boost, target, source, effect) {
 			if (effect?.id === 'soulheart') boost.spd = 1;
@@ -3023,6 +3067,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onBasePower(basePower, source, target, move) {
 			if (move.typeChangerBoosted?.id === 'galvanize') this.chainModify(5, 3);
 			if (move.type !== 'Electric') return;
+			if (source.isGrounded() && !source.isSemiInvulnerable() && this.field.isTerrain('electricterrain')) {
+				this.chainModify([4096, 5325]);
+			}
 			const roll = this.formatData.roll % CIRCUIT_ROLLS.length;
 			this.formatData.roll = (roll + 1) % CIRCUIT_ROLLS.length;
 			this.add('-message', ["Bzzt.", "Bzzapp!", "Bzt...", "Bzap!", "BZZZAPP!"][roll]);
@@ -5257,12 +5304,6 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.chainModify([4096, 5325]);
 			}
 		},
-		onModifyAtk(atk, source) {
-			if (source.hasAbility('purepower')) return this.chainModify(0.5);
-		},
-		onModifySpA(spa, source) {
-			if (source.hasAbility('purepower')) return this.chainModify(2);
-		},
 		onModifySpe(spe, pokemon) {
 			if (pokemon.hasAbility('telepathy')) return this.chainModify(2);
 		},
@@ -5413,7 +5454,12 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.field.pseudoWeather[status.id].duration = this.random(3, 9);
 			}
 		},
-		onWeatherChange() {
+		onWeatherChange(target) {
+			if (this.effectState.flooded && !this.field.isWeather('primordialsea')) {
+				const rule = this.dex.conditions.get('rejuvenationfields');
+				this.singleEvent('BreakField', rule, this.field.pseudoWeather[rule.id], target);
+				return;
+			}
 			if (!this.field.weatherState.duration || this.effectState.weather === this.field.weatherState) return;
 			this.effectState.weather = this.field.weatherState;
 			this.field.weatherState.duration = this.random(3, 9);
@@ -6890,6 +6936,8 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (!this.field.isWeather('primordialsea')) return;
 			this.add('-message', "The salt world was flooded!");
 			this.field.addPseudoWeather('dimensionalfield', source);
+			this.field.pseudoWeather['rejuvenationfields'].backup = 'deuxfinalis';
+			this.field.pseudoWeather['dimensionalfield'].flooded = true;
 		},
 		onEffectiveness(typeMod, target, type, move) {
 			if (move.type === 'Fairy') return 0;
