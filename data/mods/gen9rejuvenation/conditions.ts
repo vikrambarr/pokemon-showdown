@@ -6,6 +6,7 @@ declare module '../../../sim/dex-conditions' {
 			this: Battle, species: Species, target?: Pokemon, source?: Pokemon, effect?: Effect
 		) => Species | void;
 		readonly onEntry?: (this: Battle, pokemon: Pokemon) => void;
+		readonly onChargeMovePriority?: number;
 	}
 	interface Condition {
 		mimicry?: string;
@@ -618,7 +619,93 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				'gravity', 'ingrain', 'thousandarrows', 'smackdown', 'gravapple',
 			],
 		},
-		isNonstandard: 'Unobtainable',
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('bigpecks')) this.boost({ def: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility(['levitate', 'eelevate'])) this.boost({ spe: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility('cloudnine') && this.field.weather) {
+				this.add('-activate', pokemon, 'ability: Cloud Nine');
+				this.field.clearWeather();
+			}
+		},
+		onSwitchInPriority: 1,
+		onSwitchIn(pokemon) {
+			for (const hazard of ['spikes', 'toxicspikes', 'stickyweb']) pokemon.side.removeSideCondition(hazard);
+		},
+		onSetWeather(target, source, weather) {
+			if (this.getAllActive().some(pokemon => pokemon.hasAbility('cloudnine'))) return false;
+		},
+		onWeatherChange() {
+			if (this.field.weatherState.duration === 5) this.field.weatherState.duration = 8;
+		},
+		onSideConditionStart(side, source, condition) {
+			if (condition.id !== 'tailwind') return;
+			side.sideConditions['tailwind'].duration = 8;
+			if (this.field.setWeather('deltastream', source)) this.field.weatherState.duration = 8;
+		},
+		onBasePower(basePower, source, target, move) {
+			if (move.typeChangerBoosted?.id === 'aerilate') this.chainModify(1.25);
+		},
+		onModifyAtk(atk, source) {
+			if (source.hasAbility('longreach')) this.chainModify(1.5);
+		},
+		onModifySpA(atk, source) {
+			if (source.hasAbility('longreach')) this.chainModify(1.5);
+		},
+		onModifyPriority(priority, source, target, move) {
+			if (move.type === 'Flying' && source.hasAbility('galewings') && source.hp < source.maxhp) return priority + 1;
+		},
+		onModifyType(move, pokemon) {
+			if (this.dex.countsAs('Moves', move.id, 'weatherball') && pokemon.effectiveWeather() === 'deltastream') {
+				move.type = 'Flying';
+			}
+		},
+		onModifyMove(move, pokemon) {
+			if (this.dex.countsAs('Moves', move.id, 'weatherball') && pokemon.effectiveWeather() === 'deltastream') {
+				move.basePower *= 2;
+			}
+		},
+		onNegateImmunity(pokemon, type) {
+			if (type === 'Ground' && this.activeMove &&
+				(this.dex.countsAs('Moves', this.activeMove.id, 'bonemerang') || this.activePokemon?.hasAbility('longreach'))) {
+				return false;
+			}
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			if (move.category === 'Status') return;
+			if (type === 'Flying' &&
+				(this.dex.countsAs('Moves', move.id, 'bonemerang') || this.activePokemon?.hasAbility('longreach'))) {
+				return 1;
+			}
+			if (this.dex.countsAs('Moves', move.id, 'flyingpress')) {
+				return typeMod + Math.max(0, -this.dex.getEffectiveness('Flying', type));
+			}
+		},
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, ['razorwind', 'skyattack', 'fly', 'bounce'])) {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
+		},
+		onTryHit(target, source, move) {
+			const lastMove = target.lastMove;
+			if (this.dex.countsAs('Moves', move.id, 'mirrormove') && lastMove?.flags['mirror'] &&
+				!lastMove.isZ && !lastMove.isMax) {
+				this.boost({ atk: 1, spa: 1, spe: 1 }, source, source, move);
+			}
+		},
+		onSetStatus(status, target, source, effect) {
+			if (status.id !== 'slp' || !target.hasAbility('earlybird') || this.suppressingAbility(target)) return;
+			if ((effect as Move)?.status) this.add('-immune', target, '[from] ability: Early Bird');
+			return false;
+		},
+		onTryAddVolatile(status, target) {
+			if (status.id === 'yawn' && target.hasAbility('earlybird') && !this.suppressingAbility(target)) {
+				this.add('-immune', target, '[from] ability: Early Bird');
+				return null;
+			}
+		},
 	},
 	volcanictop: {
 		name: "Volcanic Top",

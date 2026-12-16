@@ -808,6 +808,113 @@ describe('Rejuvenation fields', () => {
 		});
 	});
 
+	describe('Sky Field', () => {
+		it('should clear grounded hazards on switch-in, and raise Big Pecks and Levitate on entry', () => {
+			createBattle(['Initial Field = Sky Field'], [
+				[
+					{ species: 'Pidgeot', ability: 'bigpecks', moves: ['roost'] },
+					{ species: 'Blissey', moves: ['softboiled'] },
+					{ species: 'Bronzong', ability: 'levitate', moves: ['rest'] },
+				],
+				[{ species: 'Charizard', moves: ['roost'] }],
+			]);
+			assert.equal(battle.p1.active[0].boosts.def, 1);
+			for (const hazard of ['spikes', 'toxicspikes', 'stickyweb', 'stealthrock']) {
+				battle.p1.addSideCondition(hazard, 'debug');
+			}
+			battle.makeChoices('switch 2', 'move roost');
+			const blissey = battle.p1.active[0];
+			assert.deepEqual(Object.keys(battle.p1.sideConditions), ['stealthrock']);
+			assert.equal(blissey.status, '');
+			assert.equal(blissey.boosts.spe, 0);
+			assert.equal(blissey.maxhp - blissey.hp, Math.floor(blissey.maxhp / 8));
+			battle.makeChoices('switch 3', 'move roost');
+			assert.equal(battle.p1.active[0].boosts.spe, 1);
+		});
+
+		it('should lengthen weather and Tailwind, and let Cloud Nine block and end weather', () => {
+			createBattle(['Initial Field = Sky Field'], [
+				[{ species: 'Pidgeot', moves: ['tailwind', 'sunnyday'] }],
+				[{ species: 'Charizard', moves: ['raindance'] }, { species: 'Golduck', ability: 'cloudnine', moves: ['calmmind'] }],
+			]);
+			battle.makeChoices('move tailwind', 'move raindance');
+			assert.equal(battle.p1.sideConditions['tailwind'].duration, 7);
+			assert.equal(battle.field.weather, 'raindance');
+			assert.equal(battle.field.weatherState.duration, 7);
+			battle.makeChoices('move sunnyday', 'switch 2');
+			assert.equal(battle.field.weather, '');
+			assert(battle.log.includes('|-activate|p2a: Golduck|ability: Cloud Nine'));
+			battle.field.clearWeather();
+			battle.makeChoices('move sunnyday', 'move calmmind');
+			assert.equal(battle.field.weather, '');
+		});
+
+		it('should give Weather Ball Flying in strong winds, and power up Aerilate, Long Reach and Gale Wings', () => {
+			createBattle(['Initial Field = Sky Field'], [
+				[{ species: 'Talonflame', ability: 'galewings', moves: ['weatherball', 'return', 'tailwind', 'roost'] }],
+				[{ species: 'Skarmory', moves: ['sleeptalk'] }],
+			]);
+			battle.makeChoices('move tailwind', 'move sleeptalk');
+			const weatherBall = record('ModifyMove', move => move.id === 'weatherball' && [move.type, move.basePower]);
+			battle.makeChoices('move weatherball', 'move sleeptalk');
+			assert.deepEqual(weatherBall.find(Boolean), ['Flying', 100]);
+			const talonflame = battle.p1.active[0];
+			talonflame.hp = 1;
+			const priority = record('ModifyPriority', (priority, source, target, move) => move.id === 'roost' && priority);
+			battle.makeChoices('move roost', 'move sleeptalk');
+			assert.equal(priority.find(Number.isInteger), 1);
+			talonflame.setAbility('aerilate');
+			const basePower = record('BasePower');
+			battle.makeChoices('move return', 'move sleeptalk');
+			close(basePower[0], 2.25);
+			talonflame.setAbility('longreach');
+			const attack = record('ModifyAtk');
+			battle.makeChoices('move return', 'move sleeptalk');
+			close(attack[0], 1.5);
+		});
+
+		it('should make Bonemerang and Long Reach super effective on Flying, and Flying Press ignore Flying resists', () => {
+			createBattle(['Initial Field = Sky Field'], [
+				[
+					{ species: 'Marowak', moves: ['bonemerang'] },
+					{ species: 'Decidueye', ability: 'longreach', moves: ['leafage'] },
+					{ species: 'Hawlucha', moves: ['flyingpress'] },
+				],
+				[
+					{ species: 'Togekiss', ability: 'shellarmor', moves: ['calmmind'] },
+					{ species: 'Magnezone', ability: 'shellarmor', moves: ['calmmind'] },
+				],
+			], { forceRandomChance: true });
+			battle.makeChoices('move bonemerang', 'move calmmind');
+			assert(battle.log.some(line => line.startsWith('|-supereffective|p2a: Togekiss')));
+			full(battle.p2.active[0]);
+			battle.makeChoices('switch 2', 'move calmmind');
+			battle.makeChoices('move leafage', 'move calmmind');
+			assert.equal(battle.log.filter(line => line.startsWith('|-supereffective|p2a: Togekiss')).length, 3);
+			battle.makeChoices('switch 3', 'switch 2');
+			battle.makeChoices('move flyingpress', 'move calmmind');
+			assert(battle.log.some(line => line.startsWith('|-supereffective|p2a: Magnezone')));
+		});
+
+		it('should make charge moves take one turn, Mirror Move raise attacks and Speed, and Early Bird block sleep', () => {
+			createBattle(['Initial Field = Sky Field'], [
+				[{ species: 'Pidgeot', item: 'powerherb', moves: ['fly', 'mirrormove', 'spore'] }],
+				[{ species: 'Dodrio', ability: 'earlybird', moves: ['peck'] }],
+			]);
+			const dodrio = battle.p2.active[0];
+			battle.makeChoices('move fly', 'move peck');
+			assert.false.fullHP(dodrio);
+			assert.equal(battle.p1.active[0].item, 'powerherb');
+			assert.false(battle.p1.active[0].volatiles['fly']);
+			full(dodrio);
+			battle.makeChoices('move mirrormove', 'move peck');
+			assert.deepEqual(battle.p1.active[0].boosts, { atk: 1, def: 0, spa: 1, spd: 0, spe: 1, accuracy: 0, evasion: 0 });
+			battle.makeChoices('move spore', 'move peck');
+			assert.equal(dodrio.status, '');
+			assert(battle.log.includes('|-immune|p2a: Dodrio|[from] ability: Early Bird'));
+		});
+	});
+
 	describe('Dark Crystal Cavern', () => {
 		it('should raise Dark and Ghost defenses and Prism Armor, and shield Shadow Shield from super effective hits', () => {
 			createBattle(['Initial Field = Dark Crystal Cavern'], [
