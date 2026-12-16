@@ -141,7 +141,8 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 		onFieldResidual() {
 			const state = this.field.pseudoWeather[this.effectState.field];
 			if (!state?.temp || --state.temp) return;
-			this.add('-message', this.dex.conditions.get(state.id).endMessage || "The terrain returned to normal.");
+			this.add('-message', this.dex.conditions.get(state.id).endMessage ||
+			this.dex.conditions.get(this.effectState.backup).returnMessage || "The terrain returned to normal.");
 			this.singleEvent('BreakField', this.effect, this.effectState, state.source);
 		},
 		onTryMove(source, target, move) {

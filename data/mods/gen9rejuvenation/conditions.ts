@@ -17,6 +17,7 @@ declare module '../../../sim/dex-conditions' {
 	interface Condition {
 		mimicry?: string;
 		terrain?: string;
+		returnMessage?: string;
 		overlay?: {
 			damageMods?: { [multiplier: string]: string[] },
 			moveMessages?: { [message: string]: string[] },
@@ -340,6 +341,9 @@ const CONCERT_VENUE: import('../../../sim/dex-conditions').ModdedConditionData =
 			this.add('-message', "The crowd is booing!");
 			this.field.addPseudoWeather(`concertvenue${stage - 1}`, source);
 		}
+	},
+	onModifyCritRatio(critRatio, source) {
+		if (source.volatiles['dragoncheer']) return critRatio + 1;
 	},
 };
 
@@ -1466,6 +1470,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		fieldChange: { none: ['tectonicrage'] },
 		changeMessage: { "The hyper-charged terrain shorted out!": ['tectonicrage'] },
 		terrain: 'electricterrain',
+		returnMessage: "The field electrified again!",
 		endMessage: "The electricity disappeared from the battlefield.",
 		overlay: {
 			damageMods: {
@@ -1550,7 +1555,16 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.add('-start', target, 'typechange', 'Electric');
 			}
 		},
+		onSwitchIn(pokemon) {
+			const spikes = pokemon.side.sideConditions['spikes'];
+			if (spikes && !pokemon.isGrounded() && !pokemon.hasItem('heavydutyboots')) {
+				this.damage([0, 3, 4, 6][spikes.layers] * pokemon.maxhp / 24, pokemon, null, this.dex.conditions.get('spikes'));
+			}
+		},
 		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'spikes') {
+				return this.dex.getImmunity('Electric', target) && damage * 2 ** this.dex.getEffectiveness('Electric', target);
+			}
 			const trap = target.volatiles['partiallytrapped'];
 			if (effect?.id === 'partiallytrapped' && this.dex.countsAs('Moves', trap.sourceEffect.id, 'thundercage')) {
 				return target.baseMaxhp / (trap.boundDivisor === 8 ? 6 : 4);
@@ -2437,6 +2451,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (source.hasAbility('corrosion')) return this.chainModify(1.5);
 		},
 		onBasePower(basePower, source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'mistyexplosion') && source.isGrounded()) this.chainModify(1.5);
 			if (source.hasAbility('toxicboost') && !['psn', 'tox'].includes(source.status) && move.category === 'Physical') {
 				this.chainModify(1.5);
 			}
@@ -3079,8 +3094,8 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (source.isGrounded() && !source.isSemiInvulnerable() && this.field.isTerrain('electricterrain')) {
 				this.chainModify([4096, 5325]);
 			}
-			const roll = this.formatData.roll % CIRCUIT_ROLLS.length;
-			this.formatData.roll = (roll + 1) % CIRCUIT_ROLLS.length;
+			const roll = this.field.isTerrain('electricterrain') ? 4 : this.formatData.roll % CIRCUIT_ROLLS.length;
+			this.formatData.roll = (this.formatData.roll + 1) % CIRCUIT_ROLLS.length;
 			this.add('-message', ["Bzzt.", "Bzzapp!", "Bzt...", "Bzap!", "BZZZAPP!"][roll]);
 			return this.chainModify(CIRCUIT_ROLLS[roll]);
 		},
@@ -3091,8 +3106,8 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onChangeBoost(boost, target, source, effect) {
 			if (!['lightningrod', 'motordrive'].includes(effect?.id)) return;
-			const roll = this.formatData.roll % CIRCUIT_ROLLS.length;
-			this.formatData.roll = (roll + 1) % CIRCUIT_ROLLS.length;
+			const roll = this.field.isTerrain('electricterrain') ? 4 : this.formatData.roll % CIRCUIT_ROLLS.length;
+			this.formatData.roll = (this.formatData.roll + 1) % CIRCUIT_ROLLS.length;
 			const stat = effect.id === 'lightningrod' ? 'spa' : 'spe';
 			boost[stat] = [1, 2, 0, 1, 3][roll];
 			if (!boost[stat]) delete boost[stat];
@@ -3100,8 +3115,8 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onTryHealPriority: 1,
 		onTryHeal(damage, target, source, effect) {
 			if (effect?.id !== 'voltabsorb') return;
-			const roll = this.formatData.roll % CIRCUIT_ROLLS.length;
-			this.formatData.roll = (roll + 1) % CIRCUIT_ROLLS.length;
+			const roll = this.field.isTerrain('electricterrain') ? 4 : this.formatData.roll % CIRCUIT_ROLLS.length;
+			this.formatData.roll = (this.formatData.roll + 1) % CIRCUIT_ROLLS.length;
 			return target.baseMaxhp * CIRCUIT_ROLLS[roll] / 4;
 		},
 		onDamage(damage, target, source, effect) {
@@ -3243,6 +3258,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (['drain', 'leechseed', 'strengthsap'].includes(effect?.id) && source?.hasAbility('liquidooze')) return damage * 2;
 		},
 		onDamage(damage, target, source, effect) {
+			if (['spikes', 'stealthrock'].includes(effect?.id)) return false;
 			if (effect?.id === 'leechseed') return damage * 2;
 		},
 		onFieldResidualOrder: 2,
@@ -3299,6 +3315,12 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (pokemon.hasAbility('poisonheal') && !['psn', 'tox'].includes(pokemon.status) && pokemon.isGrounded()) {
 				this.heal(pokemon.baseMaxhp / 8, pokemon, pokemon, pokemon.getAbility());
 			}
+		},
+		onSetStatus(status, target, source, effect) {
+			if (effect?.id === 'toxicspikes') return false;
+		},
+		onTryBoost(boost, target, source, effect) {
+			if (effect?.id === 'stickyweb') delete boost.spe;
 		},
 	},
 	beach: {
@@ -4289,6 +4311,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			for (stat in boost) boost[stat]! *= 2;
 		},
 		onBasePower(basePower, source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'topsyturvy') && target.volatiles['minimize']) this.chainModify(2);
 			if (source.allies().some(ally => ally.hasAbility('powerspot'))) this.chainModify(15, 13);
 			if (!move.priority) return;
 			const message = move.priority > 0 ? "The intense pull slowed the attack..." : "Slow and heavy!";
@@ -4376,6 +4399,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (!pokemon.hasAbility('powerconstruct') || pokemon.m.forme === pokemon.species.id) return;
 			this.add('-message', `The Core's energy empowered ${pokemon.name}!`);
 			this.boost({ atk: 1, def: 1, spa: 1, spd: 1, spe: 1 }, pokemon, pokemon, pokemon.getAbility());
+		},
+		onAccuracy(accuracy, target, source, move) {
+			if (this.dex.countsAs('Moves', move.id, 'topsyturvy') && target.volatiles['minimize']) return true;
 		},
 	},
 	fairytalefield: {
@@ -5015,6 +5041,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 	newworld: {
 		name: "New World",
 		mimicry: 'Dark',
+		returnMessage: "The world broke apart again!",
 		introMessage: "From darkness, from stardust, From memories of eons past and visions yet to come...",
 		naturePower: 'spacialrend',
 		secretPower: { chance: 30, boosts: { atk: -1, def: -1, spa: -1, spd: -1, spe: -1 } },
@@ -6268,7 +6295,12 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			const best = stats.reduce((a, b) => target.storedStats[b] > target.storedStats[a] ? b : a);
 			this.boost({ [best]: 1 }, source, source);
 		},
+		onFractionalPriorityPriority: -1.5,
+		onFractionalPriority(priority, pokemon) {
+			if (pokemon.hasAbility('quickdraw') && priority > 0) pokemon.m.snipe = this.turn;
+		},
 		onModifyCritRatio(critRatio, source, target) {
+			if (source.m.snipe === this.turn) return 4;
 			if (target.hasAbility(['rattled', 'wimpout']) && !target.side.sideConditions['luckychant']) return 5;
 		},
 		onBasePower(basePower, source, target, move) {
@@ -6374,6 +6406,12 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			}
 		},
 		onTryHit(target, source, move) {
+			if (this.dex.countsAs('Moves', move.id, 'nightmare') && target.status !== 'slp' && !target.hasAbility('comatose') &&
+				!target.volatiles['nightmare'] && !target.volatiles['substitute']) {
+				target.volatiles['nightmare'] = this.initEffectState({ id: 'nightmare', target, source });
+				this.add('-start', target, 'Nightmare');
+				return null;
+			}
 			if (move.type === 'Fire' && target !== source && target.hasAbility('magmaarmor') && !this.suppressingAbility(target)) {
 				this.add('-immune', target, '[from] ability: Magma Armor');
 				return null;
@@ -6804,6 +6842,12 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onTryHeal(damage, target) {
 			if (damage < target.maxhp) return Math.floor(damage * 0.67);
 		},
+		onPrepareHit(source, target, move) {
+			const snatcher = this.getAllActive().find(pokemon => pokemon !== source && pokemon.volatiles['snatch']);
+			if (snatcher && move.flags['snatch'] && !move.isZ && !move.isMax && move.sourceEffect !== 'snatch') {
+				this.boost({ [this.sample(['atk', 'def', 'spa', 'spd', 'spe'])]: 2 }, snatcher, snatcher);
+			}
+		},
 	},
 	city: {
 		name: "City",
@@ -6960,6 +7004,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (source.hasAbility('darkaura')) return true;
 		},
 		onModifyDef(def, target, source) {
+			if (!target.hasAbility('swordofruin') && target.allies().some(ally => ally.hasAbility('swordofruin'))) {
+				this.chainModify(4, 3);
+			}
 			if (target.hasAbility('marvelscale') && !target.status) this.chainModify(1.5);
 			if ((target.hasType(['Dragon', 'Normal', 'Dark']) ||
 				target.hasAbility(['purifyingsalt', 'fairyaura', 'aurabreak', 'darkaura'])) &&
@@ -6969,6 +7016,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			}
 		},
 		onModifySpD(spd, target, source) {
+			if (!target.hasAbility('beadsofruin') && target.allies().some(ally => ally.hasAbility('beadsofruin'))) {
+				this.chainModify(4, 3);
+			}
 			if ((target.hasType(['Dragon', 'Normal', 'Dark']) ||
 				target.hasAbility(['purifyingsalt', 'fairyaura', 'aurabreak', 'darkaura'])) &&
 				!source?.hasAbility(['beadsofruin', 'swordofruin']) && !this.field.isWeather(['raindance', 'primordialsea']) &&
@@ -7056,6 +7106,19 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.heal(pokemon.baseMaxhp / 16, pokemon, pokemon, pokemon.getAbility());
 				this.add('-message', `${pokemon.name} repaired itself using the surrounding salt!`);
 			}
+		},
+		onModifyAtk(atk, source) {
+			if (!source.hasAbility('tabletsofruin') && source.allies().some(ally => ally.hasAbility('tabletsofruin'))) {
+				return this.chainModify(4, 3);
+			}
+		},
+		onModifySpA(spa, source) {
+			if (!source.hasAbility('vesselofruin') && source.allies().some(ally => ally.hasAbility('vesselofruin'))) {
+				return this.chainModify(4, 3);
+			}
+		},
+		onModifyCritRatio(critRatio, source) {
+			if (source.volatiles['dragoncheer']) return critRatio + 1;
 		},
 	},
 };
