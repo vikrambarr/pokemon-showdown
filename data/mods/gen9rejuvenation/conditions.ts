@@ -6148,7 +6148,60 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		typeConditions: { physical: ['Normal'] },
 		fieldChange: { backalley: ['thief', 'covet', 'pursuit'] },
 		changeMessage: { "The criminal ran into a backalley!": ['thief', 'covet', 'pursuit'] },
-		isNonstandard: 'Unobtainable',
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('earlybird')) {
+				this.add('-message', "The early bird catches the worm!");
+				this.boost({ atk: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility('bigpecks')) this.boost({ def: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility(['rattled', 'pickup'])) {
+				this.add('-message', pokemon.hasAbility('rattled') ? `The busy city is rattling ${pokemon.name}!` :
+					`${pokemon.name} is picking up speed!`);
+				this.boost({ spe: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility('cloudnine')) this.boost({ def: 1, spd: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility('frisk') && pokemon.foes().length) {
+				this.add('-message', "Just a routine inspection.");
+				for (const foe of pokemon.foes()) this.boost({ spd: -1 }, foe, pokemon, pokemon.getAbility());
+			}
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (effect?.id === 'competitive' && boost.spa) boost.spa = 3;
+			if (effect?.id === 'download') {
+				let stat: BoostID;
+				for (stat in boost) boost[stat]! *= 2;
+			}
+		},
+		onModifyAtk(atk, source) {
+			if (source.hasAbility('hustle')) return this.chainModify(7, 6);
+		},
+		onModifyAccuracy(accuracy, target, source, move) {
+			if (typeof accuracy === 'number' && source.hasAbility('hustle') && move.category === 'Physical') {
+				return this.chainModify(0.8375);
+			}
+		},
+		onModifyMovePriority: -2,
+		onModifyMove(move, pokemon) {
+			if (pokemon.hasAbility('stench') &&
+				!this.dex.moves.get(move.id).secondaries?.some(secondary => secondary.volatileStatus === 'flinch')) {
+				for (const secondary of move.secondaries || []) {
+					if (secondary.volatileStatus === 'flinch') secondary.chance = 20;
+				}
+			}
+			if (this.dex.countsAs('Moves', move.id, 'workup')) move.boosts = { atk: 2, spa: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'autotomize')) move.boosts = { spe: 3 };
+			if (this.dex.countsAs('Moves', move.id, 'smokescreen')) move.boosts = { accuracy: -2 };
+			if (this.dex.countsAs('Moves', move.id, 'shiftgear')) move.boosts = { atk: 2, spe: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'corrosivegas')) move.boosts = { atk: -1, def: -1, spa: -1, spd: -1, spe: -1 };
+			if (this.dex.countsAs('Moves', move.id, 'poisongas')) move.status = 'tox' as ID;
+			if (this.dex.countsAs('Moves', move.id, 'smog')) move.secondaries = [{ chance: 40, status: 'tox' }];
+		},
+		onAfterMove(source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'recycle') && this.lastSuccessfulMoveThisTurn === move.id && source.hp &&
+				this.boost({ [this.sample(['atk', 'def', 'spa', 'spd', 'spe'])]: 1 }, source, source, move)) {
+				this.add('-message', "Reduce, reuse, recycle!");
+			}
+		},
 	},
 	deuxfinalis: {
 		name: "Deux Finalis",
@@ -6189,6 +6242,129 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The legendary energy resonated with the attack!": ['Dragon'],
 		},
 		typeConditions: { special: ['Fairy'] },
-		isNonstandard: 'Unobtainable',
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('neutralizinggas')) {
+				for (const active of this.getAllActive()) active.clearBoosts();
+				this.add('-clearallboost');
+				this.add('-message', "All stat changes have been cleared!");
+			}
+			if (pokemon.hasAbility('rattled')) this.boost({ spe: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility('berserk')) this.boost({ spa: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility('angershell')) {
+				this.boost({ atk: 1, spa: 1, spe: 1, def: -1, spd: -1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility(['justified', 'angerpoint'])) this.boost({ atk: 1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility('pressure')) {
+				this.add('-message', `${pokemon.name} is exerting its pressure!`);
+				for (const foe of pokemon.foes()) this.boost({ def: -1, spd: -1 }, foe, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility(['unnerve', 'asoneglastrier', 'asonespectrier'])) {
+				for (const foe of pokemon.foes()) this.boost({ spe: -1 }, foe, pokemon, pokemon.getAbility());
+			}
+		},
+		onWeatherChange(target, source) {
+			if (!this.field.isWeather('primordialsea')) return;
+			this.add('-message', "The salt world was flooded!");
+			this.field.addPseudoWeather('dimensionalfield', source);
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			if (move.type === 'Fairy') return 0;
+			if (move.type === 'Ghost' && type === 'Rock') return -1;
+			if (target?.hasItem('souldew') && ['Latias', 'Latios'].includes(target.baseSpecies.baseSpecies) &&
+				['Ghost', 'Dark'].includes(move.type)) {
+				return type === target.getTypes()[0] ? -1 : 0;
+			}
+		},
+		onAccuracy(accuracy, target, source) {
+			if (source.hasAbility('darkaura')) return true;
+		},
+		onModifyDef(def, target, source) {
+			if (target.hasAbility('marvelscale') && !target.status) this.chainModify(1.5);
+			if ((target.hasType(['Dragon', 'Normal', 'Dark']) ||
+				target.hasAbility(['purifyingsalt', 'fairyaura', 'aurabreak', 'darkaura'])) &&
+				!source?.hasAbility(['beadsofruin', 'swordofruin']) && !this.field.isWeather(['raindance', 'primordialsea']) &&
+				!source?.alliesAndSelf().some(ally => ally.hasAbility('damp'))) {
+				this.chainModify(1.3);
+			}
+		},
+		onModifySpD(spd, target, source) {
+			if ((target.hasType(['Dragon', 'Normal', 'Dark']) ||
+				target.hasAbility(['purifyingsalt', 'fairyaura', 'aurabreak', 'darkaura'])) &&
+				!source?.hasAbility(['beadsofruin', 'swordofruin']) && !this.field.isWeather(['raindance', 'primordialsea']) &&
+				!source?.alliesAndSelf().some(ally => ally.hasAbility('damp'))) {
+				return this.chainModify(1.3);
+			}
+		},
+		onBasePower(basePower, source, target, move) {
+			if (source.allies().some(ally => ally.hasAbility('powerspot'))) this.chainModify(15, 13);
+			if (move.type === 'Normal' || (move.type === 'Water' && target.hp <= Math.floor(target.maxhp / 2)) ||
+				(move.type === 'Rock' && target.hasType(['Water', 'Steel']))) {
+				this.chainModify(1.5);
+			}
+			if ((this.dex.countsAs('Moves', move.id, 'smellingsalts') && target.status !== 'par') ||
+				(this.dex.countsAs('Moves', move.id, 'brine') && target.hp * 2 > target.maxhp)) {
+				this.chainModify(2);
+			}
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (effect?.id === 'soulheart') boost.atk = 1;
+			if (!['grimneigh', 'chillingneigh', 'asoneglastrier', 'asonespectrier'].includes(effect?.id)) return;
+			let stat: BoostID;
+			for (stat in boost) boost[stat]! *= 2;
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'scaleshot')) move.selfBoost = { boosts: { spe: 1 } };
+			if (this.dex.countsAs('Moves', move.id, 'clangingscales')) delete move.selfBoost;
+			if (this.dex.countsAs('Moves', move.id, 'clangoroussoul')) {
+				move.onTry = function (source) {
+					if (source.hp <= Math.floor(source.maxhp / 4) || source.maxhp === 1) return false;
+				};
+				move.onHit = function (pokemon) {
+					this.directDamage(Math.floor(pokemon.maxhp / 4));
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'purify')) {
+				move.onHit = function (target, source) {
+					const cured = target.cureStatus();
+					const healed = !!this.heal(Math.ceil(source.maxhp * 0.5), source);
+					if (cured) this.boost({ def: 1, spd: 1 }, source, source, move);
+					return cured || healed;
+				};
+			}
+		},
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, ['phantomforce', 'shadowforce'])) {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
+		},
+		onAfterMove(source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'luckychant') && this.lastSuccessfulMoveThisTurn === move.id) {
+				source.side.addSideCondition('mist', source, move);
+			}
+		},
+		onAfterMoveSecondarySelf(source, target, move) {
+			if (source.hasAbility('darkaura') && move.totalDamage && source.hp) {
+				this.heal(move.totalDamage / 3, source, source, source.getAbility());
+			}
+		},
+		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'saltcure') return target.baseMaxhp / (target.hasType(['Water', 'Steel']) ? 3 : 6);
+		},
+		onResidualOrder: 29,
+		onResidualSubOrder: 9,
+		onResidual(pokemon) {
+			if (pokemon.hp >= pokemon.maxhp) return;
+			if (pokemon.hasAbility('gluttony')) {
+				this.heal(pokemon.baseMaxhp / 16, pokemon, pokemon, pokemon.getAbility());
+				this.add('-message', `${pokemon.name} started devouring its surroundings!`);
+			}
+			if (pokemon.hasAbility('purifyingsalt')) {
+				this.heal(pokemon.baseMaxhp / 16, pokemon, pokemon, pokemon.getAbility());
+				this.add('-message', `${pokemon.name} repaired itself using the surrounding salt!`);
+			}
+		},
 	},
 };
