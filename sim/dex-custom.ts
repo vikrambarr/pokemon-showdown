@@ -185,6 +185,11 @@ function resolveEffects(parent: ModdedDex, effects: NonNullable<DexLayer['effect
 				effect.name ||= id;
 				effect.gen = parent.gen;
 				if (base) effect.countsAs = baseid;
+				const descs = base && (parent.loadTextData() as AnyObject)[table]?.[baseid];
+				if (descs && effect.desc === undefined && effect.shortDesc === undefined) {
+					effect.desc = descs.desc;
+					effect.shortDesc = descs.shortDesc;
+				}
 			}
 			data[table][id] = effect;
 			resolved.push([table, id, effect, edit]);
