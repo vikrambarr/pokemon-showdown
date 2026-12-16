@@ -429,7 +429,7 @@ function reregister() {
 }
 
 export function laddered(loaded: LoadedDex, data: FormatData) {
-	return loaded.row.visibility === 'public' && !data.debug;
+	return (loaded.row.official || loaded.row.unlimited) && loaded.row.visibility === 'public' && !data.debug;
 }
 
 function formatData(loaded: LoadedDex, data: FormatData, formatid: ID): FormatData {
