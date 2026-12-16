@@ -1968,4 +1968,19 @@ describe('Rejuvenation fields', () => {
 			assert(battle.p2.active[0].hp < battle.p2.active[0].maxhp);
 		});
 	});
+
+	describe('Fixed fields', () => {
+		it('should stop terrains and pledge fields on Underwater', () => {
+			createBattle(['Initial Field = Underwater'], [
+				[{ species: 'Blastoise', moves: ['electricterrain', 'waterpledge', 'grasspledge'] }],
+				[{ species: 'Blissey', moves: ['sleeptalk'] }],
+			]);
+			battle.makeChoices('move electricterrain', 'move sleeptalk');
+			assert.equal(battle.field.terrain, '');
+			battle.makeChoices('move waterpledge', 'move sleeptalk');
+			battle.makeChoices('move grasspledge', 'move sleeptalk');
+			assert.deepEqual(fields(), ['underwater']);
+			assert(messages().includes('The terrain disappeared in the water!'));
+		});
+	});
 });
