@@ -50,13 +50,13 @@ const dexes = {};
 globalThis.onmessage = function (event) {
 	const {hash, layers, rules, query} = event.data;
 	for (const id in layers) files['dex-data/' + id + '.json'] = layers[id];
-	let result;
+	let result = {rqid: query ? query.rqid : 0};
 	try {
 		const dex = dexes[hash] || (dexes[hash] = buildDex({hash, sandbox: true}));
 		const ruleset = (rules || []).filter(rule => Dex.formats.get(rule).exists);
-		result = tooltipValues(query, buildFormat(dex, {name: 'Tooltips', gameType: query.gameType, ruleset}));
+		if (query) result = tooltipValues(query, buildFormat(dex, {name: 'Tooltips', gameType: query.gameType, ruleset}));
 	} catch (e) {
-		result = {rqid: query.rqid, error: String(e && e.message)};
+		result.error = String(e && e.message);
 	}
 	postMessage(result);
 };
