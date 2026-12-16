@@ -6,6 +6,7 @@ declare module '../../../sim/dex-conditions' {
 			this: Battle, species: Species, target?: Pokemon, source?: Pokemon, effect?: Effect
 		) => Species | void;
 		readonly onEntry?: (this: Battle, pokemon: Pokemon) => void;
+		readonly onMimicry?: (this: Battle, type: string, pokemon: Pokemon) => string;
 		readonly onChargeMovePriority?: number;
 	}
 	interface Condition {
@@ -473,6 +474,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onEntry(pokemon) {
 			if (pokemon.hasAbility('teraformzero')) this.boost({ spa: 1 }, pokemon, pokemon, pokemon.getAbility());
+		},
+		onMimicry(type, pokemon) {
+			type = CRYSTAL_ROLLS[this.formatData.roll];
+			if (pokemon.getTypes().join() !== type) this.formatData.roll = (this.formatData.roll + 1) % CRYSTAL_ROLLS.length;
+			return type;
+		},
+		onResidual(pokemon) {
+			this.runEvent('TerrainChange', pokemon);
 		},
 		onModifyDef(def, target) {
 			if (target.hasAbility('prismarmor')) this.chainModify(1.33);

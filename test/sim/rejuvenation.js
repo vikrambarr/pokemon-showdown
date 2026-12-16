@@ -1206,6 +1206,51 @@ describe('Rejuvenation fields', () => {
 		});
 	});
 
+	describe('Mimicry', () => {
+		it('should take the field\'s type, a terrain\'s type over it, and the new field\'s type after a change', () => {
+			createBattle(['Initial Field = Dark Crystal Cavern'], [
+				[{ species: 'Stunfisk-Galar', ability: 'mimicry', moves: ['electricterrain', 'earthquake', 'sleeptalk'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			const stunfisk = battle.p1.active[0];
+			assert.deepEqual(stunfisk.getTypes(), ['Dark']);
+			battle.makeChoices('move electricterrain', 'move softboiled');
+			assert.deepEqual(stunfisk.getTypes(), ['Electric']);
+			for (let turn = 2; turn <= 5; turn++) battle.makeChoices('move sleeptalk', 'move softboiled');
+			assert.deepEqual(stunfisk.getTypes(), ['Dark']);
+			battle.makeChoices('move earthquake', 'move softboiled');
+			assert.deepEqual(fields(), ['cave']);
+			assert.deepEqual(stunfisk.getTypes(), ['Rock']);
+			assert(battle.log.includes('|-start|p1a: Stunfisk|typechange|Rock|[from] ability: Mimicry'));
+		});
+
+		it('should return to its own types when the field is broken', () => {
+			createBattle(['Initial Field = Misty Terrain Field'], [
+				[{ species: 'Stunfisk-Galar', ability: 'mimicry', moves: ['defog'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			const stunfisk = battle.p1.active[0];
+			assert.deepEqual(stunfisk.getTypes(), ['Fairy']);
+			battle.makeChoices('move defog', 'move softboiled');
+			assert.deepEqual(fields(), []);
+			assert.deepEqual(stunfisk.getTypes(), ['Ground', 'Steel']);
+		});
+
+		it('should follow the Crystal Cavern roll each turn', () => {
+			createBattle(['Initial Field = Crystal Cavern'], [
+				[{ species: 'Stunfisk-Galar', ability: 'mimicry', moves: ['sleeptalk'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			const stunfisk = battle.p1.active[0];
+			assert.deepEqual(stunfisk.getTypes(), ['Fire']);
+			battle.makeChoices('move sleeptalk', 'move softboiled');
+			assert.deepEqual(stunfisk.getTypes(), ['Water']);
+			battle.makeChoices('move sleeptalk', 'move softboiled');
+			assert.deepEqual(stunfisk.getTypes(), ['Grass']);
+			assert.equal(battle.formatData.roll, 3);
+		});
+	});
+
 	describe('Dark Crystal Cavern', () => {
 		it('should raise Dark and Ghost defenses and Prism Armor, and shield Shadow Shield from super effective hits', () => {
 			createBattle(['Initial Field = Dark Crystal Cavern'], [

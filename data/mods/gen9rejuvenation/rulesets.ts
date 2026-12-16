@@ -3,6 +3,7 @@ import type { FieldEventMethods } from '../../../sim/dex-conditions';
 declare module '../../../sim/dex-formats' {
 	interface FormatData extends FieldEventMethods {
 		onPseudoWeatherChangePriority?: number;
+		onTerrainChangePriority?: number;
 	}
 }
 
@@ -47,10 +48,23 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			this.effectState.field = status.id;
 			this.add('-fieldstart', status.name, '[silent]');
 			for (const pokemon of this.getAllActive()) this.singleEvent('Entry', status, state, pokemon);
+			this.eachEvent('TerrainChange');
 		},
+		onSwitchInPriority: -2,
 		onSwitchIn(pokemon) {
 			const field = this.dex.conditions.get(this.effectState.field);
 			this.singleEvent('Entry', field, this.field.pseudoWeather[field.id], pokemon);
+			this.runEvent('TerrainChange', pokemon);
+		},
+		onTerrainChangePriority: 1,
+		onTerrainChange(pokemon) {
+			const field = this.dex.conditions.get(this.effectState.field);
+			if (this.field.terrain || !field.mimicry || !pokemon.hasAbility('mimicry')) return;
+			const type = this.singleEvent('Mimicry', field, this.field.pseudoWeather[field.id], pokemon, null, null, field.mimicry);
+			if (pokemon.getTypes().join() !== type && pokemon.setType(type)) {
+				this.add('-start', pokemon, 'typechange', type, '[from] ability: Mimicry');
+			}
+			return false;
 		},
 		onFieldResidualOrder: 27,
 		onFieldResidualSubOrder: 6,
@@ -64,6 +78,7 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 				this.effectState.field = '';
 				this.add('-fieldend', this.dex.conditions.get(state.id).name, '[silent]');
 				this.field.removePseudoWeather(state.id);
+				this.eachEvent('TerrainChange');
 			}
 		},
 		onTryMove(source, target, move) {
@@ -194,6 +209,7 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 				this.effectState.field = '';
 				this.add('-fieldend', field.name, '[silent]');
 				this.field.removePseudoWeather(field.id);
+				this.eachEvent('TerrainChange');
 			}
 		},
 	},
