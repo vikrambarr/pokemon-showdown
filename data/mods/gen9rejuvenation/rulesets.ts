@@ -33,6 +33,10 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 		onPseudoWeatherChange(target, source, status) {
 			if (!status.mimicry) return;
 			const state = this.field.pseudoWeather[status.id];
+			if (this.effectState.temp) {
+				state.temp = this.effectState.temp;
+				this.effectState.temp = 0;
+			}
 			const old = this.field.pseudoWeather[this.effectState.field];
 			if (old) {
 				if (status.id === this.effectState.backup) {
@@ -210,6 +214,39 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 				this.add('-fieldend', field.name, '[silent]');
 				this.field.removePseudoWeather(field.id);
 				this.eachEvent('TerrainChange');
+			}
+		},
+		onAfterMoveSecondarySelf(source, target, move) {
+			const pledge = ['firepledge', 'grasspledge', 'waterpledge'].find(id => this.dex.countsAs('Moves', move.id, id));
+			if (!pledge) return;
+			const previous = this.effectState.pledge;
+			this.effectState.pledge = pledge;
+			if (!previous || previous === pledge) {
+				this.add('-message', `The ${this.dex.moves.get(pledge).name} lingers in the air...`);
+				return;
+			}
+			const pair = [previous, pledge];
+			const change = !pair.includes('firepledge') ? 'swampfield' :
+				!pair.includes('grasspledge') ? 'rainbowfield' : 'volcanicfield';
+			const duration = source.hasItem('amplifieldrock') ? 7 : 4;
+			const state = this.field.pseudoWeather[change];
+			if (!state) {
+				this.add('-message', {
+					swampfield: "The pledges combined and formed a swamp!",
+					rainbowfield: "The pledges combined to form a rainbow!",
+					volcanicfield: "The pledges combined and set the field ablaze!",
+				}[change]);
+				this.effectState.temp = duration;
+				this.field.addPseudoWeather(change, source, move);
+			} else if (!state.temp) {
+				this.add('-message', "The pledges combined!");
+			} else {
+				this.add('-message', {
+					swampfield: "The pledges combined and reinforced the swamp!",
+					rainbowfield: "The pledges combined to refresh the rainbow!",
+					volcanicfield: "The pledges combined and fanned the flames!",
+				}[change]);
+				state.temp = Math.max(state.temp, duration);
 			}
 		},
 	},

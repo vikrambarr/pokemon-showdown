@@ -1206,6 +1206,30 @@ describe('Rejuvenation fields', () => {
 		});
 	});
 
+	describe('Pledges', () => {
+		it('should combine two different pledges into a temporary field, and fan it with another', () => {
+			createBattle(['Initial Field = Mountain'], [
+				[{ species: 'Blissey', moves: ['firepledge', 'grasspledge', 'waterpledge', 'softboiled'] }],
+				[{ species: 'Chansey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move firepledge', 'move softboiled');
+			assert(messages().includes('The Fire Pledge lingers in the air...'));
+			assert.deepEqual(fields(), ['mountain']);
+			battle.makeChoices('move grasspledge', 'move softboiled');
+			assert(messages().includes('The pledges combined and set the field ablaze!'));
+			assert.deepEqual(fields(), ['volcanicfield']);
+			battle.makeChoices('move firepledge', 'move softboiled');
+			assert(messages().includes('The pledges combined and fanned the flames!'));
+			for (let turn = 4; turn <= 5; turn++) battle.makeChoices('move softboiled', 'move softboiled');
+			assert.deepEqual(fields(), ['volcanicfield']);
+			battle.makeChoices('move softboiled', 'move softboiled');
+			assert.deepEqual(fields(), ['mountain']);
+			battle.makeChoices('move waterpledge', 'move softboiled');
+			assert(messages().includes('The pledges combined to form a rainbow!'));
+			assert.deepEqual(fields(), ['rainbowfield']);
+		});
+	});
+
 	describe('Mimicry', () => {
 		it('should take the field\'s type, a terrain\'s type over it, and the new field\'s type after a change', () => {
 			createBattle(['Initial Field = Dark Crystal Cavern'], [
