@@ -27,7 +27,7 @@ function conditions(dex: ModdedDex) {
 
 function matchups(input: unknown, field: string, types: Map<string, string>, dex: ModdedDex, attacking: boolean) {
 	if (!isObject(input)) {
-		throw new Chat.ErrorMessage(`"${field}" must map types to multipliers, like {"Fire": 0.5}.`);
+		throw new Chat.ErrorMessage(`"${field}" must map types to multipliers.`);
 	}
 	const extra = attacking ? [] : conditions(dex);
 	const result: AnyObject = {};
@@ -35,11 +35,11 @@ function matchups(input: unknown, field: string, types: Map<string, string>, dex
 		const value = input[key];
 		const name = types.get(toID(key)) || extra.find(other => toID(other) === toID(key));
 		if (!name) {
-			throw new Chat.ErrorMessage(`"${key}" (${field}) isn't a type${extra.length ? ` or one of: ${extra.join(', ')}` : ''}.`);
+			throw new Chat.ErrorMessage(`"${key}" (${field}) is not a valid type.`);
 		}
 		const allowed = types.get(toID(name)) === name ? [0, 0.5, 1, 2] : [0, 1];
 		if (value !== null && !allowed.includes(value)) {
-			throw new Chat.ErrorMessage(`"${field}.${name}" must be one of: ${allowed.join(', ')}, or null to undo it.`);
+			throw new Chat.ErrorMessage(`"${field}.${name}" must be one of: ${allowed.join(', ')}, or null.`);
 		}
 		result[name] = value;
 	}
@@ -52,7 +52,7 @@ export function validateType(input: AnyObject, dex: ModdedDex, entries: Map<ID, 
 	const name = built.data.TypeChart[id] ? typeName(id, built.data) : typed;
 	for (const key in input) {
 		if (!['name', 'damageTaken', 'attacks', 'removed'].includes(key)) {
-			throw new Chat.ErrorMessage(`"${key}" isn't something you can set. You can set: name, damageTaken, attacks, removed.`);
+			throw new Chat.ErrorMessage(`"${key}" is not a valid type field. Valid fields: name, damageTaken, attacks, removed.`);
 		}
 	}
 	const old = entries.get(id);
@@ -71,9 +71,9 @@ export function validateType(input: AnyObject, dex: ModdedDex, entries: Map<ID, 
 	}
 	const removed = input.removed === undefined ? old?.data.removed : input.removed;
 	if (removed !== undefined && removed !== null) {
-		if (removed !== true) throw new Chat.ErrorMessage(`"removed" must be true, or null to bring the type back.`);
+		if (removed !== true) throw new Chat.ErrorMessage(`"removed" must be true or null.`);
 		if (!dex.data.TypeChart[id]) {
-			throw new Chat.ErrorMessage(`Only types from the base dex can be removed. Delete ${name} instead.`);
+			throw new Chat.ErrorMessage(`Only types from the base dex can be removed.`);
 		}
 		data.removed = true;
 	}

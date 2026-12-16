@@ -145,7 +145,7 @@ export function moveEvents(effect: AnyObject, base: AnyObject, events: { [path: 
 		if (!owner || typeof fn !== 'function' || typeof owner[key] !== 'function') continue;
 		const targets = eventTargets(key, fn, held || path.startsWith('condition.'));
 		if (!targets.includes(events[path])) {
-			throw new Error(`${path} can't become ${events[path]}: it can be ${targets.join(', ') || 'nothing else'}.`);
+			throw new Error(`${path} can't become ${events[path]}. Valid events: ${targets.join(', ') || 'none'}.`);
 		}
 		if (!moves.has(owner)) moves.set(owner, []);
 		moves.get(owner)!.push([key, events[path]]);
@@ -264,7 +264,7 @@ const built = new Map<string, {
 }>();
 
 export function loadLayer(hash: string): DexLayer {
-	if (!/^[0-9a-f]{20}$/.test(hash)) throw new Error(`"${hash}" isn't a dex version.`);
+	if (!/^[0-9a-f]{20}$/.test(hash)) throw new Error(`"${hash}" is not a valid dex version.`);
 	for (const entry of built.values()) {
 		if (entry.data?.hash === hash) return entry.data;
 	}
@@ -647,15 +647,15 @@ export function buildDex(input: DexData, base = Dex, engine?: string): ModdedDex
 						for (const forme of [outOfBattleSpecies, tierSpecies, ...fusion]) {
 							const formeid = forme.isCosmeticForme ? toID(forme.baseSpecies) : forme.id;
 							if (!species.has(formeid) && world.has(formeid)) {
-								return [`${forme.name} isn't in this dex.`];
+								return [`${forme.name} does not exist in this dex.`];
 							}
 						}
 						const problems = set.moves.filter(move => removedMoves.has(toID(move)))
-							.map(move => `${this.dex.moves.get(move).name} isn't in this dex.`);
+							.map(move => `${this.dex.moves.get(move).name} does not exist in this dex.`);
 						if (removedAbilities.has(toID(set.ability))) {
-							problems.push(`${this.dex.abilities.get(set.ability).name} isn't in this dex.`);
+							problems.push(`${this.dex.abilities.get(set.ability).name} does not exist in this dex.`);
 						}
-						if (removedItems.has(toID(set.item))) problems.push(`${this.dex.items.get(set.item).name} isn't in this dex.`);
+						if (removedItems.has(toID(set.item))) problems.push(`${this.dex.items.get(set.item).name} does not exist in this dex.`);
 						if (problems.length) return problems;
 					},
 				},
@@ -665,7 +665,7 @@ export function buildDex(input: DexData, base = Dex, engine?: string): ModdedDex
 					desc: "Pok&eacute;mon can only Terastallize into types from the main games",
 					onValidateSet(set) {
 						if (set.teraType && !base.data.TypeChart[toID(set.teraType)]) {
-							return [`${set.name || set.species}'s Tera Type can't be ${set.teraType}, which isn't from the main games.`];
+							return [`${set.name || set.species}'s Tera type ${set.teraType} is banned.`];
 						}
 					},
 				},

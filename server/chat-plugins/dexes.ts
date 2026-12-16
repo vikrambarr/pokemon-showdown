@@ -15,10 +15,10 @@ export function start() {
 
 function checkEnabled(user: User) {
 	if (Config.dexes === undefined || Config.dexes === false) {
-		throw new Chat.ErrorMessage(`Dexes are turned off on this server.`);
+		throw new Chat.ErrorMessage(`Dexes are disabled on this server.`);
 	}
 	if (!Users.globalAuth.atLeast(user, Config.dexes)) {
-		throw new Chat.ErrorMessage(`You don't have permission to make or edit dexes.`);
+		throw new Chat.ErrorMessage(`You do not have permission to make or edit dexes.`);
 	}
 }
 
@@ -27,7 +27,7 @@ function parseJSON(target: string) {
 		const value = JSON.parse(target);
 		if (value && typeof value === 'object' && !Array.isArray(value)) return value as AnyObject;
 	} catch {}
-	throw new Chat.ErrorMessage(`That needs to be a JSON object, like {"name": "Pikachu"}.`);
+	throw new Chat.ErrorMessage(`That is not a valid JSON object.`);
 }
 
 const toList = (value: unknown) => (Array.isArray(value) ? value : [value]).map(String);
@@ -45,7 +45,9 @@ const EFFECT_TABLES = Object.fromEntries(
 
 function toTable(input: string) {
 	const table = EFFECT_TABLES[toID(input)];
-	if (!table) throw new Chat.ErrorMessage(`"${input}" isn't one of: ${Object.keys(EFFECT_TABLES).join(', ')}.`);
+	if (!table) {
+		throw new Chat.ErrorMessage(`"${input}" is not a valid kind. Valid kinds: ${Object.keys(EFFECT_TABLES).join(', ')}.`);
+	}
 	return table;
 }
 
@@ -74,7 +76,7 @@ async function readable(user: User, target: string) {
 
 async function checkBase(user: User, base: string) {
 	for (const part of base.split('+')) {
-		if (Dexes.findDex(part) && !await readable(user, part)) throw new Chat.ErrorMessage(`There's no dex called "${part.trim()}".`);
+		if (Dexes.findDex(part) && !await readable(user, part)) throw new Chat.ErrorMessage(`The dex "${part.trim()}" does not exist.`);
 	}
 }
 
@@ -117,12 +119,12 @@ async function applyEdit(user: User, dexid: string, edit: AnyObject) {
 	for (const kind in EFFECT_TABLES) {
 		const table = EFFECT_TABLES[kind];
 		if (table === 'Conditions' && edit[kind] && toInputs(edit[kind]).some(input => !loaded.dex.data.Conditions[toID(input?.name)])) {
-			throw new Chat.ErrorMessage(`Conditions come with what needs them.`);
+			throw new Chat.ErrorMessage(`Conditions can't be added directly.`);
 		}
 		if (edit[kind]) ({ loaded } = await Dexes.putEffects(loaded, table, toInputs(edit[kind])));
 		const add = edit[`add${kind}`];
 		if (add) {
-			if (!Dexes.LIST_TABLES.includes(table as Dexes.ListTable)) throw new Chat.ErrorMessage(`Conditions come with what needs them.`);
+			if (!Dexes.LIST_TABLES.includes(table as Dexes.ListTable)) throw new Chat.ErrorMessage(`Conditions can't be added directly.`);
 			const added = await Dexes.addEffects(
 				loaded, table as Dexes.ListTable, `${add.from || ''}`, toList(add.names), !!add.static
 			);
@@ -466,7 +468,7 @@ async function forkLineHTML(user: User, target: string) {
 
 async function sourceDex(user: User, name: string) {
 	const source = await readable(user, name);
-	if (!source) throw new Chat.ErrorMessage(`There's no dex called "${name}".`);
+	if (!source) throw new Chat.ErrorMessage(`The dex "${name}" does not exist.`);
 	return source;
 }
 
@@ -708,7 +710,7 @@ for (const [name, handler] of Object.entries(crqHandlers)) {
 		} catch (e: any) {
 			if (e instanceof Chat.ErrorMessage) return { query: target, error: e.message };
 			Monitor.crashlog(e, `A /crq ${name} request`);
-			return { query: target, error: `Something went wrong. Try again.` };
+			return { query: target, error: `Something went wrong.` };
 		}
 		return data && typeof data === 'object' ? { ...data, query: target } : { query: target, missing: true };
 	};

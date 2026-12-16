@@ -45,7 +45,7 @@ function dexOf(value: string, where: string) {
 	const [dexid] = refTarget(value);
 	if (dexid) return dexid;
 	const name = value.split('/')[0];
-	throw new Error(`${where} refers to "${value}" without its dex number: write ${name}-${findDex(name)?.row.dexid.slice(1) || 'N'}.`);
+	throw new Error(`${where} refers to "${value}" without its dex number. Did you mean ${name}-${findDex(name)?.row.dexid.slice(1) || 'N'}?`);
 }
 
 function formeOwner(base: ModdedDex, entries: Map<ID, SpeciesEntry>, id: ID) {
@@ -313,7 +313,7 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 			entry.sprites[owner === id ? kind : `${id}:${kind}`] = uploadid;
 			const bytes = FS(`${folder}/sprites/${path}`).readBufferSync();
 			const { width, height } = require('probe-image-size').sync(bytes) || {};
-			if (!width) throw new Error(`${row.name}'s sprite ${path} isn't an image.`);
+			if (!width) throw new Error(`${row.name}'s sprite ${path} is not an image.`);
 			const { artist, credits, species, ...display } = images[path] || {};
 			const upload: Upload = {
 				uploadid, sha: crypto.createHash('sha256').update(bytes).digest('hex'), kind, dexid: row.dexid, path,

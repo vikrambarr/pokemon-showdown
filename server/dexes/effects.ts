@@ -148,10 +148,10 @@ const animMove: Check = (value, field) => {
 const exact = (fields: Fields, required: string[] = []): Check => (value, field, data) => {
 	if (!isObject(value)) fail(field, `must be an object.`);
 	for (const key of required) {
-		if (value[key] === undefined) fail(`${field}.${key}`, `is needed.`);
+		if (value[key] === undefined) fail(`${field}.${key}`, `is required.`);
 	}
 	return Object.fromEntries(Object.keys(value).map(key => {
-		if (!Object.hasOwn(fields, key)) fail(`${field}.${key}`, `isn't something you can set.`);
+		if (!Object.hasOwn(fields, key)) fail(`${field}.${key}`, `is not a valid field.`);
 		return [key, fields[key](value[key], `${field}.${key}`, data, undefined)];
 	}));
 };
@@ -183,7 +183,7 @@ const at: Check = (value, field, data) => {
 	return result;
 };
 const color: Check = (value, field) => {
-	if (typeof value !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value)) fail(field, `must be a colour like "#ffcc00".`);
+	if (typeof value !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value)) fail(field, `must be a hex color.`);
 	return value;
 };
 const ease = oneOf(...ANIM_EASES);
@@ -195,7 +195,7 @@ const ANIM_STEPS: { [kind: string]: Check } = {
 	sprite: exact({ sprite: who, to: at, ease, delay: animTime }, ['to']),
 	background: exact({
 		background: either(color, (value, field, data) => {
-			if (!Array.isArray(value) || value.length !== 2) fail(field, `must be a colour, two colours or {fx}.`);
+			if (!Array.isArray(value) || value.length !== 2) fail(field, `must be a color, two colors or an effect.`);
 			return value.map((entry, i) => color(entry, `${field}.${i}`, data, undefined));
 		}, exact({ fx: oneOf(...ANIM_BACKGROUNDS) }, ['fx'])),
 		duration: animTime, opacity: num(0, 1), delay: animTime,
@@ -313,7 +313,7 @@ function same(old: unknown, value: unknown, field: string, data: AnyObject) {
 	if (typeof old === 'boolean') return bool(value, field, data, old);
 	if (typeof old === 'number') return num()(value, field, data, old);
 	const kind = typeof old === 'string' ? classify(old, field.split('.').pop()!, Dex.data) : null;
-	if (!kind) fail(field, `isn't something you can set.`);
+	if (!kind) fail(field, `is not a valid field.`);
 	return slot(kind.kind!, { ...kind, value: old as string })(value, field, data, old);
 }
 
@@ -325,8 +325,8 @@ function checkFields(
 		const field = path + key;
 		const value = input[key];
 		const old = base?.[key];
-		if (!/^[a-zA-Z][a-zA-Z0-9]*$/.test(key) || UNSAFE.includes(key)) fail(field, `isn't something you can set.`);
-		if (typeof old === 'function') fail(field, `is code; change the values inside it with "slots".`);
+		if (!/^[a-zA-Z][a-zA-Z0-9]*$/.test(key) || UNSAFE.includes(key)) fail(field, `is not a valid field.`);
+		if (typeof old === 'function') fail(field, `is code, and so can't be set directly.`);
 		if (value === null) {
 			result[key] = null;
 		} else if (fields?.[key]) {
@@ -336,7 +336,7 @@ function checkFields(
 		} else if (old !== undefined && !isObject(old) && !Array.isArray(old)) {
 			result[key] = same(old, value, field, data);
 		} else {
-			fail(field, `isn't something you can set.`);
+			fail(field, `is not a valid field.`);
 		}
 	}
 	return result;
@@ -502,11 +502,11 @@ function checkEffect(
 
 	let inheritsfrom = original ? original.inheritsfrom : old ? old.inheritsfrom : null;
 	if (input.inheritsFrom !== undefined) {
-		if (original) throw new Chat.ErrorMessage(`${name} follows its original, so make it static before changing what it inherits from.`);
+		if (original) throw new Chat.ErrorMessage(`${name} follows its original, and so can't change what it inherits from.`);
 		if (official) throw new Chat.ErrorMessage(`${name} already exists, so it can't inherit from anything.`);
 		const baseid = input.inheritsFrom === null ? null : toID(input.inheritsFrom);
 		if (baseid !== null && !source && !dex.data[table][baseid]) {
-			throw new Chat.ErrorMessage(`"${input.inheritsFrom}" isn't a ${what} in ${dex.currentMod}.`);
+			throw new Chat.ErrorMessage(`The ${what} "${input.inheritsFrom}" does not exist in ${dex.currentMod}.`);
 		}
 		inheritsfrom = source && !dex.data[table][source.effectid] ? source.inheritsfrom : baseid;
 	}
@@ -523,7 +523,7 @@ function checkEffect(
 	const keep = original ? !!old : old?.inheritsfrom === inheritsfrom;
 	const from = keep ? old : source;
 	if (!unlimited && !base && !original && !from && BASED.includes(table)) {
-		throw new Chat.ErrorMessage(`${name} needs to be based on another ${what}: set "inheritsFrom" to one.`);
+		throw new Chat.ErrorMessage(`${name} must inherit from another ${what}.`);
 	}
 	const start = from ? from.data : !base && !original ? BLANK[table] : {};
 	const flags = !unlimited && table === 'Moves' && isObject(fields.flags) ? fields.flags : {};
@@ -539,7 +539,7 @@ function checkEffect(
 	if (input.spriteFrom !== undefined) {
 		const item = table === 'Items' ? dex.items.get(`${input.spriteFrom}`) : null;
 		if (!item?.exists || !dex.data.Items[item.id]) {
-			throw new Chat.ErrorMessage(`"spriteFrom" must be an item in ${dex.currentMod}, whose icon this item uses.`);
+			throw new Chat.ErrorMessage(`"spriteFrom" must be an item in ${dex.currentMod}.`);
 		}
 		entry.data.spritenum = item.spritenum;
 		entry.sprites = { ...entry.sprites };
@@ -547,13 +547,13 @@ function checkEffect(
 	}
 	if (input.events !== undefined) {
 		if (!isObject(input.events)) {
-			throw new Chat.ErrorMessage(`"events" must map a handler to a stat, like {"onModifySpe": "atk"}.`);
+			throw new Chat.ErrorMessage(`"events" must map handlers to stats.`);
 		}
 		for (const path in input.events) {
 			const fn = getPath(base, path);
 			const key = lastKey(path);
 			const targets = typeof fn === 'function' ? eventTargets(key, fn, held(table, path)) : [];
-			if (!targets.length) throw new Chat.ErrorMessage(`"${path}" isn't a handler that can work on another stat.`);
+			if (!targets.length) throw new Chat.ErrorMessage(`"${path}" is not a handler that can work on another stat.`);
 			const value = input.events[path];
 			const suffix = Object.keys(EVENT_STATS).find(other => EVENT_STATS[other] === toID(value));
 			const target = suffix ? key.replace(STAT_EVENT, `on$1Modify${suffix}`) : value;
@@ -562,7 +562,7 @@ function checkEffect(
 			} else if (targets.includes(target)) {
 				entry.events[path] = target;
 			} else {
-				throw new Chat.ErrorMessage(`"${path}" can become: ${targets.join(', ')}.`);
+				throw new Chat.ErrorMessage(`"${value}" is not a valid event for "${path}". Valid events: ${targets.join(', ')}.`);
 			}
 		}
 	}
@@ -577,7 +577,7 @@ function checkEffect(
 	const setSlot = (path: string, index: number, value: unknown) => {
 		const found = catalogue.find(other => other.path === path);
 		const target = found?.handler?.slots[index];
-		if (!target) throw new Chat.ErrorMessage(`"${path}:${index}" isn't a value you can change. /dexes code shows them.`);
+		if (!target) throw new Chat.ErrorMessage(`"${path}:${index}" is not a value you can change.`);
 		const pinned = Object.hasOwn(entry.code, path) ? textEdits(found!.fn, entry.code[path], data) : null;
 		const followed = shown.slots?.[path] || {};
 		const edits = { ...(typeof pinned === 'object' && pinned || followed) };

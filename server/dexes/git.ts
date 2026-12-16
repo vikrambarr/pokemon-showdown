@@ -77,7 +77,7 @@ async function extract(folder: string, commit: string, env: AnyObject = {}) {
 		const [info, path] = Utils.splitFirst(line, '\t');
 		const [mode, , , size] = info.split(/\s+/);
 		if (mode !== '100644' || !(DEX_FILES.includes(path) || /^sprites\/[a-z-]+\/[a-z0-9-]+\.(png|gif)$/.test(path))) {
-			throw new Chat.ErrorMessage(`${path} isn't a file a dex can have.`);
+			throw new Chat.ErrorMessage(`${path} is not a valid dex file.`);
 		}
 		if (Number(size) > MAX_FILE) throw new Chat.ErrorMessage(`${path} is over ${MAX_FILE / 1024 / 1024}MB.`);
 	}
@@ -93,7 +93,7 @@ async function extract(folder: string, commit: string, env: AnyObject = {}) {
 	if (Object.keys(dex).some(key => !fields.includes(key)) ||
 		['name', 'mod', 'parents'].some(key => JSON.stringify(dex[key]) !== JSON.stringify(head[key]))) {
 		await temp.rmdir(true);
-		throw new Chat.ErrorMessage(`dex.json can only change description, species, removed and effectlists. Change the rest on the site.`);
+		throw new Chat.ErrorMessage(`dex.json can only change description, species, removed and effectlists.`);
 	}
 	return temp;
 }
@@ -159,7 +159,7 @@ async function receive(req: http.IncomingMessage, res: http.ServerResponse, load
 			const [[from, to, name], ...rest] = body.trim().split('\n').map(line => line.split(' '));
 			if (rest.length || name !== ref) throw new Chat.ErrorMessage(`Only ${ref.slice(11)} can be pushed.`);
 			if (from !== (await git(folder, ['rev-parse', 'HEAD'])).toString().trim()) {
-				throw new Chat.ErrorMessage(`The dex changed: pull first.`);
+				throw new Chat.ErrorMessage(`The dex has changed since your last pull.`);
 			}
 			const temp = await extract(folder, to, env);
 			try {
@@ -170,7 +170,7 @@ async function receive(req: http.IncomingMessage, res: http.ServerResponse, load
 			answer(null);
 			await done;
 			if ((await git(folder, ['rev-parse', 'HEAD'])).toString().trim() !== to) {
-				throw new Chat.ErrorMessage(`The push didn't land.`);
+				throw new Chat.ErrorMessage(`The push failed.`);
 			}
 		}).catch(e => {
 			if (!(e instanceof Chat.ErrorMessage)) Monitor.crashlog(e, 'A dex push');
@@ -203,7 +203,7 @@ async function checkPush(req: http.IncomingMessage, res: http.ServerResponse, no
 
 function readZip(data: Buffer) {
 	const end = data.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-	if (end < 0) throw new Chat.ErrorMessage(`That isn't a zip file.`);
+	if (end < 0) throw new Chat.ErrorMessage(`That is not a zip file.`);
 	const files = new Map<string, Buffer>();
 	let offset = data.readUInt32LE(end + 16);
 	for (let i = data.readUInt16LE(end + 10); i > 0; i--) {
@@ -238,13 +238,13 @@ async function upload(req: http.IncomingMessage, res: http.ServerResponse, loade
 		const files = readZip(Buffer.concat(chunks));
 		const head = (await git(folder, ['rev-parse', 'HEAD'])).toString().trim();
 		if (files.get(VERSION_FILE)?.toString().trim() !== head) {
-			throw new Chat.ErrorMessage(`${loaded.row.name} changed since that zip was downloaded. Download it again.`);
+			throw new Chat.ErrorMessage(`${loaded.row.name} has changed since that zip was downloaded.`);
 		}
 		files.delete(VERSION_FILE);
 		const index = { GIT_INDEX_FILE: `${os.tmpdir()}/dexzip-${crypto.randomBytes(8).toString('hex')}.index` };
 		for (const [path, data] of files) {
 			if (!DEX_FILES.includes(path) && !/^sprites\/[a-z-]+\/[a-z0-9-]+\.(png|gif)$/.test(path)) {
-				throw new Chat.ErrorMessage(`${path} isn't a file a dex can have.`);
+				throw new Chat.ErrorMessage(`${path} is not a valid dex file.`);
 			}
 			const blob = (await git(folder, ['hash-object', '-w', '--stdin'], {}, data)).toString().trim();
 			await git(folder, ['update-index', '--add', '--cacheinfo', `100644,${blob},${path}`], index);

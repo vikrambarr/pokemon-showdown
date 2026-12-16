@@ -87,8 +87,8 @@ export async function editable(user: User, uploadids: string[]) {
 export async function setCredits(user: User, uploadid: string, input: unknown) {
 	const account = await accountOf(user);
 	const upload = uploadOf(uploadid);
-	if (!upload) throw new Chat.ErrorMessage(`That sprite doesn't exist anymore.`);
-	if (upload.kind === 'type') throw new Chat.ErrorMessage(`Type icons don't have credits.`);
+	if (!upload) throw new Chat.ErrorMessage(`That sprite no longer exists.`);
+	if (upload.kind === 'type') throw new Chat.ErrorMessage(`Type icons can't have credits.`);
 	if (!Array.isArray(input) || input.length > MAX_CREDITS) {
 		throw new Chat.ErrorMessage(`Credits must be a list of at most ${MAX_CREDITS} people.`);
 	}
@@ -97,7 +97,7 @@ export async function setCredits(user: User, uploadid: string, input: unknown) {
 			return { account: each.account, name: '' };
 		}
 		const name = isObject(each) && typeof each.name === 'string' ? each.name.trim() : '';
-		if (!toID(name) || name.length > 100) throw new Chat.ErrorMessage(`A credit needs an account, or a name of up to 100 characters.`);
+		if (!toID(name) || name.length > 100) throw new Chat.ErrorMessage(`Each credit must have an account or a name of at most 100 characters.`);
 		return { name };
 	}).filter((credit, i, all) => all.findIndex(other => keyOf(other) === keyOf(credit)) === i);
 	const current = (await creditsOf([uploadid]))[uploadid];
@@ -105,7 +105,7 @@ export async function setCredits(user: User, uploadid: string, input: unknown) {
 	if (loaded.row.ownerid !== account && !loaded.editors.has(account) && !user.can('bypassall')) {
 		const rest = current.filter(credit => credit.account !== account).map(keyOf);
 		if (rest.length === current.length || rest.join() !== credits.map(keyOf).join()) {
-			throw new Chat.ErrorMessage(`Only editors of ${loaded.row.name} can change these credits, but you can take yourself off them.`);
+			throw new Chat.ErrorMessage(`Only editors of ${loaded.row.name} can change these credits.`);
 		}
 	}
 	const accounts = credits.flatMap(credit => (credit.account ? [credit.account] : []));
@@ -113,7 +113,7 @@ export async function setCredits(user: User, uploadid: string, input: unknown) {
 	for (const credit of credits) {
 		if (!credit.account) continue;
 		const profile = found.get(credit.account);
-		if (!profile) throw new Chat.ErrorMessage(`One of those accounts doesn't exist.`);
+		if (!profile) throw new Chat.ErrorMessage(`One of those accounts does not exist.`);
 		credit.name = profile.name;
 	}
 	await saveCredits(user, loaded, uploadid, credits);

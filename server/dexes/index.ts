@@ -284,7 +284,7 @@ export function ancestorsOf(loaded: LoadedDex) {
 function parentLayers(row: DexRow) {
 	return row.parents.map(dexid => {
 		const parent = currentDexes().get(dexid);
-		if (!parent) throw new Chat.ErrorMessage(`${row.name}'s world has a dex that isn't loaded.`);
+		if (!parent) throw new Chat.ErrorMessage(`${row.name}'s world has a dex that is not loaded.`);
 		return parent;
 	});
 }
@@ -375,7 +375,7 @@ export function dataSize(loaded: LoadedDex) {
 
 function checkStorage(row: DexRow, used: number) {
 	if (used > MAX_DATA_STORAGE) {
-		throw new Chat.ErrorMessage(`That would use ${megabytes(used)} of ${row.ownername}'s ${megabytes(MAX_DATA_STORAGE)} dex data storage. Remove dexes or edits they don't need first.`);
+		throw new Chat.ErrorMessage(`That would use ${megabytes(used)} of ${row.ownername}'s ${megabytes(MAX_DATA_STORAGE)} dex data storage.`);
 	}
 }
 
@@ -488,7 +488,7 @@ function releaseEngines(loaded: LoadedDex) {
 export function register(loaded: LoadedDex) {
 	for (const [formatid, data] of loaded.formats) {
 		formatDexes.set(formatid, loaded.row.dexid);
-		if (loaded.stale.some(message => message.startsWith(`${data.name} doesn't work: `))) continue;
+		if (loaded.stale.some(message => message.startsWith(`${data.name} is invalid: `))) continue;
 		Dex.formats.rulesetCache.set(formatid, buildFormat(formatDex(loaded, data), formatData(loaded, data, formatid)));
 	}
 }
@@ -561,7 +561,7 @@ function problemsOf(dex: ModdedDex, table: Table, data: AnyObject, open: boolean
 		const outer = `${table}.${field}`;
 		if (!open && !found.has(outer) && ![...FREE_TEXT, 'name', 'num', 'anim'].includes(field) &&
 			!['Conditions', 'TypeChart'].includes(table)) {
-			problems.push(`${field} isn't something ${table} has.`);
+			problems.push(`${field} is not a valid ${table} field.`);
 		}
 		if (value === null || !found.has(outer)) continue;
 		if (!found.get(outer)!.has(kindOf(value))) {
@@ -595,9 +595,9 @@ function compile(
 		if (!entry.trackdex) continue;
 		const original = originalOf(entry);
 		if (original) originals.set(id, original);
-		else fail(`${entry.data.name}'s original can't be found.`, () => listed.delete(id));
+		else fail(`${entry.data.name}'s original was not found.`, () => listed.delete(id));
 	}
-	const shown = effectiveEffects(effects, entry => fail(`${entry.data.name}'s original can't be found.`, () => {}));
+	const shown = effectiveEffects(effects, entry => fail(`${entry.data.name}'s original was not found.`, () => {}));
 	const missingType = (name: unknown) => typeof name === 'string' && name !== '???' &&
 		!shown.TypeChart.has(toID(name)) && !base.data.TypeChart[toID(name)];
 	for (const table of TABLES.slice(1) as (EffectTable | 'TypeChart')[]) {
@@ -607,10 +607,10 @@ function compile(
 				onDrive: data.onDrive, zMoveType: data.zMoveType,
 			}).filter(([, type]) => missingType(type));
 			const found = [
-				...problemsOf(base, table, data, row.official), toID(data.name ?? id) !== id && `name doesn't match its id.`,
+				...problemsOf(base, table, data, row.official), toID(data.name ?? id) !== id && `name does not match its ID.`,
 				data.name !== (base.data[table] as AnyObject)[id]?.name && /[,[\]{}@]/.test(data.name) &&
 				`name can't contain , [ ] { } @.`,
-				...typed.map(([field, type]) => `${field} is ${type}, which isn't a type in this dex.`),
+				...typed.map(([field, type]) => `${field} is ${type}, which does not exist in this dex.`),
 				[data.multihit].flat().some(hits => hits > 10) && `multihit can be at most 10.`,
 			];
 			for (const problem of found.filter(Boolean)) fail(`${id}'s ${problem}`, () => shown[table].delete(id));
@@ -623,7 +623,7 @@ function compile(
 		for (const move of Object.keys(learnset)) {
 			if (base.data.Moves[move] || shown.Moves.has(move as ID)) continue;
 			delete learnset[move];
-			problems.push(`${resolved.Pokedex[id].name} learns ${move}, which isn't in this dex.`);
+			problems.push(`${resolved.Pokedex[id].name} learns ${move}, which does not exist in this dex.`);
 		}
 	}
 	const TypeChart = resolveTypes(base, sorted(shown.TypeChart).map(([, entry]) => entry));
@@ -653,7 +653,7 @@ function compile(
 		for (const [move, sources] of Object.entries(isObject(learnset) ? learnset : {})) {
 			if (!/^[a-z0-9]+$/.test(move) || !Array.isArray(sources) ||
 				sources.some(source => typeof source !== 'string' || !MOVE_SOURCE_REGEX.test(source))) {
-				fail(`${id} learns ${toID(move)} in a way that isn't a move source.`, () => delete learnset[move]);
+				fail(`${id} learns ${toID(move)} from an invalid source.`, () => delete learnset[move]);
 			}
 		}
 	}
@@ -664,9 +664,9 @@ function compile(
 				...problemsOf(base, 'Pokedex', {
 					...resolved.Learnsets[id], ...resolved.FormatsData[id], ...species, learnset: null,
 				}, row.official),
-				toID(species.name) !== id && `name doesn't match its id.`,
+				toID(species.name) !== id && `name does not match its ID.`,
 				species.name !== base.data.Pokedex[id]?.name && /[,[\]{}@]/.test(species.name) && `name can't contain , [ ] { } @.`,
-				species.requiredAbility && !species.battleOnly && `requiredAbility needs battleOnly.`,
+				species.requiredAbility && !species.battleOnly && `requiredAbility requires battleOnly.`,
 				Array.isArray(species.battleOnly) && !Array.isArray(base.data.Pokedex[id]?.battleOnly) &&
 				`battleOnly must be one Pokemon.`,
 			].filter(Boolean).map(problem => `${id}'s ${problem}`);
@@ -674,9 +674,10 @@ function compile(
 				!base.data.TypeChart[toID(type)] && !base.data.Pokedex[id]?.types.includes(type));
 			const baseSpecies = species.baseSpecies || '';
 			const found = shape.length ? shape : [
-				!species.types?.length && `${species.name || id} no longer has what a Pokemon needs.`,
-				missing && `${species.name} is ${missing} type, which isn't in this dex.`,
-				baseSpecies && !exists(baseSpecies) && `${species.name} is a forme of ${baseSpecies}, which isn't in this dex.`,
+				!species.types?.length && `${species.name || id} has no types.`,
+				missing && `${species.name} is ${missing} type, which does not exist in this dex.`,
+				baseSpecies && !exists(baseSpecies) &&
+				`${species.name} is a forme of ${baseSpecies}, which does not exist in this dex.`,
 			].filter(Boolean) as string[];
 			for (const problem of found) fail(problem, drop(id));
 			if (found.length) dropped = true;
@@ -689,7 +690,7 @@ function compile(
 	for (const [id, edit] of Object.entries(edits.Moves || {})) {
 		const type = edit.data.type;
 		if (type && type !== '???' && !TypeChart[toID(type)] && !base.data.TypeChart[toID(type)]) {
-			fail(`${edit.data.name || 'A move'} is ${type} type, which isn't in this dex.`, () => delete edits.Moves![id]);
+			fail(`${edit.data.name || 'A move'} is ${type} type, which does not exist in this dex.`, () => delete edits.Moves![id]);
 		}
 	}
 	const parents = parentLayers(row).map(parent => parent.data);
@@ -765,7 +766,7 @@ function check(data: DexLayer) {
 	try {
 		built = buildDex(data, Dex);
 	} catch (e: any) {
-		throw new Chat.ErrorMessage(`That doesn't work: ${e.message}`);
+		throw new Chat.ErrorMessage(`Dex error: ${e.message}`);
 	}
 	try {
 		checkEvolutions(built);
@@ -881,7 +882,7 @@ async function reload(dexid: ID, cascade = false) {
 			try {
 				Dex.formats.getRuleTable(buildFormat(formatDex(loaded, data), formatData(loaded, data, formatid)));
 			} catch (e: any) {
-				const message = `${data.name} doesn't work: ${e.message}`;
+				const message = `${data.name} is invalid: ${e.message}`;
 				if (active && !cascade && !old?.stale.includes(message)) {
 					releaseEngines(loaded);
 					releaseDex(loaded.dex);
@@ -985,7 +986,7 @@ function formatOwner(formatid: ID) {
 
 export function getDex(name: string) {
 	const loaded = findDex(name);
-	if (!loaded) throw new Chat.ErrorMessage(`There's no dex called "${name}".`);
+	if (!loaded) throw new Chat.ErrorMessage(`The dex "${name}" does not exist.`);
 	return loaded;
 }
 
@@ -1002,7 +1003,7 @@ export function formatDetails(formatid: string, draft?: AnyObject) {
 	const loaded = formatOwner(id);
 	const saved = loaded?.formats.get(id);
 	if (!loaded || !saved) return null;
-	const broken = loaded.stale.find(message => message.startsWith(`${saved.name} doesn't work: `));
+	const broken = loaded.stale.find(message => message.startsWith(`${saved.name} is invalid: `));
 	if (broken && !draft) throw new Chat.ErrorMessage(broken);
 	const data = draft ? validateFormat(loaded, { name: saved.name, ...draft }, saved) : saved;
 	const key = `${loaded.data.hash}:${loaded.row.name}:${JSON.stringify(data)}`;
@@ -1355,11 +1356,11 @@ export async function prune(age = PRUNE_AGE) {
 }
 
 export async function accountOf(user: User) {
-	if (!user.registered) throw new Chat.ErrorMessage(`Log in with your Discord account to make or edit dexes.`);
+	if (!user.registered) throw new Chat.ErrorMessage(`You must be registered to make or edit dexes.`);
 	let account = accounts.get(user.id);
 	if (!account) {
 		const [result] = await LoginServer.request('discord/names', { userid: user.id });
-		if (!result?.discordid) throw new Chat.ErrorMessage(`Dexes belong to Discord accounts, and yours isn't linked.`);
+		if (!result?.discordid) throw new Chat.ErrorMessage(`Your account is not linked to Discord.`);
 		account = `${result.discordid}`;
 		accounts.set(user.id, account);
 	}
@@ -1451,7 +1452,7 @@ export function searchFormats(text: string, account: string | null) {
 
 export const setVisibility = mutation(async (loaded: LoadedDex, visibility: string) => {
 	if (!VISIBILITIES.includes(visibility)) {
-		throw new Chat.ErrorMessage(`A dex can be ${VISIBILITIES.join(' or ')}.`);
+		throw new Chat.ErrorMessage(`"${visibility}" is not a valid visibility. Valid visibilities: ${VISIBILITIES.join(', ')}.`);
 	}
 	const { row } = stage(loaded.row.dexid);
 	row.visibility = visibility as Visibility;
@@ -1464,18 +1465,18 @@ export async function editable(user: User, name: string, ownerOnly = false) {
 	const account = await accountOf(user);
 	if (loaded.row.ownerid !== account && (ownerOnly || !loaded.editors.has(account)) && !user.can('bypassall')) {
 		throw new Chat.ErrorMessage(ownerOnly ? `Only the owner of ${loaded.row.name} can do that.` :
-			`You can't edit ${loaded.row.name}.`);
+			`You do not have permission to edit ${loaded.row.name}.`);
 	}
 	return loaded;
 }
 
 function checkName(input: string, loaded?: LoadedDex) {
 	const name = validateName(input, 'dex');
-	if (toID(name).length > 20) throw new Chat.ErrorMessage(`Dex names can be at most 20 letters and numbers long.`);
+	if (toID(name).length > 20) throw new Chat.ErrorMessage(`Dex names must be at most 20 letters and numbers long.`);
 	const other = [...currentDexes().values()].find(each => each.row.official && toID(each.row.name) === toID(name));
-	if (other && other !== loaded) throw new Chat.ErrorMessage(`There's already an official dex called ${other.row.name}.`);
-	if (Dex.dexes[toID(name)]) throw new Chat.ErrorMessage(`"${name}" is the name of a mod, so a dex can't use it.`);
-	if (/^gen\d/.test(toID(name))) throw new Chat.ErrorMessage(`Dex names can't start with a generation, like "Gen 9".`);
+	if (other && other !== loaded) throw new Chat.ErrorMessage(`An official dex named ${other.row.name} already exists.`);
+	if (Dex.dexes[toID(name)]) throw new Chat.ErrorMessage(`"${name}" is already the name of a mod.`);
+	if (/^gen\d/.test(toID(name))) throw new Chat.ErrorMessage(`Dex names can't start with a generation.`);
 	return name;
 }
 
@@ -1484,7 +1485,7 @@ function checkFormats(loaded: LoadedDex, row: DexRow, names: string[]) {
 		const formatid = formatID(row, name);
 		const owner = formatDexes.get(formatid);
 		if (owner ? owner !== loaded.row.dexid : Dex.formats.get(formatid).exists) {
-			throw new Chat.ErrorMessage(`There's already a format called ${Dex.formats.get(formatid).name}.`);
+			throw new Chat.ErrorMessage(`A format named ${Dex.formats.get(formatid).name} already exists.`);
 		}
 	}
 }
@@ -1495,15 +1496,15 @@ function resolveBase(on: string, mod?: string, height = 0) {
 	const modid = toID(mod) || (parents.length ? parents[0].row.mod : toID(on));
 	const base = Dex.dexes[modid];
 	if (!base || isBuiltDex(modid)) {
-		throw new Chat.ErrorMessage(mod ? `"${mod}" isn't a mod a dex can run on.` :
-			`"${on}" isn't a world. Try gen9, another mod's id, a dex's name, or dex names joined with +.`);
+		throw new Chat.ErrorMessage(mod ? `"${mod}" is not a valid mod.` :
+			`"${on}" is not a valid world.`);
 	}
 	const otherGen = parents.find(parent => parent.dex.gen !== base.includeData().gen);
 	if (otherGen) throw new Chat.ErrorMessage(`${otherGen.row.name} is a different generation from ${modid}.`);
 	if (new Set(parents).size < parents.length) throw new Chat.ErrorMessage(`That has the same dex twice.`);
 	if (parents.length > MAX_PARENTS) throw new Chat.ErrorMessage(`A world can join at most ${MAX_PARENTS} dexes.`);
 	if (parents.some(parent => depthOf(parent) + 1 + height >= MAX_DEPTH)) {
-		throw new Chat.ErrorMessage(`Dexes can only be each other's worlds ${MAX_DEPTH} deep.`);
+		throw new Chat.ErrorMessage(`Worlds can only be nested ${MAX_DEPTH} deep.`);
 	}
 	const species = parents.length ? [] : gameSpecies(base);
 	return { parents, modid, base, species };
@@ -1588,11 +1589,11 @@ export const pushDex = mutation(async (
 		const unlimited = row.official || row.unlimited;
 		if (typeof description !== 'string' || (!unlimited && description.length > MAX_DESCRIPTION) || !isObject(effectlists) ||
 			![species, removed].every(list => Array.isArray(list) && list.every(id => typeof id === 'string'))) {
-			throw new Chat.ErrorMessage(`dex.json's description, species, removed and effectlists must be what the site writes.`);
+			throw new Chat.ErrorMessage(`dex.json has an invalid description, species, removed or effectlists.`);
 		}
 		const files = await Files.loadDex(row, folder, source => {
 			const other = currentDexes().get(source);
-			if (!other || !listed(other, account)) throw new Chat.ErrorMessage(`${source} isn't a dex you can use.`);
+			if (!other || !listed(other, account)) throw new Chat.ErrorMessage(`The dex ${source} does not exist.`);
 			return Promise.resolve();
 		}, false).catch(e => {
 			throw e instanceof Chat.ErrorMessage ? e : new Chat.ErrorMessage(e.message);
@@ -1707,7 +1708,7 @@ export const pushDex = mutation(async (
 
 export const setDescription = mutation(async (loaded: LoadedDex, description: string) => {
 	if (!loaded.row.official && !loaded.row.unlimited && description.length > MAX_DESCRIPTION) {
-		throw new Chat.ErrorMessage(`A description can be at most ${MAX_DESCRIPTION} characters.`);
+		throw new Chat.ErrorMessage(`The description is too long. It cannot exceed ${MAX_DESCRIPTION} characters.`);
 	}
 	stage(loaded.row.dexid).row.description = description.trim();
 	note(loaded.row.dexid, `edit description`);
@@ -1716,11 +1717,11 @@ export const setDescription = mutation(async (loaded: LoadedDex, description: st
 
 export const setEditor = mutation(async (loaded: LoadedDex, name: string, add: boolean) => {
 	const [result] = await LoginServer.request('discord/names', { userid: toID(name) });
-	if (!result?.discordid) throw new Chat.ErrorMessage(`${name} hasn't logged in with Discord, so they can't edit dexes.`);
+	if (!result?.discordid) throw new Chat.ErrorMessage(`${name} has not logged in with Discord.`);
 	const account = `${result.discordid}`;
 	if (account === loaded.row.ownerid) throw new Chat.ErrorMessage(`${name} owns ${loaded.row.name}.`);
 	if (!add) {
-		if (!loaded.editors.has(account)) throw new Chat.ErrorMessage(`${name} isn't an editor of ${loaded.row.name}.`);
+		if (!loaded.editors.has(account)) throw new Chat.ErrorMessage(`${name} is not an editor of ${loaded.row.name}.`);
 		stage(loaded.row.dexid).editors.delete(account);
 		return save(loaded);
 	}
@@ -1821,7 +1822,7 @@ export function findSpecies(loaded: LoadedDex, names: string[]) {
 	for (const name of names) {
 		const species = base.species.get(name);
 		if (!species.exists || !base.data.Pokedex[species.id]) {
-			throw new Chat.ErrorMessage(`"${name}" isn't a Pokemon in ${baseName(loaded.row)}.`);
+			throw new Chat.ErrorMessage(`The Pokemon "${name}" does not exist in ${baseName(loaded.row)}.`);
 		}
 		const formes = species.baseSpecies === species.name ? species.formeOrder || [species.name] : [species.name];
 		for (const forme of formes) {
@@ -1855,14 +1856,14 @@ function named<T>(input: unknown, validate: () => T) {
 }
 
 export const putEntries = mutation(async (loaded: LoadedDex, inputs: unknown[]) => {
-	if (!inputs.length) throw new Chat.ErrorMessage(`Send at least one Pokemon.`);
+	if (!inputs.length) throw new Chat.ErrorMessage(`No Pokemon specified.`);
 	const base = baseOf(loaded.row);
 	const entries = new Map(loaded.entries);
 	const changed = new Map<ID, SpeciesEntry>();
 	const effects = { ...loaded.effects, Conditions: new Map(loaded.effects.Conditions) };
 	const conditions: EffectEntry[] = [];
 	for (const input of inputs) {
-		if (!isObject(input)) throw new Chat.ErrorMessage(`Each Pokemon needs to be a JSON object, like {"name": "Pikachu"}.`);
+		if (!isObject(input)) throw new Chat.ErrorMessage(`Each Pokemon must be a JSON object.`);
 		const old = entries.get(toID(input.name));
 		const original = old?.trackdex ? originalOf(old) || undefined : undefined;
 		const from = entries.get(toID(input.inheritsFrom));
@@ -2099,13 +2100,13 @@ export const addEffects = mutation(async (
 		}
 		const original = base.data[table][id] as AnyObject | undefined;
 		if (!original) {
-			skipped.push(`${name} isn't in ${baseName(loaded.row)}`);
+			skipped.push(`${name} does not exist in ${baseName(loaded.row)}`);
 			continue;
 		}
 		if (game) {
 			const effect = game[GETTERS[table]].get(id) as AnyObject;
 			if (!effect.exists) {
-				skipped.push(`${name} isn't in Gen ${game.gen}`);
+				skipped.push(`${name} does not exist in Gen ${game.gen}`);
 				continue;
 			}
 			const fields = table === 'Moves' ? ['type', 'category', 'basePower', 'accuracy', 'pp', 'priority']
@@ -2146,7 +2147,7 @@ export const deleteEffects = mutation(async (loaded: LoadedDex, table: EffectTab
 		const id = toID(name);
 		if (base.data[table][id]) {
 			if (!LIST_TABLES.includes(table as ListTable)) {
-				throw new Chat.ErrorMessage(`${name} comes with the moves, abilities and items that need it, so it can't be deleted.`);
+				throw new Chat.ErrorMessage(`${name} can't be deleted.`);
 			}
 			const list = lists[table] ||= {};
 			list.removed = [...new Set([...list.removed || [], id])];
@@ -2204,7 +2205,7 @@ export const addPokemon = mutation(async (target: LoadedDex, from: string, names
 		if (game) {
 			const species = game.species.get(id);
 			if (!species.exists) {
-				skipped.push(`${name} isn't in Gen ${game.gen}`);
+				skipped.push(`${name} does not exist in Gen ${game.gen}`);
 				continue;
 			}
 			inputs.push(vanillaInput(loaded, game, id));
@@ -2214,7 +2215,7 @@ export const addPokemon = mutation(async (target: LoadedDex, from: string, names
 		if (base.data.Pokedex[id]) {
 			for (const each of findSpecies(loaded, [name])) plain.add(each);
 		} else {
-			skipped.push(`${name} isn't in ${baseName(loaded.row)}`);
+			skipped.push(`${name} does not exist in ${baseName(loaded.row)}`);
 		}
 	}
 	if (source && forks.length) loaded = (await forkAll(loaded, source, 'Pokedex', forks, skipped, frozen)).loaded;
@@ -2254,7 +2255,7 @@ export const setSprite = mutation(async (
 	if (decoded && !unlimited) {
 		const used = spritesUsed(loaded.row.ownerid, decoded.data.length);
 		if (used > MAX_SPRITE_STORAGE) {
-			throw new Chat.ErrorMessage(`That would use ${megabytes(used)} of ${loaded.row.ownername}'s ${megabytes(MAX_SPRITE_STORAGE)} sprite storage. Remove sprites they don't need first.`);
+			throw new Chat.ErrorMessage(`That would use ${megabytes(used)} of ${loaded.row.ownername}'s ${megabytes(MAX_SPRITE_STORAGE)} sprite storage.`);
 		}
 	}
 	if (decoded && !entriesOf(loaded, slot.table).has(id)) {
@@ -2270,7 +2271,7 @@ export const setSprite = mutation(async (
 	if (!decoded) {
 		const missing = missingSprites(slot.table, entry);
 		if (!entrySprites[slot.key] && !missing.length && spritesOf(slot.table, entry)[slot.key]) {
-			throw new Chat.ErrorMessage(`${name}'s ${kind} sprite comes from ${entry.origin ? originName(entry.origin) : 'its original'}. Upload your own to replace it.`);
+			throw new Chat.ErrorMessage(`${name}'s ${kind} sprite comes from ${entry.origin ? originName(entry.origin) : 'its original'}, and so can't be deleted.`);
 		}
 		if (!entrySprites[slot.key] && !missing.length) throw new Chat.ErrorMessage(`${name} has no ${kind} sprite.`);
 		for (const key of [slot.key, ...missing]) delete entrySprites[key];
@@ -2308,7 +2309,7 @@ export const putEffects = mutation(async (loaded: LoadedDex, table: EffectTable,
 	const stale: string[] = [];
 	check(compile(loaded.row, loaded.entries, effects, stale));
 	const broken = stale.filter(problem => !loaded.stale.includes(problem));
-	if (broken.length) throw new Chat.ErrorMessage(`These changes don't work: ${broken.join('; ')}`);
+	if (broken.length) throw new Chat.ErrorMessage(`These changes are invalid: ${broken.join('; ')}`);
 	for (const entry of changed) writeEntry(loaded.row.dexid, table, entry);
 	note(loaded.row.dexid, `edit ${changed.map(entry => entry.data.name).join(', ')}`);
 	const updated = await save(loaded);
@@ -2446,7 +2447,7 @@ async function copyInto(target: LoadedDex, keys: Fork[], frozen = false) {
 		if (engine && existing?.inheritsfrom === `${engine}:${id}`) continue;
 		if (existing?.trackdex === source.row.dexid) continue;
 		if (existing) {
-			throw new Chat.ErrorMessage(`${target.row.name} already has its own version of ${what}. Delete it first to add ${source.row.name}'s.`);
+			throw new Chat.ErrorMessage(`${target.row.name} already has its own version of ${what}.`);
 		}
 		const official = isBase(base, table, id);
 		const effective = row && effectiveOf(table, { ...row, trackdex: source.row.dexid });
@@ -2454,10 +2455,10 @@ async function copyInto(target: LoadedDex, keys: Fork[], frozen = false) {
 			if (official !== isBase(sourceBase, table, id)) {
 				throw new Chat.ErrorMessage(official ?
 					`${what} is custom in ${source.row.name}, but ${baseName(target.row)} already has one.` :
-					`${what} is an edit of something ${baseName(target.row)} doesn't have.`);
+					`${what} is an edit of something ${baseName(target.row)} does not have.`);
 			}
 			if (effective.inheritsfrom && !effective.inheritsfrom.includes(':') && !isBase(base, table, effective.inheritsfrom)) {
-				throw new Chat.ErrorMessage(`${what} copies ${effective.inheritsfrom}, which ${baseName(target.row)} doesn't have.`);
+				throw new Chat.ErrorMessage(`${what} copies ${effective.inheritsfrom}, which ${baseName(target.row)} does not have.`);
 			}
 		}
 		const num = official || table === 'TypeChart' ? 0 : newNum(table, into.values());
@@ -2565,7 +2566,7 @@ export const forkLine = mutation(async (target: LoadedDex, source: LoadedDex, na
 		if (base.data.Pokedex[species.id]) {
 			added.push(species.name);
 		} else {
-			result.warnings.push(`${species.name} isn't in ${baseName(result.loaded.row)}`);
+			result.warnings.push(`${species.name} does not exist in ${baseName(result.loaded.row)}`);
 		}
 	}
 	if (added.length) result.loaded = await setSpecies(result.loaded, new Set(added.map(toID)), true);
@@ -2576,7 +2577,7 @@ export function effectEditor(loaded: LoadedDex, table: EffectTable, name: string
 	const id = toID(name);
 	const base = baseOf(loaded.row);
 	if (!loaded.effects[table].has(id) && !base.data[table][id]) {
-		throw new Chat.ErrorMessage(`There's no ${EFFECT_NAMES[table]} called "${name}" in ${loaded.row.name}.`);
+		throw new Chat.ErrorMessage(`${loaded.row.name} has no ${EFFECT_NAMES[table]} called "${name}".`);
 	}
 	const shown = effectiveEffects(loaded.effects);
 	const lookup = lookupTables(base, loaded.data.Pokedex, shown);
@@ -2603,21 +2604,23 @@ function dedent(src: string) {
 function validateTiers(loaded: LoadedDex, input: unknown) {
 	if (input === null) return null;
 	if (!isObject(input)) {
-		throw new Chat.ErrorMessage(`"tiers" must map Pokemon to tiers, like {"pikachu": {"tier": "UU"}}.`);
+		throw new Chat.ErrorMessage(`"tiers" must map Pokemon to tiers.`);
 	}
 	const tiers: AnyObject = {};
 	for (const name of Object.keys(input)) {
 		const species = loaded.dex.species.get(name);
 		if (!species.exists || !loaded.data.species.includes(species.id)) {
-			throw new Chat.ErrorMessage(`"${name}" isn't a Pokemon in ${loaded.row.name}.`);
+			throw new Chat.ErrorMessage(`The Pokemon "${name}" does not exist in ${loaded.row.name}.`);
 		}
 		const entry = input[name];
-		if (!isObject(entry)) throw new Chat.ErrorMessage(`The tiers of ${species.name} must be like {"tier": "UU"}.`);
+		if (!isObject(entry)) throw new Chat.ErrorMessage(`The tiers of ${species.name} must be an object.`);
 		const checked: AnyObject = {};
 		for (const key of Object.keys(entry)) {
 			const list = TIER_FIELDS.get(key);
-			if (!list) throw new Chat.ErrorMessage(`"${key}" isn't a tier field: use tier, natDexTier or doublesTier.`);
-			if (!list.includes(entry[key])) throw new Chat.ErrorMessage(`"${entry[key]}" isn't a ${key}: use one of ${list.join(', ')}.`);
+			if (!list) {
+				throw new Chat.ErrorMessage(`"${key}" is not a valid tier field. Valid tier fields: tier, natDexTier, doublesTier.`);
+			}
+			if (!list.includes(entry[key])) throw new Chat.ErrorMessage(`"${entry[key]}" is not a valid ${key}. Valid ${key}s: ${list.join(', ')}.`);
 			checked[key] = entry[key];
 		}
 		if (Object.keys(checked).length) tiers[species.id] = checked;
@@ -2631,11 +2634,11 @@ export const setTiers = mutation(async (loaded: LoadedDex, input: AnyObject) => 
 		throw new Chat.ErrorMessage(`"field" must be tier, natDexTier or doublesTier.`);
 	}
 	const names: string[] = Array.isArray(input.species) ? input.species.map(String) : [];
-	if (!input.reset && !names.length) throw new Chat.ErrorMessage(`Pick some Pokemon.`);
+	if (!input.reset && !names.length) throw new Chat.ErrorMessage(`No Pokemon specified.`);
 	const tier = input.tier === null || input.tier === undefined ? null : `${input.tier}`;
 	note(loaded.row.dexid, `set ${field}s`);
 	if (!input.format) {
-		if (tier === null) throw new Chat.ErrorMessage(`Pick a tier.`);
+		if (tier === null) throw new Chat.ErrorMessage(`No tier specified.`);
 		return (await putEntries(loaded, names.map(name => {
 			const species: AnyObject = loaded.dex.species.get(name);
 			const own: AnyObject = loaded.dex.data.FormatsData[species.id] || {};
@@ -2648,12 +2651,12 @@ export const setTiers = mutation(async (loaded: LoadedDex, input: AnyObject) => 
 	}
 	const formatid = toID(input.format);
 	const old = loaded.formats.get(formatid);
-	if (!old) throw new Chat.ErrorMessage(`${loaded.row.name} has no format "${input.format}".`);
+	if (!old) throw new Chat.ErrorMessage(`${loaded.row.name} has no format called "${input.format}".`);
 	if (input.reset) return (await putFormat(loaded, { id: formatid, name: old.name, tiers: null })).loaded;
 	const tiers: AnyObject = Utils.deepClone((old as AnyObject).tiers || {});
 	for (const name of names) {
 		const species = loaded.dex.species.get(name);
-		if (!species.exists) throw new Chat.ErrorMessage(`"${name}" isn't a Pokemon.`);
+		if (!species.exists) throw new Chat.ErrorMessage(`The Pokemon "${name}" does not exist.`);
 		const entry = tiers[species.id] || {};
 		if (tier === null || (species as AnyObject)[field] === tier) delete entry[field];
 		else entry[field] = tier;
@@ -2668,7 +2671,7 @@ function validateFormat(loaded: LoadedDex, input: AnyObject, old?: FormatData): 
 	if (input.from !== undefined) {
 		const from = Dex.formats.get(`${input.from}`);
 		if (!from.exists || from.effectType !== 'Format' || from.team || formatDexes.has(from.id)) {
-			throw new Chat.ErrorMessage(`"from" must be a format on this server that isn't a random battle or a dex's, like "gen9ou".`);
+			throw new Chat.ErrorMessage(`"from" must be a format on this server that is not a random battle or a dex's.`);
 		}
 		for (const field of ['gameType', ...FORMAT_LISTS, ...FORMAT_FLAGS]) {
 			if (from[field as keyof Format] !== undefined) data[field] = Utils.deepClone(from[field as keyof Format]);
@@ -2697,20 +2700,20 @@ function validateFormat(loaded: LoadedDex, input: AnyObject, old?: FormatData): 
 			continue;
 		} else if (field === 'team') {
 			if (value !== null && value !== 'random') {
-				throw new Chat.ErrorMessage(`"team" must be "random", or null for teams the players bring.`);
+				throw new Chat.ErrorMessage(`"team" must be "random" or null.`);
 			}
 			if (value) data.team = value;
 			else delete data.team;
 			continue;
 		} else if (field === 'tierview') {
 			if (value !== null && !TIER_VIEWS.includes(value)) {
-				throw new Chat.ErrorMessage(`"tierview" must be one of: ${TIER_VIEWS.join(', ')}, or null for the default.`);
+				throw new Chat.ErrorMessage(`"tierview" must be one of: ${TIER_VIEWS.join(', ')}, or null.`);
 			}
 			if (value) data.tierview = value;
 			else delete data.tierview;
 			continue;
 		} else {
-			throw new Chat.ErrorMessage(`"${field}" isn't something you can set. You can set: name, from, gameType, team, mod, tiers, tierview, ${[...FORMAT_LISTS, ...FORMAT_FLAGS].join(', ')}.`);
+			throw new Chat.ErrorMessage(`"${field}" is not a valid format field. Valid fields: name, from, gameType, team, mod, tiers, tierview, ${[...FORMAT_LISTS, ...FORMAT_FLAGS].join(', ')}.`);
 		}
 		data[field] = value;
 	}
@@ -2725,7 +2728,7 @@ function validateFormat(loaded: LoadedDex, input: AnyObject, old?: FormatData): 
 	try {
 		Dex.formats.getRuleTable(buildFormat(formatDex(loaded, data as FormatData), formatData(loaded, data as FormatData, '' as ID)));
 	} catch (e: any) {
-		throw new Chat.ErrorMessage(`That format doesn't work: ${e.message}`);
+		throw new Chat.ErrorMessage(`That format is invalid: ${e.message}`);
 	}
 	return data as FormatData;
 }
@@ -2735,7 +2738,7 @@ function randbatsSet(loaded: LoadedDex, speciesid: ID, input: unknown) {
 	try {
 		set = isObject(input) && typeof input.species === 'string' ? Teams.unpack(Teams.pack([input as PokemonSet]), loaded.dex)?.[0] : undefined;
 	} catch {}
-	if (!set) throw new Chat.ErrorMessage(`That isn't a set.`);
+	if (!set) throw new Chat.ErrorMessage(`That is not a valid set.`);
 	const species = loaded.dex.species.get(set.species);
 	if (species.id !== speciesid && toID(species.baseSpecies) !== speciesid) {
 		throw new Chat.ErrorMessage(`${species.name || set.species}'s set can't be one of ${loaded.dex.species.get(speciesid).name}'s.`);
@@ -2748,13 +2751,13 @@ export const putRandbats = mutation(async (loaded: LoadedDex, gameType: string, 
 	if (!RANDBATS_GAME_TYPES.includes(gameType as RandbatsGameType)) {
 		throw new Chat.ErrorMessage(`Random sets are for ${RANDBATS_GAME_TYPES.join(' or ')}.`);
 	}
-	if (!isObject(changes)) throw new Chat.ErrorMessage(`Those aren't random sets.`);
+	if (!isObject(changes)) throw new Chat.ErrorMessage(`Those are not valid random sets.`);
 	const type = gameType as RandbatsGameType;
 	const { randbats } = loaded;
 	const own = new Map(randbats[type]);
 	for (const [key, input] of Object.entries(changes)) {
 		const speciesid = toID(key);
-		if (!loaded.dex.species.get(speciesid).exists) throw new Chat.ErrorMessage(`"${key}" isn't a Pokemon in ${loaded.row.name}.`);
+		if (!loaded.dex.species.get(speciesid).exists) throw new Chat.ErrorMessage(`The Pokemon "${key}" does not exist in ${loaded.row.name}.`);
 		if (input === null) {
 			own.delete(speciesid);
 		} else if (!Array.isArray(input) || input.length > MAX_RANDBATS_SETS) {
@@ -2778,11 +2781,11 @@ export const putFormat = mutation(async (loaded: LoadedDex, input: AnyObject) =>
 	const oldid = typeof input.id === 'string' && loaded.formats.has(toID(input.id)) ? toID(input.id) : named;
 	if (named && named !== oldid) throw new Chat.ErrorMessage(`${loaded.row.name} already has a format called ${input.name}.`);
 	if (toID(input.name) === toID(LOCKED_FORMAT) || oldid === formatID(loaded.row, LOCKED_FORMAT)) {
-		throw new Chat.ErrorMessage(`Every dex has a ${LOCKED_FORMAT}, and it can't be changed.`);
+		throw new Chat.ErrorMessage(`The ${LOCKED_FORMAT} format can't be changed.`);
 	}
 	const old = oldid && loaded.formats.get(oldid);
 	if (!loaded.row.official && toID(`${loaded.row.name}${input.name}`).length > 40) {
-		throw new Chat.ErrorMessage(`The dex and format names together can be at most 40 letters and numbers.`);
+		throw new Chat.ErrorMessage(`The dex and format names together must be at most 40 letters and numbers long.`);
 	}
 	const data = validateFormat(loaded, input, old || undefined);
 	const added = Buffer.byteLength(JSON.stringify(data)) - (old ? Buffer.byteLength(JSON.stringify(old)) : 0);
@@ -2803,7 +2806,7 @@ export const deleteFormat = mutation(async (loaded: LoadedDex, name: string) => 
 		[...loaded.formats].find(([, data]) => toID(data.name) === toID(name))?.[0] || toID(name);
 	if (!loaded.formats.has(formatid)) throw new Chat.ErrorMessage(`${loaded.row.name} has no format called "${name}".`);
 	if (formatid === formatID(loaded.row, LOCKED_FORMAT)) {
-		throw new Chat.ErrorMessage(`Every dex has a ${LOCKED_FORMAT}, and it can't be deleted.`);
+		throw new Chat.ErrorMessage(`The ${LOCKED_FORMAT} format can't be deleted.`);
 	}
 	stage(loaded.row.dexid).formats.delete(formatid);
 	note(loaded.row.dexid, `delete format ${loaded.formats.get(formatid)!.name}`);

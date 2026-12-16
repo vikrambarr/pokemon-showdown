@@ -351,44 +351,46 @@ export function eventTargets(key: string, fn: Function, held = true) {
 export function checkSlot(slot: Slot, value: unknown, data: AnyObject): string | number {
 	if (slot.kind === 'number') {
 		if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1e9) {
-			throw new Error(`${JSON.stringify(value)} isn't a number.`);
+			throw new Error(`${JSON.stringify(value)} is not a number.`);
 		}
 		return value;
 	}
 	if (slot.kind === 'type' && value === '???') return value;
 	const id = toID(value);
-	if (typeof value !== 'string' || !id) throw new Error(`${JSON.stringify(value)} isn't a name.`);
+	if (typeof value !== 'string' || !id) throw new Error(`${JSON.stringify(value)} is not a valid name.`);
 	if (slot.kind === 'type') {
-		if (!data.TypeChart[id]) throw new Error(`"${value}" isn't a type.`);
+		if (!data.TypeChart[id]) throw new Error(`"${value}" is not a valid type.`);
 		return typeName(id, data);
 	}
 	if (slot.kind === 'category') {
 		const category = CATEGORIES.find(entry => toID(entry) === id);
-		if (!category) throw new Error(`"${value}" isn't a category: use ${CATEGORIES.join(', ')}.`);
+		if (!category) throw new Error(`"${value}" is not a valid category. Valid categories: ${CATEGORIES.join(', ')}.`);
 		return category;
 	}
 	if (slot.kind === 'stat') {
 		const allowed = slot.value === 'hp' ? STATS : slot.key || ['accuracy', 'evasion'].includes(slot.value as string) ?
 			BOOSTS : STATS.slice(1);
-		if (!allowed.includes(id)) throw new Error(`"${value}" can't go there: use ${allowed.join(', ')}.`);
+		if (!allowed.includes(id)) throw new Error(`"${value}" is not a valid stat here. Valid stats: ${allowed.join(', ')}.`);
 		return id;
 	}
 	if (slot.kind === 'status') {
 		const statuses = Object.keys(data.Conditions).filter(status => data.Conditions[status].effectType === 'Status');
-		if (!statuses.includes(id)) throw new Error(`"${value}" isn't a status: use ${statuses.join(', ')}.`);
+		if (!statuses.includes(id)) {
+			throw new Error(`"${value}" is not a valid status. Valid statuses: ${statuses.join(', ')}.`);
+		}
 		return id;
 	}
 	if (slot.kind === 'flag') {
 		const tables = ['Moves', 'Abilities', 'Items'];
 		if (!tables.some(table => Object.values(data[table]).some((entry: any) => entry.flags?.[id]))) {
-			throw new Error(`"${value}" isn't a flag.`);
+			throw new Error(`"${value}" is not a valid flag.`);
 		}
 		return id;
 	}
 	const table = slot.tables!.find(name => data[name][id]);
 	if (!table) {
 		const what = slot.tables!.map(name => name === 'Pokedex' ? 'Pokemon' : name.toLowerCase().slice(0, -1)).join(' or ');
-		throw new Error(`"${value}" isn't a ${what.replace('abilitie', 'ability')}.`);
+		throw new Error(`"${value}" is not a valid ${what.replace('abilitie', 'ability')}.`);
 	}
 	return slot.form === 'id' ? id : data[table][id].name || id;
 }

@@ -62,7 +62,7 @@ function fromDex(table: { get: (name: string) => AnyObject }, value: unknown, wh
 function fromList(value: unknown, options: string[], what: string) {
 	const match = typeof value === 'string' &&
 		(options.find(entry => entry === value) || options.find(entry => toID(entry) === toID(value)));
-	if (!match) throw new Chat.ErrorMessage(`"${value}" isn't a valid ${what}. Valid ${what}s: ${options.join(', ')}.`);
+	if (!match) throw new Chat.ErrorMessage(`"${value}" is not a valid ${what}. Valid ${what}s: ${options.join(', ')}.`);
 	return match;
 }
 
@@ -75,7 +75,7 @@ function number(value: unknown, field: string, integer = false) {
 
 function text(value: unknown, field: string) {
 	if (typeof value !== 'string' || !value.trim() || /\p{Cc}/u.test(value.trim())) {
-		throw new Chat.ErrorMessage(`"${field}" must be some text on one line.`);
+		throw new Chat.ErrorMessage(`"${field}" must be text on one line.`);
 	}
 	return value.trim();
 }
@@ -88,7 +88,7 @@ function list<T>(value: unknown, field: string, each: (entry: unknown) => T) {
 function relative(value: unknown, field: string, dex: ModdedDex, names: Map<ID, string>) {
 	if (typeof value !== 'string') throw new Chat.ErrorMessage(`"${field}" must be a species name.`);
 	const name = names.get(toID(value)) || (dex.species.get(value).exists && dex.species.get(value).name);
-	if (!name) throw new Chat.ErrorMessage(`"${value}" (${field}) isn't a Pokemon in this dex.`);
+	if (!name) throw new Chat.ErrorMessage(`The Pokemon "${value}" (${field}) does not exist in this dex.`);
 	return name;
 }
 
@@ -107,11 +107,11 @@ const FIELDS = new Map<string, Field>([
 	}],
 	['abilities', (value, dex) => {
 		if (!value || typeof value !== 'object' || Array.isArray(value)) {
-			throw new Chat.ErrorMessage(`"abilities" must be an object like {"0": "Levitate", "H": "Sturdy"}.`);
+			throw new Chat.ErrorMessage(`"abilities" must be an object.`);
 		}
 		const abilities: AnyObject = {};
 		for (const slot in value) {
-			if (!['0', '1', 'H', 'S'].includes(slot)) throw new Chat.ErrorMessage(`"${slot}" isn't an ability slot.`);
+			if (!['0', '1', 'H', 'S'].includes(slot)) throw new Chat.ErrorMessage(`"${slot}" is not a valid ability slot.`);
 			abilities[slot] = fromDex(dex.abilities, (value as AnyObject)[slot], 'ability');
 		}
 		if (!abilities['0']) {
@@ -130,7 +130,7 @@ const FIELDS = new Map<string, Field>([
 	['genderRatio', value => {
 		const { M, F } = (value || {}) as AnyObject;
 		if (typeof M !== 'number' || typeof F !== 'number') {
-			throw new Chat.ErrorMessage(`"genderRatio" must be like {"M": 0.5, "F": 0.5}.`);
+			throw new Chat.ErrorMessage(`"genderRatio" must have a number for M and for F.`);
 		}
 		return { M, F };
 	}],
@@ -163,23 +163,23 @@ const FIELDS = new Map<string, Field>([
 export function validateName(input: unknown, what: string) {
 	if (typeof input !== 'string') throw new Chat.ErrorMessage(`A ${what} needs a name.`);
 	const name = input.trim();
-	if (name.length > 40) throw new Chat.ErrorMessage(`Names can be at most 40 characters.`);
+	if (name.length > 40) throw new Chat.ErrorMessage(`Names must be at most 40 characters long.`);
 	if (name !== Chat.stripFormatting(name) || /[|,[\]{}@<>&"\p{Cc}]/u.test(name)) {
 		throw new Chat.ErrorMessage(`Names can't contain line breaks, formatting or any of: | , [ ] { } @ < > & "`);
 	}
-	if (!/[a-z]/i.test(name)) throw new Chat.ErrorMessage(`Names need at least one letter.`);
+	if (!/[a-z]/i.test(name)) throw new Chat.ErrorMessage(`Names must contain at least one letter.`);
 	return name;
 }
 
 function learnset(input: unknown, dex: ModdedDex, old: AnyObject) {
 	if (input === undefined) return old;
 	if (!input || typeof input !== 'object' || Array.isArray(input)) {
-		throw new Chat.ErrorMessage(`"learnset" must map moves to sources, e.g. {"tackle": ["9L1"]}.`);
+		throw new Chat.ErrorMessage(`"learnset" must map moves to sources.`);
 	}
 	const result = { ...old };
 	for (const key in input) {
 		const move = dex.moves.get(key);
-		if (!move.exists) throw new Chat.ErrorMessage(`"${key}" isn't a move.`);
+		if (!move.exists) throw new Chat.ErrorMessage(`"${key}" is not a valid move.`);
 		const value = (input as AnyObject)[key];
 		if (value === null) {
 			result[move.id] = null;
@@ -187,14 +187,11 @@ function learnset(input: unknown, dex: ModdedDex, old: AnyObject) {
 		}
 		result[move.id] = (Array.isArray(value) ? value : [value]).map(source => {
 			if (typeof source !== 'string' || !MOVE_SOURCE_REGEX.test(source) || Number(source.charAt(0)) > dex.gen) {
-				throw new Chat.ErrorMessage(
-					`"${source}" isn't a source for ${move.name}: use a generation up to ${dex.gen}, ` +
-					`then one of MTLREDSVC, like "${dex.gen}L1" or "${dex.gen}M".`
-				);
+				throw new Chat.ErrorMessage(`"${source}" is not a valid source for ${move.name}.`);
 			}
 			return source;
 		});
-		if (!result[move.id].length) throw new Chat.ErrorMessage(`${move.name} needs at least one source.`);
+		if (!result[move.id].length) throw new Chat.ErrorMessage(`${move.name} must have at least one source.`);
 	}
 	return result;
 }
@@ -212,11 +209,11 @@ export function validateEntry(
 
 	let inheritsfrom = old ? old.inheritsfrom : null;
 	if (input.inheritsFrom !== undefined) {
-		if (original) throw new Chat.ErrorMessage(`${name} follows its original, so make it static before changing what it inherits from.`);
+		if (original) throw new Chat.ErrorMessage(`${name} follows its original, and so can't change what it inherits from.`);
 		if (official) throw new Chat.ErrorMessage(`${official.name} already exists, so it can't inherit from anything.`);
 		const base = input.inheritsFrom === null ? null : dex.species.get(input.inheritsFrom);
 		if (base && !source && (!base.exists || !dex.data.Pokedex[base.id]?.baseStats)) {
-			throw new Chat.ErrorMessage(`"${input.inheritsFrom}" isn't a Pokemon in the dex's world.`);
+			throw new Chat.ErrorMessage(`The Pokemon "${input.inheritsFrom}" does not exist in the dex's world.`);
 		}
 		inheritsfrom = source ? source.inheritsfrom : base ? base.id : null;
 	}
@@ -232,7 +229,7 @@ export function validateEntry(
 		if (['name', 'inheritsFrom', 'learnset'].includes(field)) continue;
 		const check = FIELDS.get(field);
 		if (!check) {
-			throw new Chat.ErrorMessage(`"${field}" isn't something you can set. You can set: ${[...FIELDS.keys()].join(', ')}.`);
+			throw new Chat.ErrorMessage(`"${field}" is not a valid Pokemon field. Valid fields: ${[...FIELDS.keys()].join(', ')}.`);
 		}
 		if (input[field] === null && (field === 'prevo' || (!original &&
 			(official?.[field] ?? officialTiers?.[field]) !== undefined && !REQUIRED_FIELDS.includes(field)))) {
@@ -249,12 +246,12 @@ export function validateEntry(
 	if ([data.prevo, ...(Array.isArray(data.evos) ? data.evos : [])].some(other => toID(other) === speciesid)) {
 		throw new Chat.ErrorMessage(`${name} can't evolve into itself.`);
 	}
-	if (data.forme && !data.baseSpecies) throw new Chat.ErrorMessage(`A "forme" needs a "baseSpecies".`);
+	if (data.forme && !data.baseSpecies) throw new Chat.ErrorMessage(`"forme" requires "baseSpecies".`);
 	if (data.baseSpecies) {
 		const prefix = `${data.baseSpecies}-`;
 		data.forme ||= name.startsWith(prefix) ? name.slice(prefix.length) : '';
 		if (!data.forme) {
-			throw new Chat.ErrorMessage(`A forme's name is its base species, a dash, then the forme, like "${prefix}Delta", unless you set "forme".`);
+			throw new Chat.ErrorMessage(`${name} does not start with "${prefix}".`);
 		}
 	}
 	const base: AnyObject | undefined = original?.species || official || (inheritsfrom ? dex.data.Pokedex[inheritsfrom] : undefined);
@@ -284,7 +281,7 @@ export function validateEntry(
 	const species = resolveSpecies(dex, entry, original);
 	for (const field of REQUIRED_FIELDS) {
 		if (species[field] === undefined) {
-			throw new Chat.ErrorMessage(`"${field}" is required, unless you set "inheritsFrom" to copy another Pokemon.`);
+			throw new Chat.ErrorMessage(`"${field}" is required.`);
 		}
 	}
 	return entry;

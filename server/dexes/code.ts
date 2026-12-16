@@ -82,36 +82,36 @@ export function rewriteHandler(src: string, where: string) {
 		if (node.type === 'Identifier') {
 			if (node.name.startsWith('__dex')) refuse(node, `names starting with __dex are reserved.`);
 			if (isReference(node, parent) && !declared.has(node.name) && !GLOBALS.includes(node.name)) {
-				refuse(node, `${node.name} isn't available to dex code.`);
+				refuse(node, `${node.name} is not available in dex code.`);
 			}
 		}
 		if (/Function/.test(node.type)) {
-			if (node.async || node.generator) refuse(node, `async functions and generators aren't allowed.`);
+			if (node.async || node.generator) refuse(node, `async functions and generators are not allowed.`);
 			step(node.body);
 		}
 		if (LOOPS.includes(node.type)) step(node.body);
-		if (['AwaitExpression', 'YieldExpression'].includes(node.type)) refuse(node, `await and yield aren't allowed.`);
-		if (REFUSED[node.type]) refuse(node, `${REFUSED[node.type]} isn't allowed.`);
+		if (['AwaitExpression', 'YieldExpression'].includes(node.type)) refuse(node, `await and yield are not allowed.`);
+		if (REFUSED[node.type]) refuse(node, `${REFUSED[node.type]} is not allowed.`);
 		if (['MemberExpression', 'Property'].includes(node.type)) {
 			const key = node.type === 'MemberExpression' ? node.property : node.key;
-			if (HIDDEN.includes(node.computed ? key.value : key.name)) refuse(node, `${key.name || key.value} isn't allowed.`);
+			if (HIDDEN.includes(node.computed ? key.value : key.name)) refuse(node, `${key.name || key.value} is not allowed.`);
 		}
 		if (node.type === 'MemberExpression' && node.object.type === 'Identifier' && node.object.name === 'Math' &&
 			(node.computed ? node.property.value : node.property.name) === 'random') {
-			refuse(node, `Math.random isn't allowed: use this.random().`);
+			refuse(node, `Math.random is not allowed.`);
 		}
 		if (node.type === 'CallExpression' || node.type === 'NewExpression') {
 			const { callee, arguments: args } = node;
 			const method = callee.type === 'MemberExpression' && !callee.computed ? callee.property.name : null;
 			if (callee.type === 'Identifier' && callee.name === 'Array' && args.length === 1 && !literal(args[0])) {
-				refuse(node, `Array(n) needs a number written out.`);
+				refuse(node, `Array(n) must be given a literal number.`);
 			}
-			if (method && SIZED.includes(method) && !literal(args[0])) refuse(node, `.${method}() needs a number written out.`);
+			if (method && SIZED.includes(method) && !literal(args[0])) refuse(node, `.${method}() must be given a literal number.`);
 			const sized = args[0]?.type === 'ObjectExpression' && args[0].properties.some((property: AnyObject) => (
 				property.key?.name === 'length' && !literal(property.value)
 			));
 			if (method === 'from' && callee.object.type === 'Identifier' && callee.object.name === 'Array' && sized) {
-				refuse(node, `Array.from({length}) needs a number written out.`);
+				refuse(node, `Array.from({length}) must be given a literal length.`);
 			}
 		}
 	});

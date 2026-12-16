@@ -58,14 +58,14 @@ const spritePath = (sha: string, format: string) => `${Config.dexspritepath || '
 export function toKind(input: string) {
 	const kind = input.trim().toLowerCase().replace(/[\s_]+/g, '-');
 	if (!SPRITE_KINDS[kind]) {
-		throw new Chat.ErrorMessage(`"${input}" isn't a sprite kind. Kinds: ${Object.keys(SPRITE_KINDS).join(', ')}.`);
+		throw new Chat.ErrorMessage(`"${input}" is not a valid sprite kind. Valid kinds: ${Object.keys(SPRITE_KINDS).join(', ')}.`);
 	}
 	return kind;
 }
 
 export function checkKind(kind: string, official: boolean) {
 	if (!official && !USER_KINDS.includes(kind)) {
-		throw new Chat.ErrorMessage(`Only official dexes can set ${kind} sprites. Kinds: ${USER_KINDS.join(', ')}.`);
+		throw new Chat.ErrorMessage(`Only official dexes can set ${kind} sprites.`);
 	}
 }
 
@@ -75,7 +75,7 @@ export function toSettings(input: AnyObject, official = false) {
 	const allowed = official ? Object.keys(SPRITE_SETTINGS) : USER_SETTINGS;
 	for (const key of Object.keys(input)) {
 		if (!Object.hasOwn(SPRITE_SETTINGS, key) || !allowed.includes(key)) {
-			throw new Chat.ErrorMessage(`"${key}" isn't a sprite setting. Settings: ${allowed.join(', ')}.`);
+			throw new Chat.ErrorMessage(`"${key}" is not a valid sprite setting. Valid settings: ${allowed.join(', ')}.`);
 		}
 		const [check, description] = SPRITE_SETTINGS[key];
 		if (!check(input[key])) throw new Chat.ErrorMessage(`"${key}" must be ${description}.`);
@@ -91,7 +91,7 @@ export function toSettings(input: AnyObject, official = false) {
 export function decode(kind: string, input: string, official = false) {
 	const data = Buffer.from(input.replace(/^data:image\/(png|gif);base64,/, ''), 'base64');
 	if (!official && data.length > MAX_SPRITE_BYTES) {
-		throw new Chat.ErrorMessage(`That image is ${Math.ceil(data.length / 1024)}KB; the limit is ${MAX_SPRITE_BYTES / 1024}KB.`);
+		throw new Chat.ErrorMessage(`That image is too large. It cannot exceed ${MAX_SPRITE_BYTES / 1024}KB.`);
 	}
 	const image: { width: number, height: number, type: string } | null = require('probe-image-size').sync(data);
 	if (!image || !['png', 'gif'].includes(image.type)) throw new Chat.ErrorMessage(`Sprites must be PNG or GIF files.`);
