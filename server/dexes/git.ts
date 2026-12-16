@@ -135,35 +135,44 @@ function backend(
 async function receive(req: http.IncomingMessage, res: http.ServerResponse, loaded: Dexes.LoadedDex, user: AnyObject) {
 	const folder = folderOf(loaded.row);
 	const nonce = crypto.randomBytes(16).toString('hex');
-	let pushed = '';
-	await Dexes.pushDex(loaded, user.account, async check => {
-		pending.set(nonce, async (body, env) => {
+	let landed!: () => void;
+	const done = new Promise<void>(resolve => {
+		landed = resolve;
+	});
+	let pushing: Promise<unknown> = Promise.resolve();
+	pending.set(nonce, (body, env) => new Promise(answer => {
+		pushing = Dexes.pushDex(loaded, user.account, async check => {
 			const ref = (await git(folder, ['symbolic-ref', 'HEAD'])).toString().trim();
-			const lines = body.trim().split('\n').map(line => line.split(' '));
-			if (lines.length !== 1 || lines[0][2] !== ref) return `Only ${ref.slice(11)} can be pushed.`;
-			if (lines[0][0] !== (await git(folder, ['rev-parse', 'HEAD'])).toString().trim()) return `The dex changed: pull first.`;
-			const temp = await extract(folder, lines[0][1], env);
+			const [[from, to, name], ...rest] = body.trim().split('\n').map(line => line.split(' '));
+			if (rest.length || name !== ref) throw new Chat.ErrorMessage(`Only ${ref.slice(11)} can be pushed.`);
+			if (from !== (await git(folder, ['rev-parse', 'HEAD'])).toString().trim()) {
+				throw new Chat.ErrorMessage(`The dex changed: pull first.`);
+			}
+			const temp = await extract(folder, to, env);
 			try {
 				await check(temp.path);
 			} finally {
 				await temp.rmdir(true);
 			}
-			pushed = lines[0][1];
-			return null;
+			answer(null);
+			await done;
+			if ((await git(folder, ['rev-parse', 'HEAD'])).toString().trim() !== to) {
+				throw new Chat.ErrorMessage(`The push didn't land.`);
+			}
+		}).catch(e => {
+			if (!(e instanceof Chat.ErrorMessage)) Monitor.crashlog(e, 'A dex push');
+			answer(e.message);
 		});
-		try {
-			await backend(req, res, folder, 'git-receive-pack', {
-				REMOTE_USER: user.userid, DEX_CHECK: `http://127.0.0.1:${port}/check/${nonce}`,
-			}, true);
-		} finally {
-			pending.delete(nonce);
-		}
-		if (!pushed || (await git(folder, ['rev-parse', 'HEAD'])).toString().trim() !== pushed) {
-			throw new Chat.ErrorMessage(`The push didn't land.`);
-		}
-	}).catch(e => {
-		if (!(e instanceof Chat.ErrorMessage)) Monitor.crashlog(e, 'A dex push');
-	});
+	}));
+	try {
+		await backend(req, res, folder, 'git-receive-pack', {
+			REMOTE_USER: user.userid, DEX_CHECK: `http://127.0.0.1:${port}/check/${nonce}`,
+		}, true);
+	} finally {
+		pending.delete(nonce);
+		landed();
+	}
+	await pushing;
 	res.end();
 }
 
@@ -175,7 +184,7 @@ async function checkPush(req: http.IncomingMessage, res: http.ServerResponse, no
 	const env = {
 		GIT_OBJECT_DIRECTORY: req.headers['x-objects'], GIT_ALTERNATE_OBJECT_DIRECTORIES: req.headers['x-alternates'],
 	};
-	const error = await run(body, env).catch(e => (e instanceof Chat.ErrorMessage ? e.message : `${e.message}`));
+	const error = await run(body, env);
 	res.writeHead(error ? 403 : 200).end(error ? `${error}\n` : '');
 }
 
@@ -253,8 +262,8 @@ async function upload(req: http.IncomingMessage, res: http.ServerResponse, loade
 async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
 	const url = new URL(req.url!, 'http://localhost');
 	if (url.pathname.startsWith('/check/') && req.method === 'POST') return checkPush(req, res, url.pathname.slice(7));
-	const [, dexid, kind, path] = /^\/(d[0-9]+)\.(git|zip)(?:\/(.*))?$/.exec(url.pathname) || [];
-	const loaded = dexid && Dexes.dexes.get(dexid as ID);
+	const [, num, kind, path] = /^\/(?:[^/]*-)?([0-9]+)\.(git|zip)(?:\/(.*))?$/.exec(url.pathname) || [];
+	const loaded = num && Dexes.dexes.get(`d${num}` as ID);
 	const service = path === 'info/refs' ? url.searchParams.get('service') : path;
 	const user = login(req);
 	if (!loaded || (kind === 'git' && !['git-upload-pack', 'git-receive-pack'].includes(service!))) {
@@ -272,7 +281,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
 		const head = (await git(folder, ['rev-parse', 'HEAD'])).toString().trim();
 		const zip = await git(folder, ['archive', '--format=zip', `--add-virtual-file=${VERSION_FILE}:${head}\n`, 'HEAD']);
 		return void res.writeHead(200, {
-			'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${toID(loaded.row.name)}.zip"`,
+			'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${Dexes.refOf(loaded.row.dexid)}.zip"`,
 		}).end(zip);
 	}
 	if (path === 'git-receive-pack') return receive(req, res, loaded, user!);
