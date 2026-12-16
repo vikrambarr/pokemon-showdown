@@ -113,7 +113,7 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 				};
 			}
 			if (field.secretPower && this.dex.countsAs('Moves', move.id, 'secretpower')) {
-				move.secondaries = [{ ...field.secretPower }];
+				move.secondaries = [this.dex.deepClone(field.secretPower)];
 			}
 		},
 		onTryHit(target, source, move) {

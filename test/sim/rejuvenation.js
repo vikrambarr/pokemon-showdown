@@ -109,6 +109,24 @@ describe('Rejuvenation fields', () => {
 	});
 
 	describe('generated fields', () => {
+		it('should start every field and play Nature Power and Secret Power on it', () => {
+			const dex = fusedEngine(Dex, 'championsgen9rejuvenation');
+			const ids = Object.keys(dex.data.Conditions).filter(id => dex.conditions.get(id).mimicry);
+			assert.equal(ids.length, 56);
+			for (const id of ids) {
+				createBattle([`Initial Field = ${dex.conditions.get(id).name}`], [
+					[{ species: 'Mew', moves: ['naturepower', 'secretpower'] }],
+					[{ species: 'Blissey', moves: ['softboiled'] }],
+				]);
+				battle.makeChoices('move secretpower', 'move softboiled');
+				assert.deepEqual(fields(), [id]);
+				battle.makeChoices('move naturepower', 'move softboiled');
+				battle.makeChoices('default', 'default');
+				assert.equal(fields().length, 1, id);
+				if (id !== ids[ids.length - 1]) battle.destroy();
+			}
+		});
+
 		it('should add a type to every move of a type with typeAddOns', () => {
 			createBattle(['Initial Field = Corrosive Field'], [
 				[{ species: 'Pichu', level: 5, moves: ['energyball'] }],
