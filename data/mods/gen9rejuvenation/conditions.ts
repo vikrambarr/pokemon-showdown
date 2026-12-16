@@ -1963,7 +1963,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			}
 		},
 		onSeed(pokemon) {
-			pokemon.side.addSlotCondition(pokemon, 'wish', pokemon);
+			if (pokemon.side.addSlotCondition(pokemon, 'wish', pokemon) && !this.turn) this.log.pop();
 			pokemon.side.slotConditions[pokemon.position]['wish'].hp = Math.floor((pokemon.maxhp + 1) * 0.75);
 			pokemon.side.slotConditions[pokemon.position]['wish'].startingTurn = Math.max(this.turn - 1, 0);
 		},
@@ -2451,7 +2451,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (target === source && this.dex.countsAs('Moves', effect?.id, 'lifedew')) return damage * 2;
 		},
 		onSeed(pokemon) {
-			pokemon.side.addSlotCondition(pokemon, 'wish', pokemon);
+			if (pokemon.side.addSlotCondition(pokemon, 'wish', pokemon) && !this.turn) this.log.pop();
 			pokemon.side.slotConditions[pokemon.position]['wish'].hp = Math.floor((pokemon.maxhp + 1) * 0.75);
 			pokemon.side.slotConditions[pokemon.position]['wish'].startingTurn = Math.max(this.turn - 1, 0);
 		},
@@ -5368,7 +5368,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			}
 		},
 		onSeed(pokemon) {
-			pokemon.side.addSlotCondition(pokemon, 'wish', pokemon);
+			if (pokemon.side.addSlotCondition(pokemon, 'wish', pokemon) && !this.turn) this.log.pop();
 			pokemon.side.slotConditions[pokemon.position]['wish'].hp = Math.floor((pokemon.maxhp + 1) * 0.75);
 			pokemon.side.slotConditions[pokemon.position]['wish'].startingTurn = Math.max(this.turn - 1, 0);
 		},
@@ -7542,7 +7542,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onResidualSubOrder: 9,
 		onDamagingHit(damage, target, source, move) {
 			if (this.dex.countsAs('Moves', move.id, ['bittermalice', 'ruination', 'oblivionwing']) ||
-				source.hasAbility('swordofruin')) {
+				(source.hasAbility('swordofruin') && !target.hasAbility('shielddust') && !target.hasItem('covertcloak'))) {
 				target.trySetStatus('ptr', source);
 			}
 			if (target.hasAbility('perishbody') && this.checkMoveMakesContact(move, source, target)) {
