@@ -451,7 +451,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			'earthquake', 'bulldoze', 'magnitude', 'fissure', 'tectonicrage', 'darkpulse', 'darkvoid', 'nightdaze',
 		],
 		onFieldStart(field, source, effect) {
-			this.effectState.roll = 0;
+			this.formatData.roll ||= 0;
 			if (effect?.id !== 'darkcrystalcavern' || !this.field.weatherState.duration) return;
 			this.effectState.temp = this.field.weatherState.duration + 1;
 			this.effectState.sunlit = true;
@@ -477,18 +477,17 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (this.dex.countsAs('Moves', move.id, 'rockpolish')) move.boosts = { spe: 2, atk: 1, spa: 1 };
 			if (this.dex.countsAs('Moves', move.id, 'camouflage') && this.field.isTerrain('')) {
 				move.onHit = function (target) {
-					const state = this.field.pseudoWeather['crystalcavern'];
-					const type = CRYSTAL_ROLLS[state.roll];
+					const type = CRYSTAL_ROLLS[this.formatData.roll];
 					if (target.getTypes().join() === type || !target.setType(type)) return false;
-					state.roll = (state.roll + 1) % CRYSTAL_ROLLS.length;
+					this.formatData.roll = (this.formatData.roll + 1) % CRYSTAL_ROLLS.length;
 					this.add('-start', target, 'typechange', type);
 				};
 			}
 			if (move.category !== 'Status' && (move.type === 'Rock' || this.dex.countsAs('Moves', move.id, [
 				'judgment', 'rockclimb', 'strength', 'multiattack', 'prismaticlaser', 'terablast', 'terastarstorm',
 			]))) {
-				move.crystalType = CRYSTAL_ROLLS[this.effectState.roll];
-				this.effectState.roll = (this.effectState.roll + 1) % CRYSTAL_ROLLS.length;
+				move.crystalType = CRYSTAL_ROLLS[this.formatData.roll];
+				this.formatData.roll = (this.formatData.roll + 1) % CRYSTAL_ROLLS.length;
 			}
 		},
 		onTryHit(target, source, move) {
@@ -505,8 +504,8 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onDamage(damage, target, source, effect) {
 			if (effect?.id !== 'stealthrock') return;
-			const type = CRYSTAL_ROLLS[this.effectState.roll];
-			this.effectState.roll = (this.effectState.roll + 1) % CRYSTAL_ROLLS.length;
+			const type = CRYSTAL_ROLLS[this.formatData.roll];
+			this.formatData.roll = (this.formatData.roll + 1) % CRYSTAL_ROLLS.length;
 			if (!this.dex.getImmunity(type, target)) return false;
 			return target.maxhp * 2 ** this.dex.getEffectiveness(type, target) / 8;
 		},

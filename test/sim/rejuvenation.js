@@ -1273,6 +1273,21 @@ describe('Rejuvenation fields', () => {
 			assert(messages().includes('The terrain returned to normal.'));
 		});
 
+		it('should keep the Crystal Cavern roll for the whole battle', () => {
+			createBattle(['Initial Field = Dark Crystal Cavern'], [
+				[{ species: 'Mew', moves: ['sunnyday', 'rockthrow', 'softboiled'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			], { forceRandomChance: true });
+			const types = record('ModifyMove', move => move.crystalType);
+			battle.makeChoices('move sunnyday', 'move softboiled');
+			battle.makeChoices('move rockthrow', 'move softboiled');
+			for (let turn = 3; turn <= 5; turn++) battle.makeChoices('move softboiled', 'move softboiled');
+			assert.deepEqual(fields(), ['darkcrystalcavern']);
+			battle.makeChoices('move sunnyday', 'move softboiled');
+			battle.makeChoices('move rockthrow', 'move softboiled');
+			assert.deepEqual(types.filter(Boolean), ['Fire', 'Water']);
+		});
+
 		it('should shatter into a Cave on Earthquake, boosting it 1.3x', () => {
 			createBattle(['Initial Field = Dark Crystal Cavern'], [
 				[{ species: 'Pichu', moves: ['earthquake'] }],
