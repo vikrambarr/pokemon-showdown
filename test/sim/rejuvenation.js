@@ -915,6 +915,53 @@ describe('Rejuvenation fields', () => {
 		});
 	});
 
+	describe('Cave', () => {
+		it('should let Ground moves hit airborne Pokémon, make Fly one turn, double Stealth Rock and boost Punk Rock', () => {
+			createBattle(['Initial Field = Cave'], [
+				[{ species: 'Garchomp', moves: ['earthpower', 'hypervoice'] }],
+				[{ species: 'Pidgeot', item: 'airballoon', moves: ['fly'] }, { species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			const garchomp = battle.p1.active[0];
+			battle.makeChoices('move earthpower', 'move fly');
+			assert.false.fullHP(battle.p2.active[0]);
+			assert.false.fullHP(garchomp);
+			assert.false(battle.p2.active[0].volatiles['fly']);
+			battle.p2.addSideCondition('stealthrock', 'debug');
+			battle.makeChoices('move earthpower', 'switch 2');
+			const blissey = battle.p2.active[0];
+			const hp = blissey.maxhp - Math.floor(blissey.maxhp / 4);
+			assert(battle.log.includes(`|-damage|p2a: Blissey|${hp}/${blissey.maxhp}|[from] Stealth Rock`));
+			garchomp.setAbility('punkrock');
+			const basePower = record('BasePower');
+			battle.makeChoices('move hypervoice', 'move softboiled');
+			close(basePower[0], 2.25);
+		});
+
+		it('should collapse the ceiling on the second quake move, sparing and softening by ability and protection', () => {
+			createBattle(['Initial Field = Cave'], [
+				[{ species: 'Shuckle', ability: 'shellarmor', moves: ['bulldoze'] }],
+				[{ species: 'Tangrowth', moves: ['sleeptalk', 'protect'] }],
+			]);
+			const shuckle = battle.p1.active[0];
+			const tangrowth = battle.p2.active[0];
+			battle.makeChoices('move bulldoze', 'move sleeptalk');
+			assert(messages().includes('Bits of rock fell from the crumbling ceiling!'));
+			assert.fullHP(shuckle);
+			battle.makeChoices('move bulldoze', 'move protect');
+			assert(messages().includes('The quake collapsed the ceiling!'));
+			assert.equal(shuckle.hp, shuckle.maxhp - Math.floor(shuckle.maxhp / 2));
+			assert.false(tangrowth.fainted);
+			shuckle.setAbility('sturdy');
+			full(shuckle);
+			tangrowth.setAbility('rockhead');
+			battle.makeChoices('move bulldoze', 'move sleeptalk');
+			battle.makeChoices('move bulldoze', 'move sleeptalk');
+			assert.equal(messages().filter(message => message === 'The quake collapsed the ceiling!').length, 2);
+			assert.equal(shuckle.hp, 1);
+			assert.false(tangrowth.fainted);
+		});
+	});
+
 	describe('Dark Crystal Cavern', () => {
 		it('should raise Dark and Ghost defenses and Prism Armor, and shield Shadow Shield from super effective hits', () => {
 			createBattle(['Initial Field = Dark Crystal Cavern'], [

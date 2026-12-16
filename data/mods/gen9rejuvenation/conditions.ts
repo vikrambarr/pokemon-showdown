@@ -939,7 +939,51 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"Frost began to spread...": ['blizzard'],
 		},
 		keepBackup: ['blizzard', 'subzeroslammer'],
-		isNonstandard: 'Unobtainable',
+		onBasePower(basePower, source, target, move) {
+			if (move.flags['sound'] && source.hasAbility('punkrock')) this.chainModify([15, 13]);
+		},
+		onModifyMove(move) {
+			if (move.type !== 'Ground' || move.category === 'Status') return;
+			if (!move.ignoreImmunity) move.ignoreImmunity = {};
+			if (move.ignoreImmunity !== true) move.ignoreImmunity['Ground'] = true;
+		},
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, ['fly', 'bounce'])) {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
+		},
+		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'stealthrock') return damage * 2;
+		},
+		onAfterMove(source, target, move) {
+			if (!this.dex.countsAs('Moves', move.id, [
+				'earthquake', 'bulldoze', 'magnitude', 'fissure', 'tectonicrage', 'continentalcrush',
+			])) return;
+			if (!this.effectState.collapse) {
+				this.add('-message', "Bits of rock fell from the crumbling ceiling!");
+				this.effectState.collapse = true;
+				return;
+			}
+			this.effectState.collapse = false;
+			this.add('-message', "The quake collapsed the ceiling!");
+			const protects = ['protect', 'kingsshield', 'spikyshield', 'banefulbunker', 'obstruct', 'silktrap', 'burningbulwark'];
+			for (const pokemon of this.getAllActive()) {
+				const side = pokemon.side.sideConditions;
+				if (pokemon.hasAbility(['bulletproof', 'rockhead', 'eartheater']) || pokemon.isSemiInvulnerable() ||
+					side['wideguard'] || side['matblock'] || (side['quickguard'] && move.priority > 0) ||
+					pokemon.volatiles['commanding'] || protects.some(id => pokemon.volatiles[id])) {
+					continue;
+				}
+				let damage = pokemon.maxhp;
+				if (pokemon.volatiles['endure'] || pokemon.hasAbility(['sturdy', 'stalwart'])) damage--;
+				if (pokemon.hasAbility(['shellarmor', 'battlearmor', 'armortail'])) damage = Math.floor(damage / 2);
+				if (pokemon.hasAbility(['prismarmor', 'solidrock'])) damage = Math.floor(damage / 3);
+				if (damage) this.directDamage(damage, pokemon);
+			}
+		},
 	},
 	blazed: {
 		name: "Blazed",
