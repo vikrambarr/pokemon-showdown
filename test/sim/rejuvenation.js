@@ -1645,4 +1645,97 @@ describe('Rejuvenation fields', () => {
 			assert.equal(mew.hp, 1 + 2 * Math.round(mew.maxhp / 4));
 		});
 	});
+
+	describe('Icy Field', () => {
+		it('should melt into a Cave, or back to the water under the ice', () => {
+			createBattle(['Initial Field = Icy Field'], [
+				[{ species: 'Blissey', moves: ['heatwave'] }],
+				[{ species: 'Chansey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move heatwave', 'move softboiled');
+			assert(messages().includes('The ice melted away!'));
+			assert.deepEqual(fields(), ['cave']);
+			battle.destroy();
+			createBattle(['Initial Field = Water Surface'], [
+				[{ species: 'Blissey', moves: ['blizzard', 'heatwave'] }],
+				[{ species: 'Chansey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move blizzard', 'move softboiled');
+			assert.deepEqual(fields(), ['icyfield']);
+			battle.makeChoices('move heatwave', 'move softboiled');
+			assert.deepEqual(fields(), ['watersurface']);
+		});
+
+		it('should break into spikes on a quake, or reveal the water under the ice', () => {
+			createBattle(['Initial Field = Icy Field'], [
+				[{ species: 'Blissey', moves: ['bulldoze'] }],
+				[{ species: 'Chansey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move bulldoze', 'move softboiled');
+			assert(messages().includes('The quake broke up the ice into spiky pieces!'));
+			assert.deepEqual(fields(), ['icyfield']);
+			assert.equal(battle.p1.sideConditions['spikes'].layers, 1);
+			assert.equal(battle.p2.sideConditions['spikes'].layers, 1);
+			battle.destroy();
+			createBattle(['Initial Field = Water Surface'], [
+				[{ species: 'Blissey', moves: ['blizzard', 'bulldoze'] }],
+				[{ species: 'Chansey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move blizzard', 'move softboiled');
+			battle.makeChoices('move bulldoze', 'move softboiled');
+			assert(messages().includes('The quake broke up the ice and revealed the water beneath!'));
+			assert.deepEqual(fields(), ['watersurface']);
+			assert(!battle.p1.sideConditions['spikes']);
+		});
+
+		it('should let Dive break the ice from underneath when there is water under it', () => {
+			createBattle(['Initial Field = Murkwater Surface'], [
+				[{ species: 'Blissey', moves: ['blizzard', 'dive'] }],
+				[{ species: 'Chansey', moves: ['softboiled'] }],
+			]);
+			battle.makeChoices('move blizzard', 'move softboiled');
+			assert.deepEqual(fields(), ['icyfield']);
+			battle.makeChoices('move dive', 'move softboiled');
+			assert(messages().includes('Blissey made a hole in the ice!'));
+			assert.deepEqual(fields(), ['icyfield']);
+			battle.makeChoices('move dive', 'move softboiled');
+			assert(messages().includes('The ice was broken from underneath!'));
+			assert.deepEqual(fields(), ['murkwatersurface']);
+		});
+
+		it('should give grounded users of contact priority moves and the listed moves momentum', () => {
+			createBattle(['Initial Field = Icy Field'], [
+				[{ species: 'Blissey', moves: ['quickattack', 'defensecurl', 'tackle', 'watershuriken'] }],
+				[{ species: 'Pidgeot', moves: ['quickattack'] }],
+			]);
+			const blissey = battle.p1.active[0];
+			battle.makeChoices('move quickattack', 'move quickattack');
+			assert.statStage(blissey, 'spe', 1);
+			assert.statStage(battle.p2.active[0], 'spe', 0);
+			assert(messages().includes('Blissey gained momentum on the ice!'));
+			battle.makeChoices('move defensecurl', 'move quickattack');
+			assert.statStage(blissey, 'spe', 2);
+			battle.makeChoices('move tackle', 'move quickattack');
+			battle.makeChoices('move watershuriken', 'move quickattack');
+			assert.statStage(blissey, 'spe', 2);
+		});
+
+		it('should halve burn damage, turn Liquid Voice to Ice, heal Ice Body and keep hail for 8 turns', () => {
+			createBattle(['Initial Field = Icy Field'], [
+				[{ species: 'Primarina', ability: 'liquidvoice', moves: ['hypervoice', 'hail'] }],
+				[{ species: 'Glalie', ability: 'icebody', moves: ['sleeptalk'] }],
+			]);
+			const primarina = battle.p1.active[0];
+			const glalie = battle.p2.active[0];
+			const types = record('BasePower', (basePower, source, target, move) => move.type);
+			primarina.setStatus('brn');
+			battle.makeChoices('move hypervoice', 'move sleeptalk');
+			assert.deepEqual(types, ['Ice']);
+			assert.equal(primarina.hp, primarina.maxhp - Math.floor(primarina.maxhp / 32));
+			glalie.hp = 1;
+			battle.makeChoices('move hail', 'move sleeptalk');
+			assert.equal(glalie.hp, 1 + 2 * Math.floor(glalie.maxhp / 16));
+			assert.equal(battle.field.weatherState.duration, 7);
+		});
+	});
 });

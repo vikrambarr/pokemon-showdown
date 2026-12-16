@@ -7,6 +7,9 @@ declare module '../../../sim/dex-conditions' {
 		) => Species | void;
 		readonly onEntry?: (this: Battle, pokemon: Pokemon) => void;
 		readonly onMimicry?: (this: Battle, type: string, pokemon: Pokemon) => string;
+		readonly onFieldChange?: (
+			this: Battle, change: string, source: Pokemon, target: Pokemon, move: ActiveMove
+		) => string | void;
 		readonly onChargeMovePriority?: number;
 	}
 	interface Condition {
@@ -1666,6 +1669,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		typeBoosts: { 1.5: ['Ice'], 0.5: ['Fire'] },
 		typeMessages: { "The cold strengthened the attack!": ['Ice'], "The cold softened the attack...": ['Fire'] },
 		fieldChange: {
+			none: ['dive', 'earthquake', 'bulldoze', 'magnitude', 'fissure', 'tectonicrage'],
 			cave: [
 				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown',
 				'incinerate', 'infernooverdrive', 'burningjealousy', 'magmadrift', 'ragingfury',
@@ -1673,6 +1677,10 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			watersurface: ['scald', 'steameruption', 'hydrosteam', 'matchagotcha'],
 		},
 		changeMessage: {
+			"The ice was broken from underneath!": ['dive'],
+			"The quake broke up the ice and revealed the water beneath!": [
+				'earthquake', 'bulldoze', 'magnitude', 'fissure', 'tectonicrage',
+			],
 			"The ice melted away!": [
 				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown',
 				'incinerate', 'infernooverdrive', 'burningjealousy', 'magmadrift', 'ragingfury',
@@ -1683,7 +1691,78 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		changeCounter: { watersurface: 2 },
 		counterIncreases: { 1: ['scald', 'hydrosteam', 'matchagotcha'], 2: ['steameruption'] },
 		counterMessages: { "Parts of the ice melted!": ['scald', 'hydrosteam', 'matchagotcha'] },
-		isNonstandard: 'Unobtainable',
+		onFieldChange(change) {
+			const backup = this.field.pseudoWeather['rejuvenationfields'].backup;
+			const water = ['watersurface', 'murkwatersurface'].includes(backup);
+			if (change === 'none') return water ? change : '';
+			return water || backup === 'cave' ? 'none' : change;
+		},
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'dive') &&
+				['watersurface', 'murkwatersurface'].includes(this.field.pseudoWeather['rejuvenationfields'].backup)) {
+				this.add('-message', `${pokemon.name} made a hole in the ice!`);
+			}
+		},
+		onAfterMove(source, target, move) {
+			if (source.hp && source.isGrounded() && (this.dex.countsAs('Moves', move.id, [
+				'feint', 'rollout', 'defensecurl', 'steamroller', 'lunge', 'iceball', 'spinout', 'icespinner',
+			]) || (this.dex.moves.get(move.id).priority >= 1 && move.category !== 'Status' && move.flags['contact'] &&
+				!source.hasAbility('longreach') && !(move.flags['punch'] && source.hasItem('punchingglove')))) &&
+				this.boost({ spe: 1 }, source, source, move, true)) {
+				this.add('-message', `${source.name} gained momentum on the ice!`);
+			}
+			if (this.dex.countsAs('Moves', move.id, ['earthquake', 'bulldoze', 'magnitude', 'fissure', 'tectonicrage']) &&
+				!['watersurface', 'murkwatersurface'].includes(this.field.pseudoWeather['rejuvenationfields'].backup) &&
+				this.sides.map(side => side.addSideCondition('spikes', source)).includes(true)) {
+				this.add('-message', "The quake broke up the ice into spiky pieces!");
+			}
+		},
+		onBasePower(basePower, source, target, move) {
+			if (move.typeChangerBoosted?.id === 'refrigerate') this.chainModify(1.25);
+		},
+		onModifyTypePriority: -2,
+		onModifyType(move, pokemon) {
+			if (move.flags['sound'] && pokemon.hasAbility('liquidvoice')) move.type = 'Ice';
+		},
+		onModifyDef(def, target) {
+			if (target.hasType('Ice') && this.field.isWeather('hail')) this.chainModify(1.5);
+		},
+		onModifySpe(spe, pokemon) {
+			if (pokemon.hasAbility('slushrush') && !this.field.isWeather(['hail', 'snowscape'])) return this.chainModify(2);
+		},
+		onModifyAccuracy(accuracy, target) {
+			if (typeof accuracy === 'number' && target.hasAbility('snowcloak') && !this.suppressingAbility(target) &&
+				!this.field.isWeather(['hail', 'snowscape'])) {
+				return this.chainModify([3277, 4096]);
+			}
+		},
+		onEffectiveness(typeMod, target, type) {
+			if (type === 'Ice' && typeMod > 0 && target?.hasAbility('icescales') && !this.suppressingAbility(target)) return 0;
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'auroraveil')) move.onTry = undefined;
+			if (this.dex.countsAs('Moves', move.id, 'bittermalice')) {
+				move.secondaries = [...move.secondaries || [], { chance: 10, status: 'frz' }];
+			}
+			if (this.dex.countsAs('Moves', move.id, 'matchagotcha')) move.drain = [13, 20];
+		},
+		onTryHeal(damage, target, source, effect) {
+			if (effect?.id === 'drain' && this.activeMove && this.dex.countsAs('Moves', this.activeMove.id, 'matchagotcha')) {
+				this.add('-message', "Warm tea tastes best in the cold!");
+			}
+		},
+		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'brn' && !target.hasAbility('heatproof')) return damage / 2;
+		},
+		onWeatherChange() {
+			if (['hail', 'snowscape'].includes(this.field.weather) && this.field.weatherState.duration === 5) {
+				this.field.weatherState.duration = 8;
+			}
+		},
+		onResidualOrder: 28,
+		onResidual(pokemon) {
+			if (pokemon.hasAbility('icebody')) this.heal(pokemon.baseMaxhp / 16, pokemon, pokemon, pokemon.getAbility());
+		},
 	},
 	rockyfield: {
 		name: "Rocky Field",

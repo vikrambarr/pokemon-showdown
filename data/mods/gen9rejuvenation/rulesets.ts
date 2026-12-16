@@ -201,11 +201,12 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			const field = this.dex.conditions.get(this.effectState.field);
 			const change = Object.keys(field.fieldChange || {})
 				.find(key => this.dex.countsAs('Moves', move.id, field.fieldChange![key]));
-			if (!change) return;
+			const state = this.field.pseudoWeather[field.id];
+			if (!change || !this.singleEvent('FieldChange', field, state, source, target, move, change)) return;
 			if (field.changeCounter?.[change]) {
 				const increase = Object.keys(field.counterIncreases || {})
 					.find(key => this.dex.countsAs('Moves', move.id, field.counterIncreases![key]));
-				if ((this.field.pseudoWeather[field.id][change] || 0) + Number(increase || 0) < field.changeCounter[change]) return;
+				if ((state[change] || 0) + Number(increase || 0) < field.changeCounter[change]) return;
 			}
 			return this.chainModify(1.3);
 		},
@@ -231,12 +232,14 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 					return;
 				}
 			}
+			const destination = this.singleEvent('FieldChange', field, state, source, target, move, change);
+			if (!destination) return;
 			if (!state.temp && this.dex.countsAs('Moves', move.id, field.keepBackup || [])) this.effectState.backup = field.id;
 			const message = Object.keys(field.changeMessage || {})
 				.find(key => this.dex.countsAs('Moves', move.id, field.changeMessage![key]));
 			if (message) this.add('-message', message);
-			if (change !== 'none') {
-				this.field.addPseudoWeather(change, source, move);
+			if (destination !== 'none') {
+				this.field.addPseudoWeather(destination, source, move);
 			} else {
 				this.singleEvent('BreakField', this.effect, this.effectState, source, null, move);
 			}
