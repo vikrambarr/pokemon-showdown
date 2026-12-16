@@ -107,6 +107,7 @@ export const dexes = new Map<ID, LoadedDex>();
 const formatDexes = new Map<ID, ID>();
 const savedSnapshots = new Set<string>();
 const PRUNE_AGE = 24 * 60 * 60 * 1000;
+const CLIENT_DATA_VERSION = 1;
 const refreshing = new Map<ID, Promise<LoadedDex | null>>();
 const unread = new Map<ID, string>();
 const accounts = new Map<ID, string>();
@@ -1207,7 +1208,8 @@ function engineDigest(mod: string) {
 	if (!engineDigests.has(dex)) {
 		const text = dex.loadTextData();
 		engineDigests.set(dex, crypto.createHash('sha256').update(JSON.stringify([
-			engineData(mod), ...EFFECT_TABLES.map(table => dex.data[table]), text.Moves, text.Abilities, text.Items,
+			CLIENT_DATA_VERSION, engineData(mod), ...EFFECT_TABLES.map(table => dex.data[table]),
+			text.Moves, text.Abilities, text.Items,
 		])).digest('hex'));
 	}
 	return engineDigests.get(dex)!;
