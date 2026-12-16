@@ -99,6 +99,12 @@ const FLOWER_GARDEN: import('../../../sim/dex-conditions').ModdedConditionData =
 		this.add('-message', `${target.name} grew the garden!`);
 		this.field.addPseudoWeather(`flowergarden${Math.min(5, stage + (target.hasAbility('ripen') ? 2 : 1))}`, target);
 	},
+	onTerrainChange() {
+		if (Number(this.effect.id.slice(-1)) < 5 && this.field.isTerrain('grassyterrain') &&
+			this.event.effect?.id === 'seedsower') {
+			this.field.clearTerrain();
+		}
+	},
 	onEffectiveness(typeMod, target, type, move) {
 		const stage = Number(this.effect.id.slice(-1));
 		if (stage >= 2 && type === 'Grass' && this.dex.countsAs('Moves', move.id, 'cut')) return 1;
@@ -1659,6 +1665,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onTryHealPriority: 1,
 		onTryHeal(damage, target, source, effect) {
+			if (target.hasItem('bigroot') && ['drain', 'leechseed', 'ingrain', 'aquaring', 'strengthsap'].includes(effect?.id)) {
+				this.chainModify(16, 13);
+			}
 			if (effect?.id === 'leechseed') return Math.round(damage * 1.3);
 			if (effect?.effectType === 'Move' && this.dex.countsAs('Moves', effect.id, 'synthesis')) {
 				return this.modify(target.maxhp, 0.75);
@@ -6968,6 +6977,12 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			}
 		},
 		onBasePower(basePower, source, target, move) {
+			const aura = move.type === 'Dark' ? 'darkaura' : move.type === 'Fairy' ? 'fairyaura' : '';
+			if (aura && source.foes().some(foe => foe.hasAbility(aura)) &&
+				!source.alliesAndSelf().some(ally => ally.hasAbility(aura)) &&
+				!this.getAllActive().some(active => active.hasAbility('aurabreak'))) {
+				this.chainModify([4096, 5448]);
+			}
 			if (source.allies().some(ally => ally.hasAbility('powerspot'))) this.chainModify(15, 13);
 			if (move.type === 'Normal' || (move.type === 'Water' && target.hp <= Math.floor(target.maxhp / 2)) ||
 				(move.type === 'Rock' && target.hasType(['Water', 'Steel']))) {
@@ -6984,15 +6999,19 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			let stat: BoostID;
 			for (stat in boost) boost[stat]! *= 2;
 		},
-		onModifyMove(move) {
+		onModifyMove(move, pokemon) {
+			if (this.dex.countsAs('Moves', move.id, ['judgment', 'multiattack', 'technoblast']) &&
+				pokemon.getStat('atk', false, true) > pokemon.getStat('spa', false, true)) {
+				move.category = 'Physical';
+			}
 			if (this.dex.countsAs('Moves', move.id, 'scaleshot')) move.selfBoost = { boosts: { spe: 1 } };
 			if (this.dex.countsAs('Moves', move.id, 'clangingscales')) delete move.selfBoost;
 			if (this.dex.countsAs('Moves', move.id, 'clangoroussoul')) {
 				move.onTry = function (source) {
 					if (source.hp <= Math.floor(source.maxhp / 4) || source.maxhp === 1) return false;
 				};
-				move.onHit = function (pokemon) {
-					this.directDamage(Math.floor(pokemon.maxhp / 4));
+				move.onHit = function (user) {
+					this.directDamage(Math.floor(user.maxhp / 4));
 				};
 			}
 			if (this.dex.countsAs('Moves', move.id, 'purify')) {
