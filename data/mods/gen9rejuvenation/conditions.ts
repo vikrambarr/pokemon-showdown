@@ -11,6 +11,7 @@ declare module '../../../sim/dex-conditions' {
 			this: Battle, change: string, source: Pokemon, target: Pokemon, move: ActiveMove
 		) => string | void;
 		readonly onChargeMovePriority?: number;
+		readonly onAfterMovePriority?: number;
 	}
 	interface Condition {
 		mimicry?: string;
@@ -1295,7 +1296,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				if (source.hp) this.boost({ atk: 1, spa: 1 }, source, source, move);
 				if (target?.hp) this.boost({ atk: 1, spa: 1 }, target, source, move);
 			}
-			if (this.dex.countsAs('Moves', move.id, 'encore') && target?.volatiles['encore']) target.volatiles['encore'].duration = 6;
+			if (this.dex.countsAs('Moves', move.id, 'encore') && target?.volatiles['encore']) {
+				target.volatiles['encore'].duration = 6;
+			}
 		},
 	},
 	volcanicfield: {
@@ -1789,7 +1792,116 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			],
 		},
 		keepBackup: ['gravity'],
-		isNonstandard: 'Unobtainable',
+		onFieldChange(change, source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, [
+				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown', 'incinerate',
+				'infernooverdrive', 'burningjealousy', 'selfdestruct', 'explosion',
+			]) && this.getAllActive().some(pokemon => pokemon.hasAbility('damp'))) {
+				return '';
+			}
+			return change;
+		},
+		onAfterMovePriority: 1,
+		onAfterMove(source, target, move) {
+			if (this.lastSuccessfulMoveThisTurn === move.id && target?.hp &&
+				this.dex.countsAs('Moves', move.id, ['floralhealing', 'lifedew'])) {
+				target.trySetStatus('psn', source, move);
+			}
+			if (!this.dex.countsAs('Moves', move.id, [
+				'heatwave', 'eruption', 'searingshot', 'flameburst', 'lavaplume', 'firepledge', 'mindblown', 'incinerate',
+				'infernooverdrive', 'burningjealousy', 'selfdestruct', 'explosion',
+			])) {
+				return;
+			}
+			if (this.getAllActive().some(pokemon => pokemon.hasAbility('damp'))) {
+				this.add('-message', "The dampness prevents a complete explosion!");
+				return;
+			}
+			for (const pokemon of this.getAllActive()) {
+				if (pokemon.isSemiInvulnerable() || pokemon.hasAbility('flashfire') || pokemon.volatiles['protect'] ||
+					pokemon.volatiles['commanding'] || pokemon.side.sideConditions['wideguard'] ||
+					pokemon.side.sideConditions['matblock'] || (pokemon.side.sideConditions['quickguard'] && move.priority > 0)) {
+					continue;
+				}
+				this.damage(pokemon.maxhp - (pokemon.volatiles['endure'] || pokemon.hasAbility('sturdy') ? 1 : 0), pokemon);
+			}
+		},
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('watercompaction')) this.boost({ def: 2 }, pokemon, pokemon, pokemon.getAbility());
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			if (move.type === 'Flying' && move.category === 'Special') return typeMod + this.dex.getEffectiveness('Poison', type);
+		},
+		onModifyCritRatio(critRatio, source, target) {
+			if (source.hasAbility('merciless')) return 5;
+		},
+		onModifyAtk(atk, source) {
+			if (source.hasAbility('corrosion')) return this.chainModify(1.5);
+		},
+		onModifySpA(spa, source) {
+			if (source.hasAbility('corrosion')) return this.chainModify(1.5);
+		},
+		onBasePower(basePower, source, target, move) {
+			if (source.hasAbility('toxicboost') && !['psn', 'tox'].includes(source.status) && move.category === 'Physical') {
+				this.chainModify(1.5);
+			}
+			if (this.dex.countsAs('Moves', move.id, ['venoshock', 'barbbarrage']) && !['psn', 'tox'].includes(target.status)) {
+				this.chainModify(2);
+			}
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'acidarmor')) move.boosts = { def: 3 };
+			if (this.dex.countsAs('Moves', move.id, 'smokescreen')) move.boosts = { accuracy: -2 };
+			if (this.dex.countsAs('Moves', move.id, 'venomdrench')) {
+				move.onHit = function (target, source) {
+					return !!this.boost({ atk: -1, spa: -1, spe: -1 }, target, source, move);
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'corrosivegas')) move.boosts = { atk: -1, def: -1, spa: -1, spd: -1, spe: -1 };
+		},
+		onDamagingHit(damage, target, source, move) {
+			if (source.hasAbility('toxicchain') && target.hp && !target.status && target.hasType(['Poison', 'Steel']) &&
+				this.randomChance(3, 10)) {
+				target.setStatus('tox', source, source.getAbility(), true);
+			}
+		},
+		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'aftermath') return target.baseMaxhp / 2;
+		},
+		onTryHealPriority: 1,
+		onTryHeal(damage, target, source, effect) {
+			if (effect?.id !== 'aquaring' || target.hasType(['Poison', 'Steel'])) return;
+			this.add('-message', `${target.name}'s Aqua Ring absorbed the poison!`);
+			this.damage(target.baseMaxhp / 16, target);
+			return false;
+		},
+		onFieldResidualOrder: 2,
+		onFieldResidual() {
+			if (this.getAllActive().some(pokemon => pokemon.hasAbility('neutralizinggas'))) return;
+			let poisoned = false;
+			for (const pokemon of this.getAllActive()) {
+				if (pokemon.status || !pokemon.runStatusImmunity('psn')) continue;
+				if (pokemon.setStatus('psn', null, this.effect) && !poisoned) {
+					this.add('-message', "The Pokémon were poisoned by the corrosive mist!");
+					poisoned = true;
+				}
+			}
+		},
+		onResidualOrder: 29,
+		onResidualSubOrder: 9,
+		onResidual(pokemon) {
+			if (pokemon.hasAbility('poisonheal') && !['psn', 'tox'].includes(pokemon.status)) {
+				this.heal(pokemon.baseMaxhp / 8, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (!pokemon.hasAbility('dryskin') || pokemon.hasType('Steel')) return;
+			if (pokemon.hasType('Poison')) {
+				if (pokemon.hp < pokemon.maxhp) this.add('-message', `${pokemon.name} was healed by the poison!`);
+				this.heal(pokemon.baseMaxhp / 8, pokemon, pokemon, pokemon.getAbility());
+			} else {
+				this.add('-message', `${pokemon.name} absorbed the poison!`);
+				this.damage(pokemon.baseMaxhp / 8, pokemon);
+			}
+		},
 	},
 	desertfield: {
 		name: "Desert Field",
@@ -1818,7 +1930,101 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		typeMessages: { "The desert softened the attack...": ['Water', 'Electric'] },
 		typeConditions: { grounded: ['Water'], targetGrounded: ['Electric'] },
 		typeExceptions: { Water: ['scald', 'steameruption', 'hydrosteam'] },
-		isNonstandard: 'Unobtainable',
+		onEntry(pokemon) {
+			if (!pokemon.hasAbility('protosynthesis') || pokemon.volatiles['protosynthesis']) return;
+			pokemon.addVolatile('protosynthesis');
+			if (pokemon.volatiles['protosynthesis']) {
+				Object.assign(pokemon.volatiles['protosynthesis'], { fromBooster: true, newWorld: true });
+			}
+		},
+		onFieldEnd() {
+			for (const pokemon of this.getAllActive()) {
+				if (pokemon.volatiles['protosynthesis']?.newWorld) pokemon.removeVolatile('protosynthesis');
+			}
+		},
+		onWeatherChange() {
+			if (['sunnyday', 'sandstorm'].includes(this.field.weather) && this.field.weatherState.duration === 5) {
+				this.field.weatherState.duration = 8;
+			}
+		},
+		onWeather(target) {
+			if (target.effectiveWeather() === 'sunnyday' && target.hasType(['Grass', 'Water']) &&
+				!target.hasAbility(['solarpower', 'chlorophyll'])) {
+				this.add('-message', `${target.name} was hurt by the sunlight!`);
+				this.damage(target.baseMaxhp / 8, target);
+			}
+		},
+		onTryHit(target, source, move) {
+			if (move.type === 'Water' && target !== source && target.hasType(['Grass', 'Water']) &&
+				['sunnyday', 'desolateland'].includes(target.effectiveWeather())) {
+				if (this.heal(target.baseMaxhp / 4, target)) {
+					this.add('-message', `${target.name} had its HP restored.`);
+				} else {
+					this.add('-immune', target);
+				}
+				return null;
+			}
+		},
+		onModifySpD(spd, target) {
+			if (target.hasType('Ground')) return this.chainModify(1.5);
+		},
+		onModifySpe(spe, pokemon) {
+			if (pokemon.hasAbility('sandrush') && !this.field.isWeather('sandstorm')) return this.chainModify(2);
+		},
+		onModifyAccuracy(accuracy, target) {
+			if (typeof accuracy === 'number' && target.hasAbility('sandveil') && !this.suppressingAbility(target) &&
+				!this.field.isWeather('sandstorm')) {
+				return this.chainModify([3277, 4096]);
+			}
+		},
+		onBasePower(basePower, source, target, move) {
+			if (source.hasAbility('sandforce') && !this.field.isWeather('sandstorm') &&
+				['Rock', 'Ground', 'Steel'].includes(move.type)) {
+				return this.chainModify([5325, 4096]);
+			}
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'sandattack')) move.boosts = { accuracy: -2 };
+			if (this.dex.countsAs('Moves', move.id, 'shoreup')) {
+				move.onHit = function (pokemon) {
+					if (!this.heal(this.modify(pokemon.maxhp, 0.667))) {
+						this.add('-fail', pokemon, 'heal');
+						return this.NOT_FAIL;
+					}
+				};
+			}
+		},
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'dig')) {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
+		},
+		onDamagingHit(damage, target, source, move) {
+			if (target.hasAbility('sandspit') && source.hp) this.boost({ accuracy: -1 }, source, target, target.getAbility());
+		},
+		onDamage(damage, target, source, effect) {
+			if (effect?.id === 'sandstorm') return target.baseMaxhp / 8;
+			const trap = target.volatiles['partiallytrapped'];
+			if (effect?.id === 'partiallytrapped' && this.dex.countsAs('Moves', trap.sourceEffect.id, 'sandtomb')) {
+				return target.baseMaxhp / (trap.boundDivisor === 8 ? 6 : 4);
+			}
+		},
+		onResidualOrder: 29,
+		onResidualSubOrder: 9,
+		onResidual(pokemon) {
+			if (pokemon.hasAbility('wanderingspirit')) this.boost({ spe: -1 }, pokemon, pokemon, pokemon.getAbility());
+			if (pokemon.hasAbility('eartheater') && pokemon.hp < pokemon.maxhp) {
+				this.add('-message', `${pokemon.name} ate sand to recover!`);
+				this.heal(pokemon.baseMaxhp / 16, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility('dryskin')) {
+				this.add('-message', `${pokemon.name} was hurt by the desert air!`);
+				this.damage(pokemon.baseMaxhp / 8, pokemon);
+			}
+		},
 	},
 	icyfield: {
 		name: "Icy Field",
