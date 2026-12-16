@@ -50,6 +50,14 @@ declare module '../../../sim/dex-moves' {
 }
 
 const CIRCUIT_ROLLS = [0.8, 1.5, 0.5, 1.2, 2];
+const STRIKER_ROLLS = [0.5, 0.5, 1, 1, 1, 1, 1, 1, 1.5, 1.5, 1.5, 1.5, 2, 2, 3];
+const STRIKER_MOVES = [
+	'strength', 'woodhammer', 'dualchop', 'heatcrash', 'skydrop', 'bulldoze', 'pound', 'iciclecrash', 'bodyslam', 'stomp',
+	'slam', 'gigaimpact', 'smackdown', 'irontail', 'meteormash', 'dragonrush', 'crabhammer', 'bounce', 'heavyslam',
+	'magnitude', 'earthquake', 'stompingtantrum', 'brutalswing', 'highhorsepower', 'icehammer', 'dragonhammer',
+	'blazekick', 'continentalcrush', 'doubleironbash', 'behemothbash', 'gravapple', 'headlongrush', 'glaiverush',
+	'gigatonhammer', 'mightycleave', 'hardpress', 'temperflare', 'supercellslam', 'ivycudgel',
+];
 const CRYSTAL_ROLLS = ['Fire', 'Water', 'Grass', 'Psychic'];
 const OMNI_STATS = ['atk', 'def', 'spa', 'spd', 'spe'];
 
@@ -1213,7 +1221,82 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		flagBoosts: { 1.5: ['sound'] },
 		flagMessages: { "Loud and clear!": ['sound'] },
-		isNonstandard: 'Unobtainable',
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('zerotohero') && pokemon.species.id === 'palafinhero' && !pokemon.m.cheered) {
+				pokemon.m.cheered = true;
+				pokemon.addVolatile('helpinghand', pokemon);
+				this.add('-message', `The crowd cheers for ${pokemon.name}!`);
+			}
+			if (pokemon.hasAbility('costar') && pokemon.allies().length) {
+				this.boost({ atk: 1, spa: 1 }, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (!this.effectState[`lunardance${pokemon.side.id}${pokemon.position}`]) return;
+			delete this.effectState[`lunardance${pokemon.side.id}${pokemon.position}`];
+			pokemon.side.removeSlotCondition(pokemon, 'lunardance');
+			this.boost({ atk: 1, def: 1, spa: 1, spd: 1, spe: 1 }, pokemon, pokemon);
+			this.add('-message', `${pokemon.name} became cloaked in mystical moonlight!`);
+		},
+		onWeatherChange() {
+			if (this.field.isWeather('snowscape') && this.field.weatherState.duration === 5 &&
+				this.activeMove && this.dex.countsAs('Moves', this.activeMove.id, 'chillyreception')) {
+				this.field.weatherState.duration = 8;
+			}
+		},
+		onBasePower(basePower, source, target, move) {
+			if (source.hasAbility('punkrock') && move.flags['sound']) this.chainModify(15, 13);
+			if (this.dex.countsAs('Moves', move.id, 'acrobatics') && source.item) this.chainModify(2);
+			if ((move.type !== 'Fighting' || move.category !== 'Physical') &&
+				!this.dex.countsAs('Moves', move.id, STRIKER_MOVES)) {
+				return;
+			}
+			const strong = source.hasAbility(['hugepower', 'guts', 'purepower', 'sheerforce']);
+			const roll = STRIKER_ROLLS[
+				this.clampIntRange((strong ? (this.random(14) < 8 ? 13 : 14) : this.random(14)) + source.boosts.atk, 0, 14)
+			];
+			this.add('-message', "WHAMMO!");
+			this.add('-message', roll >= 3 ? "...OVER 9000!!!" : roll >= 2 ? "...POWERFUL!" : roll >= 1.5 ? "...NICE!" :
+				roll >= 1 ? "...OK!" : "...WEAK!");
+			return this.chainModify(roll);
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'dragondance')) move.boosts = { atk: 2, spe: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'quiverdance')) move.boosts = { spa: 2, spd: 2, spe: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'swordsdance')) move.boosts = { atk: 3 };
+			if (this.dex.countsAs('Moves', move.id, 'featherdance')) move.boosts = { atk: -3 };
+			if (this.dex.countsAs('Moves', move.id, 'victorydance')) move.boosts = { atk: 2, def: 2, spe: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'teeterdance')) move.boosts = { def: -1 };
+			if (this.dex.countsAs('Moves', move.id, 'noretreat')) {
+				move.onTry = undefined;
+				move.volatileStatus = undefined;
+				move.boosts = { def: -1, spd: -1, atk: 2, spa: 2, spe: 2 };
+			}
+			if (this.dex.countsAs('Moves', move.id, 'clangoroussoul')) {
+				move.boosts = { atk: 2, def: 2, spa: 2, spd: 2, spe: 2 };
+				move.onTry = function (source) {
+					if (source.hp <= Math.floor(source.maxhp / 2) || source.maxhp === 1) return false;
+				};
+				move.onHit = function (pokemon) {
+					this.directDamage(Math.floor(pokemon.maxhp / 2));
+				};
+			}
+		},
+		onAfterMove(source, target, move) {
+			if (source.hp && source.hasAbility('dancer') && move.flags['dance'] && !move.isExternal) {
+				this.boost({ spa: 1, spe: 1 }, source, source, source.getAbility());
+			}
+			if (this.lastSuccessfulMoveThisTurn !== move.id) return;
+			if (this.dex.countsAs('Moves', move.id, 'lunardance')) {
+				this.effectState[`lunardance${source.side.id}${source.position}`] = true;
+			}
+			if (this.dex.countsAs('Moves', move.id, 'bellydrum') && source.hp) {
+				this.boost({ def: 1, spd: 1 }, source, source, move);
+			}
+			if (this.dex.countsAs('Moves', move.id, 'spotlight')) {
+				if (source.hp) this.boost({ atk: 1, spa: 1 }, source, source, move);
+				if (target?.hp) this.boost({ atk: 1, spa: 1 }, target, source, move);
+			}
+			if (this.dex.countsAs('Moves', move.id, 'encore') && target?.volatiles['encore']) target.volatiles['encore'].duration = 6;
+		},
 	},
 	volcanicfield: {
 		name: "Volcanic Field",
@@ -1586,7 +1669,87 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		typeAddOns: { Poison: ['Grass'] },
 		fieldChange: { grassyterrainfield: ['seedflare', 'purify'] },
 		changeMessage: { "The polluted field was purified!": ['seedflare', 'purify'] },
-		isNonstandard: 'Unobtainable',
+		onSwitchInPriority: 100,
+		onSwitchIn(pokemon) {
+			this.effectState.toxicSpikes = pokemon.side.sideConditions['toxicspikes']?.layers;
+			if (!pokemon.isGrounded() || pokemon.hasType(['Poison', 'Steel']) || pokemon.hasItem('heavydutyboots') ||
+				pokemon.hasAbility(['magicguard', 'poisonheal', 'immunity', 'wonderguard', 'toxicboost', 'pastelveil']) ||
+				!this.dex.getImmunity('Poison', pokemon)) {
+				return;
+			}
+			this.add('-message', `${pokemon.name} was seared by the corrosion!`);
+			this.damage(Math.floor(pokemon.baseMaxhp / 4 * 2 ** this.dex.getEffectiveness('Poison', pokemon)), pokemon);
+		},
+		onEntry(pokemon) {
+			if (this.effectState.toxicSpikes && pokemon.hp && !pokemon.side.sideConditions['toxicspikes']) {
+				pokemon.side.addSideCondition('toxicspikes');
+				Object.assign(pokemon.side.sideConditions['toxicspikes'], { layers: this.effectState.toxicSpikes });
+			}
+			delete this.effectState.toxicSpikes;
+		},
+		onModifyCritRatio(critRatio, source, target) {
+			if (source.hasAbility('merciless') && source.isGrounded()) return 5;
+		},
+		onModifyAtk(atk, source) {
+			if (source.hasAbility('corrosion')) return this.chainModify(1.5);
+		},
+		onModifySpA(spa, source) {
+			if (source.hasAbility('corrosion')) return this.chainModify(1.5);
+		},
+		onBasePower(basePower, source, target, move) {
+			if (source.hasAbility('toxicboost') && !['psn', 'tox'].includes(source.status) && source.isGrounded() &&
+				move.category === 'Physical') {
+				this.chainModify(1.5);
+			}
+			if (this.dex.countsAs('Moves', move.id, ['venoshock', 'barbbarrage']) && !['psn', 'tox'].includes(target.status)) {
+				this.chainModify(2);
+			}
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'acidarmor')) move.boosts = { def: 3 };
+			if (this.dex.countsAs('Moves', move.id, 'venomdrench')) {
+				move.onHit = function (target, source) {
+					return !!this.boost({ atk: -1, spa: -1, spe: -1 }, target, source, move);
+				};
+			}
+		},
+		onAfterMove(source, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'floralhealing') && this.lastSuccessfulMoveThisTurn === move.id && target?.hp) {
+				target.trySetStatus('psn', source, move);
+			}
+		},
+		onDamagingHit(damage, target, source, move) {
+			if (source.hasAbility('toxicchain') && target.hp && !target.status && target.hasType(['Poison', 'Steel']) &&
+				this.randomChance(3, 10)) {
+				target.setStatus('tox', source, source.getAbility(), true);
+			}
+		},
+		onTryHealPriority: 1,
+		onTryHeal(damage, target, source, effect) {
+			if (effect?.id !== 'ingrain' || target.hasType(['Poison', 'Steel'])) return;
+			if (!target.hasAbility('magicguard')) {
+				this.add('-message', `${target.name} absorbed foul nutrients with its roots!`);
+				this.damage(target.baseMaxhp / 16, target);
+			}
+			return false;
+		},
+		onResidualOrder: 29,
+		onResidualSubOrder: 9,
+		onResidual(pokemon) {
+			if (pokemon.hasAbility('poisonheal') && !['psn', 'tox'].includes(pokemon.status) && pokemon.isGrounded()) {
+				this.heal(pokemon.baseMaxhp / 8, pokemon, pokemon, pokemon.getAbility());
+			}
+			if (pokemon.hasAbility('grasspelt') && !pokemon.hasType(['Poison', 'Steel'])) {
+				this.add('-message', `${pokemon.name}'s pelt is withering!`);
+				this.damage(pokemon.baseMaxhp / 8, pokemon);
+			}
+			if ((pokemon.status === 'slp' || pokemon.hasAbility('comatose')) && pokemon.isGrounded() &&
+				!pokemon.hasType(['Poison', 'Steel']) &&
+				!pokemon.hasAbility(['magicguard', 'poisonheal', 'toxicboost', 'wonderguard', 'immunity', 'pastelveil'])) {
+				this.add('-message', `${pokemon.name} is seared by the corrosion!`);
+				this.damage(pokemon.baseMaxhp / 16, pokemon);
+			}
+		},
 	},
 	corrosivemistfield: {
 		name: "Corrosive Mist Field",
