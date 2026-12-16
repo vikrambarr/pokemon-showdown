@@ -387,6 +387,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		mimicry: 'Dragon',
 		introMessage: "The cave is littered with crystals.",
 		naturePower: 'powergem',
+		secretPower: {
+			chance: 30,
+			onHit(target, source) {
+				const effect = this.sample(['brn', 'frz', 'slp', 'confusion']);
+				if (effect === 'confusion') target.addVolatile(effect, source);
+				else target.trySetStatus(effect, source);
+			},
+		},
 		isNonstandard: 'Unobtainable',
 		onFieldStart(field, source, effect) {
 			if (effect?.id !== 'darkcrystalcavern' || !this.field.weatherState.duration) return;
