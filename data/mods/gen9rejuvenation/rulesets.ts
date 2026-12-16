@@ -66,12 +66,21 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 			if (old?.id.replace(/\d$/, '') !== status.id.replace(/\d$/, '')) {
 				for (const pokemon of this.getAllActive()) this.singleEvent('Entry', status, state, pokemon);
 			}
+			for (const pokemon of this.getAllActive()) {
+				if (status.seed !== pokemon.item || pokemon.ignoringItem() || !pokemon.useItem()) continue;
+				if (status.seedBoosts) this.boost(status.seedBoosts, pokemon, pokemon, this.dex.items.get(status.seed));
+				this.singleEvent('Seed', status, state, pokemon);
+			}
 			this.eachEvent('TerrainChange');
 		},
 		onSwitchInPriority: -2,
 		onSwitchIn(pokemon) {
 			const field = this.dex.conditions.get(this.effectState.field);
 			this.singleEvent('Entry', field, this.field.pseudoWeather[field.id], pokemon);
+			if (field.seed === pokemon.item && !pokemon.ignoringItem() && pokemon.useItem()) {
+				if (field.seedBoosts) this.boost(field.seedBoosts, pokemon, pokemon, this.dex.items.get(field.seed));
+				this.singleEvent('Seed', field, this.field.pseudoWeather[field.id], pokemon);
+			}
 			this.runEvent('TerrainChange', pokemon);
 		},
 		onTerrainChangePriority: 1,

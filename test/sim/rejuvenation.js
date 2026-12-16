@@ -286,7 +286,7 @@ describe('Rejuvenation fields', () => {
 			it(`should ${field === 'Colosseum' ? '' : 'not '}let switches wait for their speed among moves on ${field}`, () => {
 				createBattle([`Initial Field = ${field}`], [
 					[{ species: 'Snorlax', moves: ['rest'] }, { species: 'Chansey', moves: ['softboiled'] }],
-					[{ species: 'Jolteon', level: 5, moves: ['tackle'] }],
+					[{ species: 'Jolteon', moves: ['tackle'] }],
 				]);
 				battle.makeChoices('switch 2', 'move tackle');
 				assert(battle.log.includes(`|move|p2a: Jolteon|Tackle|p1a: ${target}`));
@@ -695,7 +695,7 @@ describe('Rejuvenation fields', () => {
 		it('should strengthen Refrigerate, Ice defense in hail, Slush Rush, Snow Cloak and Ice Scales', () => {
 			createBattle(['Initial Field = Snowy Mountain'], [
 				[
-					{ species: 'Aurorus', ability: 'refrigerate', moves: ['return'] },
+					{ species: 'Aurorus', level: 1, ability: 'refrigerate', moves: ['return'] },
 					{ species: 'Frosmoth', ability: 'icescales', moves: ['sleeptalk'] },
 				],
 				[
@@ -786,7 +786,7 @@ describe('Rejuvenation fields', () => {
 			createBattle(['Initial Field = Volcanic Top'], [
 				[{ species: 'Mew', level: 20, moves: ['surf', 'outrage', 'ragingfury', 'poisongas'] }],
 				[{ species: 'Blissey', moves: ['softboiled', 'smokescreen'] }],
-			]);
+			], { forceRandomChance: true });
 			battle.makeChoices('move surf', 'move softboiled');
 			assert(messages().includes('Steam shot up from the field!'));
 			assert.statStage(battle.p1.active[0], 'accuracy', -1);

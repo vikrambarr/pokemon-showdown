@@ -492,7 +492,11 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 		onBasePowerPriority: 30,
 		onBasePower(basePower, attacker, defender, move) {
 			if (attacker.species.id !== 'dusknoir') return;
-			if (basePower <= 60) return this.chainModify(1.5);
+			if (basePower <= ([
+				'factoryfield', 'concertvenue1', 'concertvenue2', 'concertvenue3', 'concertvenue4',
+			].some(id => this.field.pseudoWeather[id]) ? 80 : 60)) {
+				return this.chainModify(1.5);
+			}
 		},
 		onTakeItem(item, pokemon) {
 			return !item.itemUser?.includes(pokemon.species.name);
@@ -1231,6 +1235,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 		onEffectivenessPriority: -2,
 		onEffectiveness(typeMod, target, type, move) {
 			if (target?.species.id !== 'simisage' || type !== target.getTypes()[0]) return;
+			if (move.type === 'Ice' && this.field.pseudoWeather['glitchfield']) return;
 			if (this.dex.getEffectiveness(move.type, 'Fire') < 0) return typeMod - 1;
 		},
 		onModifyTypePriority: -1,
@@ -1829,5 +1834,33 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 		},
 		itemUser: ["Zorua", "Zorua-Hisui", "Pangoro"],
 		desc: "Zorua uses its evolution’s stats and copies its disguise’s ability and STAB. Pangoro gains Dark Aura and 30% higher defenses.",
+	},
+	elementalseed: {
+		name: "Elemental Seed",
+		fling: {
+			basePower: 10,
+		},
+		desc: "Provides boost in elemental fields.",
+	},
+	magicalseed: {
+		name: "Magical Seed",
+		fling: {
+			basePower: 10,
+		},
+		desc: "Provides boost in magical fields.",
+	},
+	telluricseed: {
+		name: "Telluric Seed",
+		fling: {
+			basePower: 10,
+		},
+		desc: "Provides boost in telluric fields.",
+	},
+	syntheticseed: {
+		name: "Synthetic Seed",
+		fling: {
+			basePower: 10,
+		},
+		desc: "Provides boost in synthetic fields.",
 	},
 };

@@ -1,7 +1,8 @@
 export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTable = {
 	chifocus: {
 		onAllyModifyCritRatio(ratio, pokemon) {
-			if (pokemon.alliesAndSelf().find(ally => ally.hasAbility('chifocus')) === this.effectState.target) return ratio + 2;
+			if (pokemon.alliesAndSelf().find(ally => ally.hasAbility('chifocus')) !== this.effectState.target) return;
+			return this.field.pseudoWeather['beach'] ? 4 : ratio + 2;
 		},
 		flags: {},
 		name: "Chi Focus",
@@ -27,6 +28,16 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 				if (pokemon.hasAbility('coalfurnace') && move.type === 'Fire') return this.chainModify(1.5);
 			},
 		},
+		onResidualOrder: 5,
+		onResidualSubOrder: 4,
+		onResidual(pokemon) {
+			const pseudoWeather = this.field.pseudoWeather;
+			if (pseudoWeather['volcanicfield'] || pseudoWeather['infernalfield'] || pseudoWeather['rockyfield'] ||
+				pseudoWeather['cave'] || pseudoWeather['volcanictop']) {
+				pokemon.addVolatile('coalfurnace');
+				this.boost({ spe: 1 }, pokemon);
+			}
+		},
 		flags: { breakable: 1 },
 		name: "Coal Furnace",
 		shortDesc: "Absorbs Rock moves, powering up Fire moves by 50% until switched out.",
@@ -44,13 +55,19 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	},
 	defragment: {
 		onStart(pokemon) {
+			if (this.field.pseudoWeather['glitchfield']) {
+				this.boost({ def: 1, spd: 1 }, pokemon);
+				return;
+			}
 			let atk = 0;
 			let spa = 0;
 			for (const foe of pokemon.foes()) {
 				atk += foe.getStat('atk', false, true);
 				spa += foe.getStat('spa', false, true);
 			}
-			this.boost(spa > atk ? { spd: 1 } : { def: 1 }, pokemon);
+			const pseudoWeather = this.field.pseudoWeather;
+			const boost = pseudoWeather['factoryfield'] || pseudoWeather['city'] || pseudoWeather['backalley'] ? 2 : 1;
+			this.boost(spa > atk ? { spd: boost } : { def: boost }, pokemon);
 		},
 		onSourceAccuracy() {
 			return true;
@@ -87,7 +104,9 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	},
 	foamspray: {
 		onDamagingHit(damage, target) {
-			for (const pokemon of target.adjacentFoes().concat(target.adjacentAllies())) this.boost({ def: -1 }, pokemon, target);
+			const pseudoWeather = this.field.pseudoWeather;
+			const def = pseudoWeather['watersurface'] || pseudoWeather['swampfield'] || pseudoWeather['murkwatersurface'] ? -2 : -1;
+			for (const pokemon of target.adjacentFoes().concat(target.adjacentAllies())) this.boost({ def }, pokemon, target);
 		},
 		flags: {},
 		name: "Foam Spray",
@@ -151,7 +170,10 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 			if (move.type === 'Grass') move.flags.sound = move.flags.bypasssub = 1;
 		},
 		onBasePower(basePower, pokemon, target, move) {
-			if (move.flags.sound) return this.chainModify(1.3);
+			if (!move.flags.sound) return;
+			return this.chainModify([
+				'bigtoparena', 'cave', 'concertvenue1', 'concertvenue2', 'concertvenue3', 'concertvenue4', 'forestfield',
+			].some(id => this.field.pseudoWeather[id]) ? 1.5 : 1.3);
 		},
 		onSourceModifyDamage(damage, source, target, move) {
 			if (move.flags.sound) return this.chainModify(0.5);
@@ -314,6 +336,13 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 			pokemon.faintQueued = false;
 			pokemon.hp = pokemon.maxhp;
 			this.add('-heal', pokemon, pokemon.getHealth, '[from] ability: Resuscitation');
+			if (this.field.pseudoWeather['hauntedfield']) {
+				let stat: BoostID;
+				for (stat in pokemon.boosts) {
+					if (pokemon.boosts[stat] < 0) pokemon.boosts[stat] = 0;
+				}
+				this.add('-clearnegativeboost', pokemon, '[silent]');
+			}
 			return false;
 		},
 		flags: { failroleplay: 1, noreceiver: 1, noentrain: 1, notrace: 1, failskillswap: 1, cantsuppress: 1 },
@@ -350,9 +379,19 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	},
 	souleater: {
 		onTryHit(target, source, move) {
-			if (source !== target && move.type === 'Ghost') {
+			if (source !== target && (move.type === 'Ghost' || (move.type === 'Dark' &&
+				(this.field.pseudoWeather['dimensionalfield'] || this.field.pseudoWeather['infernalfield'])))) {
 				if (!this.heal(target.baseMaxhp / 4, target)) this.add('-immune', target, '[from] ability: Soul Eater');
 				return null;
+			}
+		},
+		onResidualOrder: 5,
+		onResidualSubOrder: 4,
+		onResidual(pokemon) {
+			const pseudoWeather = this.field.pseudoWeather;
+			if (pseudoWeather['hauntedfield'] || pseudoWeather['dimensionalfield'] || pseudoWeather['deuxfinalis'] ||
+				pseudoWeather['infernalfield']) {
+				this.heal(pokemon.baseMaxhp / 16);
 			}
 		},
 		flags: { breakable: 1 },
@@ -381,13 +420,17 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 	},
 	wildfire: {
 		onModifyDamage(damage, source, target) {
-			if (target.status === 'brn') return this.chainModify(1.5);
+			if (target.status === 'brn' || this.field.pseudoWeather['infernalfield']) return this.chainModify(1.5);
 		},
 		onResidualOrder: 10,
 		onResidual(pokemon) {
 			for (const foe of pokemon.foes()) {
 				if (foe.hasType('Fire')) continue;
-				const divisor = (foe.status === 'brn' && !(foe.species.id === 'suicune' && foe.hasItem('suicunecrest'))) ||
+				const divisor = [
+					'grassyterrainfield', 'forestfield', 'flowergarden1', 'flowergarden2', 'flowergarden3', 'flowergarden4',
+					'flowergarden5', 'infernalfield',
+				].some(id => this.field.pseudoWeather[id]) ? 6 :
+					(foe.status === 'brn' && !(foe.species.id === 'suicune' && foe.hasItem('suicunecrest'))) ||
 					pokemon.volatiles['partiallytrapped']?.sourceEffect?.id === 'firespin' ? 8 : 16;
 				this.damage(foe.baseMaxhp / divisor, foe, pokemon);
 			}
@@ -395,6 +438,35 @@ export const Abilities: import('../../../sim/dex-abilities').ModdedAbilityDataTa
 		flags: {},
 		name: "Wildfire",
 		shortDesc: "Damages non-Fire foes each turn. The user's moves deal 50% more damage to burned targets.",
+	},
+	plus: {
+		inherit: true,
+		onModifySpDPriority: 5,
+		onModifySpD(spd, pokemon) {
+			if (pokemon.allies().some(ally => ally.hasAbility(['minus', 'plus'])) ||
+				this.field.pseudoWeather['shortcircuitfield'] || this.field.isTerrain('electricterrain')) {
+				return this.chainModify(1.5);
+			}
+		},
+	},
+	minus: {
+		inherit: true,
+		onModifySpDPriority: 5,
+		onModifySpD(spd, pokemon) {
+			if (pokemon.allies().some(ally => ally.hasAbility(['minus', 'plus'])) ||
+				this.field.pseudoWeather['shortcircuitfield'] || this.field.isTerrain('electricterrain')) {
+				return this.chainModify(1.5);
+			}
+		},
+	},
+	hadronengine: {
+		inherit: true,
+		onModifySpDPriority: 5,
+		onModifySpD(spd, pokemon) {
+			if (this.field.pseudoWeather['newworld'] || this.field.isTerrain('electricterrain')) {
+				return this.chainModify([5461, 4096]);
+			}
+		},
 	},
 	screencleaner: {
 		inherit: true,

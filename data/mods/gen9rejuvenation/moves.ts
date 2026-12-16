@@ -9,12 +9,16 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		flags: { snatch: 1, metronome: 1 },
 		sideCondition: 'arenitewall',
 		onTry() {
-			return this.field.isWeather('sandstorm');
+			const pseudoWeather = this.field.pseudoWeather;
+			return this.field.isWeather('sandstorm') || !!(pseudoWeather['desertfield'] || pseudoWeather['rockyfield'] ||
+				pseudoWeather['beach'] || pseudoWeather['deuxfinalis']);
 		},
 		condition: {
 			duration: 5,
 			durationCallback(target, source, effect) {
-				if (source?.hasItem('lightclay')) {
+				const pseudoWeather = this.field.pseudoWeather;
+				if (source?.hasItem('lightclay') || pseudoWeather['desertfield'] || pseudoWeather['rockyfield'] ||
+					pseudoWeather['beach']) {
 					return 8;
 				}
 				return 5;
@@ -142,7 +146,8 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 			if (source.status === 'slp') source.cureStatus();
 		},
 		onModifyMove(move, pokemon) {
-			move.magnitude = this.sample([5, 6, 6, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 11]);
+			move.magnitude = this.field.pseudoWeather['concertvenue1'] ? 5 : this.field.pseudoWeather['concertvenue4'] ? 11 :
+				this.sample([5, 6, 6, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 11]);
 			move.basePower = [40, 50, 65, 70, 85, 100, 130][move.magnitude - 5];
 		},
 		onUseMoveMessage(pokemon, target, move) {
@@ -430,5 +435,22 @@ export const Moves: import('../../../sim/dex-moves').ModdedMoveDataTable = {
 		flags: { protect: 1, mirror: 1 },
 		target: "normal",
 		type: "Fairy",
+	},
+	aquabatics: {
+		accuracy: true,
+		basePower: 0,
+		category: "Status",
+		name: "Aquabatics",
+		pp: 15,
+		priority: 0,
+		flags: { snatch: 1, metronome: 1 },
+		onHit(pokemon) {
+			const boost = this.field.pseudoWeather['bigtoparena'] ? 2 : 1;
+			return !!this.boost({ spa: boost, spe: boost }, pokemon);
+		},
+		target: "self",
+		type: "Water",
+		zMove: { effect: 'clearnegativeboost' },
+		shortDesc: "Raises the user's Sp. Atk and Speed by 1.",
 	},
 };

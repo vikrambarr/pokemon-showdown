@@ -6,6 +6,7 @@ declare module '../../../sim/dex-conditions' {
 			this: Battle, species: Species, target?: Pokemon, source?: Pokemon, effect?: Effect
 		) => Species | void;
 		readonly onEntry?: (this: Battle, pokemon: Pokemon) => void;
+		readonly onSeed?: (this: Battle, pokemon: Pokemon) => void;
 		readonly onSuppressAbility?: (this: Battle, suppressed: boolean, pokemon: Pokemon) => boolean | void;
 		readonly onRevive?: (this: Battle, pokemon: Pokemon) => void;
 		readonly onMimicry?: (this: Battle, type: string, pokemon: Pokemon) => string;
@@ -19,6 +20,8 @@ declare module '../../../sim/dex-conditions' {
 	interface Condition {
 		mimicry?: string;
 		terrain?: string;
+		seed?: string;
+		seedBoosts?: SparseBoostsTable;
 		returnMessage?: string;
 		overlay?: {
 			damageMods?: { [multiplier: string]: string[] },
@@ -530,6 +533,8 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 	},
 	chessboard: {
 		name: "Chess Board",
+		seed: 'syntheticseed',
+		seedBoosts: { spa: 1 },
 		mimicry: 'Psychic',
 		introMessage: "Opening variation set.",
 		naturePower: 'ancientpower',
@@ -710,9 +715,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				return this.chainModify(1.25);
 			}
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('magiccoat');
+		},
 	},
 	mountain: {
 		name: "Mountain",
+		seed: 'telluricseed',
+		seedBoosts: { atk: 2, accuracy: -1 },
 		mimicry: 'Rock',
 		introMessage: "High up!",
 		naturePower: 'rockslide',
@@ -800,6 +810,8 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 	},
 	darkcrystalcavern: {
 		name: "Dark Crystal Cavern",
+		seed: 'magicalseed',
+		seedBoosts: { spd: 1 },
 		mimicry: 'Dark',
 		introMessage: "Darkness is gathering...",
 		naturePower: 'darkpulse',
@@ -871,9 +883,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			this.add('-message', "The sun lit up the crystal cavern!");
 			this.field.addPseudoWeather('crystalcavern', target, this.effect);
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('magiccoat');
+		},
 	},
 	crystalcavern: {
 		name: "Crystal Cavern",
+		seed: 'magicalseed',
+		seedBoosts: { spa: 1 },
 		mimicry: 'Dragon',
 		introMessage: "The cave is littered with crystals.",
 		naturePower: 'powergem',
@@ -986,9 +1003,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (!this.dex.getImmunity(type, target)) return false;
 			return target.maxhp * 2 ** this.dex.getEffectiveness(type, target) / 8;
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('magiccoat');
+		},
 	},
 	snowymountain: {
 		name: "Snowy Mountain",
+		seed: 'telluricseed',
+		seedBoosts: { spa: 2, accuracy: -1 },
 		mimicry: 'Ice',
 		introMessage: "The snow glows white on the mountain...",
 		naturePower: 'avalanche',
@@ -1111,6 +1133,8 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 	},
 	skyfield: {
 		name: "Sky Field",
+		seed: 'elementalseed',
+		seedBoosts: { def: 1, spd: 1 },
 		mimicry: 'Flying',
 		introMessage: "The sky is filled with clouds.",
 		naturePower: 'skyattack',
@@ -1238,6 +1262,8 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 	},
 	volcanictop: {
 		name: "Volcanic Top",
+		seed: 'telluricseed',
+		seedBoosts: { def: 1 },
 		mimicry: 'Fire',
 		introMessage: "The mountain could erupt any time!",
 		naturePower: 'eruption',
@@ -1414,9 +1440,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.add('-start', pokemon, 'typechange', pokemon.getTypes().join('/'), '[silent]');
 			}
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('shelltrap');
+		},
 	},
 	cave: {
 		name: "Cave",
+		seed: 'telluricseed',
+		seedBoosts: { def: 2 },
 		mimicry: 'Rock',
 		introMessage: "The cave echoes dully...",
 		naturePower: 'rocktomb',
@@ -1512,6 +1543,10 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				if (damage) this.directDamage(damage, pokemon);
 			}
 		},
+		onSeed(pokemon) {
+			const typeMod = this.clampIntRange(pokemon.runEffectiveness(this.dex.getActiveMove('stealthrock')), -6, 6);
+			this.damage(pokemon.maxhp * (2 ** typeMod) / 4, pokemon);
+		},
 	},
 	blazed: {
 		name: "Blazed",
@@ -1534,6 +1569,8 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 	},
 	electricterrainfield: {
 		name: "Electric Terrain Field",
+		seed: 'elementalseed',
+		seedBoosts: { spe: 1 },
 		mimicry: 'Electric',
 		introMessage: "The field is hyper-charged!",
 		naturePower: 'thunderbolt',
@@ -1690,9 +1727,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onSuppressAbility(suppressed, pokemon) {
 			if (pokemon.ability === 'comatose') return true;
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('charge');
+		},
 	},
 	grassyterrainfield: {
 		name: "Grassy Terrain Field",
+		seed: 'elementalseed',
+		seedBoosts: { def: 1 },
 		mimicry: 'Grass',
 		introMessage: "The field is in full bloom.",
 		naturePower: 'energyball',
@@ -1807,9 +1849,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.add('-item', pokemon, pokemon.getItem(), '[from] ability: Harvest');
 			}
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('ingrain');
+		},
 	},
 	mistyterrainfield: {
 		name: "Misty Terrain Field",
+		seed: 'elementalseed',
+		seedBoosts: { spd: 1 },
 		mimicry: 'Fairy',
 		introMessage: "Mist settles on the field.",
 		naturePower: 'mistball',
@@ -1914,9 +1961,16 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.add('-message', `${pokemon.name} was healed a little by the mist!`);
 			}
 		},
+		onSeed(pokemon) {
+			pokemon.side.addSlotCondition(pokemon, 'wish', pokemon);
+			pokemon.side.slotConditions[pokemon.position]['wish'].hp = Math.floor((pokemon.maxhp + 1) * 0.75);
+			pokemon.side.slotConditions[pokemon.position]['wish'].startingTurn = Math.max(this.turn - 1, 0);
+		},
 	},
 	bigtoparena: {
 		name: "Big Top Arena",
+		seed: 'syntheticseed',
+		seedBoosts: { atk: 1 },
 		mimicry: 'Fighting',
 		introMessage: "Now presenting...!",
 		naturePower: 'acrobatics',
@@ -2017,9 +2071,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				target.volatiles['encore'].duration = 6;
 			}
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('helpinghand');
+		},
 	},
 	volcanicfield: {
 		name: "Volcanic Field",
+		seed: 'elementalseed',
+		seedBoosts: { atk: 1, spa: 1, spe: 1 },
 		mimicry: 'Fire',
 		introMessage: "The field is molten!",
 		naturePower: 'flamethrower',
@@ -2144,9 +2203,15 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.add('-start', pokemon, 'typechange', pokemon.getTypes().join('/'), '[silent]');
 			}
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('partiallytrapped', pokemon, this.dex.getActiveMove('firespin'));
+			if (pokemon.volatiles['partiallytrapped']) pokemon.volatiles['partiallytrapped'].duration = 5;
+		},
 	},
 	swampfield: {
 		name: "Swamp Field",
+		seed: 'telluricseed',
+		seedBoosts: { def: 1 },
 		mimicry: 'Water',
 		introMessage: "The field is swamped.",
 		naturePower: 'muddywater',
@@ -2240,9 +2305,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.damage(pokemon.baseMaxhp / (trap ? 8 : 16), pokemon, null, this.effect);
 			}
 		},
+		onSeed(pokemon) {
+			if (!pokemon.getAbility().flags['cantsuppress']) pokemon.setAbility('clearbody');
+		},
 	},
 	rainbowfield: {
 		name: "Rainbow Field",
+		seed: 'magicalseed',
+		seedBoosts: { spa: 1 },
 		mimicry: 'Dragon',
 		introMessage: "What does it mean?",
 		endMessage: "The rainbow disappeared.",
@@ -2379,9 +2449,15 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onTryHeal(damage, target, source, effect) {
 			if (target === source && this.dex.countsAs('Moves', effect?.id, 'lifedew')) return damage * 2;
 		},
+		onSeed(pokemon) {
+			pokemon.side.addSlotCondition(pokemon, 'wish', pokemon);
+			pokemon.side.slotConditions[pokemon.position]['wish'].hp = Math.floor((pokemon.maxhp + 1) * 0.75);
+			pokemon.side.slotConditions[pokemon.position]['wish'].startingTurn = Math.max(this.turn - 1, 0);
+		},
 	},
 	corrosivefield: {
 		name: "Corrosive Field",
+		seed: 'telluricseed',
 		mimicry: 'Poison',
 		introMessage: "The field is corrupted!",
 		naturePower: 'acidspray',
@@ -2488,9 +2564,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.damage(pokemon.baseMaxhp / 16, pokemon);
 			}
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('banefulbunker');
+		},
 	},
 	corrosivemistfield: {
 		name: "Corrosive Mist Field",
+		seed: 'elementalseed',
+		seedBoosts: { atk: 1, spa: 1 },
 		mimicry: 'Poison',
 		introMessage: "Corrosive mist settles on the field!",
 		naturePower: 'corrosivegas',
@@ -2641,9 +2722,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onTerrainChange() {
 			if (this.field.isTerrain('mistyterrain')) this.field.clearTerrain();
 		},
+		onSeed(pokemon) {
+			pokemon.trySetStatus('psn', pokemon);
+		},
 	},
 	desertfield: {
 		name: "Desert Field",
+		seed: 'telluricseed',
+		seedBoosts: { def: 1, spd: 1, spe: 1 },
 		mimicry: 'Ground',
 		introMessage: "The field is rife with sand.",
 		naturePower: 'sandtomb',
@@ -2764,9 +2850,15 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.damage(pokemon.baseMaxhp / 8, pokemon);
 			}
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('partiallytrapped', pokemon, this.dex.getActiveMove('sandtomb'));
+			if (pokemon.volatiles['partiallytrapped']) pokemon.volatiles['partiallytrapped'].duration = 5;
+		},
 	},
 	icyfield: {
 		name: "Icy Field",
+		seed: 'elementalseed',
+		seedBoosts: { spe: 2 },
 		mimicry: 'Ice',
 		introMessage: "The field is covered in ice.",
 		naturePower: 'icebeam',
@@ -2874,9 +2966,15 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onResidual(pokemon) {
 			if (pokemon.hasAbility('icebody')) this.heal(pokemon.baseMaxhp / 16, pokemon, pokemon, pokemon.getAbility());
 		},
+		onSeed(pokemon) {
+			if (!pokemon.isGrounded()) return;
+			this.damage(pokemon.baseMaxhp / [8, 8, 6, 4][pokemon.side.sideConditions['spikes']?.layers || 0], pokemon);
+		},
 	},
 	rockyfield: {
 		name: "Rocky Field",
+		seed: 'telluricseed',
+		seedBoosts: { def: 1, spd: 1 },
 		mimicry: 'Rock',
 		introMessage: "The field is littered with rocks.",
 		naturePower: 'rocksmash',
@@ -2935,9 +3033,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onDamage(damage, target, source, effect) {
 			if (effect?.id === 'stealthrock') return damage * 2;
 		},
+		onSeed(pokemon) {
+			const typeMod = this.clampIntRange(pokemon.runEffectiveness(this.dex.getActiveMove('stealthrock')), -6, 6);
+			this.damage(pokemon.maxhp * (2 ** typeMod) / 4, pokemon);
+		},
 	},
 	forestfield: {
 		name: "Forest Field",
+		seed: 'telluricseed',
 		mimicry: 'Bug',
 		introMessage: "The field is abound with trees.",
 		naturePower: 'woodhammer',
@@ -3064,9 +3167,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			this.effectState.terrain = this.field.terrainState;
 			if (this.field.terrainState.duration === 5) this.field.terrainState.duration = 8;
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('spikyshield');
+		},
 	},
 	factoryfield: {
 		name: "Factory Field",
+		seed: 'syntheticseed',
+		seedBoosts: { spa: 1 },
 		mimicry: 'Steel',
 		introMessage: "Machines whir in the background.",
 		naturePower: 'geargrind',
@@ -3149,9 +3257,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				source.volatiles['magnetrise'].duration = 8;
 			}
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('laserfocus');
+		},
 	},
 	shortcircuitfield: {
 		name: "Short-Circuit Field",
+		seed: 'syntheticseed',
+		seedBoosts: { spd: 1 },
 		mimicry: 'Electric',
 		introMessage: "Bzzt!",
 		naturePower: 'discharge',
@@ -3280,9 +3393,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				}
 			}
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('magnetrise');
+		},
 	},
 	wasteland: {
 		name: "Wasteland",
+		seed: 'telluricseed',
+		seedBoosts: { atk: 1, spa: 1 },
 		mimicry: 'Poison',
 		introMessage: "The waste is watching...",
 		naturePower: 'gunkshot',
@@ -3448,9 +3566,13 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onTryBoost(boost, target, source, effect) {
 			if (effect?.id === 'stickyweb') delete boost.spe;
 		},
+		onSeed(pokemon) {
+			for (const side of this.sides) side.addSideCondition('stealthrock', pokemon);
+		},
 	},
 	beach: {
 		name: "Beach",
+		seed: 'telluricseed',
 		mimicry: 'Ground',
 		introMessage: "Focus and relax to the sound of crashing waves...",
 		naturePower: 'meditate',
@@ -3558,9 +3680,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			const zen = pokemon.ability === 'zenmode' && !pokemon.volatiles['gastroacid'];
 			if (zen !== (pokemon.species.forme === 'Zen')) pokemon.formeChange(zen ? 'Darmanitan-Zen' : 'Darmanitan');
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('focusenergy');
+		},
 	},
 	watersurface: {
 		name: "Water Surface",
+		seed: 'elementalseed',
+		seedBoosts: { spd: 1 },
 		mimicry: 'Water',
 		introMessage: "The water's surface is calm.",
 		naturePower: 'whirlpool',
@@ -3727,9 +3854,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				pokemon.formeChange('Wishiwashi-School', pokemon.getAbility());
 			}
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('aquaring');
+		},
 	},
 	underwater: {
 		name: "Underwater",
+		seed: 'elementalseed',
+		seedBoosts: { spe: 1 },
 		mimicry: 'Water',
 		introMessage: "Blub blub...",
 		naturePower: 'waterpulse',
@@ -3890,9 +4022,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				pokemon.formeChange('Wishiwashi-School', pokemon.getAbility());
 			}
 		},
+		onSeed(pokemon) {
+			if (pokemon.setType('Water')) this.add('-start', pokemon, 'typechange', 'Water');
+		},
 	},
 	glitchfield: {
 		name: "Glitch Field",
+		seed: 'syntheticseed',
+		seedBoosts: { def: 1, spd: 1 },
 		mimicry: '???',
 		introMessage: "1n!taliz3 .b//////attl3",
 		naturePower: 'metronome',
@@ -4013,9 +4150,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onAfterMove(source, target, move) {
 			if (source.hp && target && !target.hp) source.removeVolatile('mustrecharge');
 		},
+		onSeed(pokemon) {
+			if (pokemon.setType('???')) this.add('-start', pokemon, 'typechange', '???');
+		},
 	},
 	murkwatersurface: {
 		name: "Murkwater Surface",
+		seed: 'elementalseed',
+		seedBoosts: { spe: 1 },
 		mimicry: 'Poison',
 		introMessage: "The water is tainted...",
 		naturePower: 'sludgewave',
@@ -4182,9 +4324,15 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				pokemon.formeChange('Wishiwashi-School', pokemon.getAbility());
 			}
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('aquaring');
+			pokemon.trySetStatus('psn', pokemon);
+		},
 	},
 	blessedfield: {
 		name: "Blessed Field",
+		seed: 'magicalseed',
+		seedBoosts: { spa: 1 },
 		mimicry: 'Normal',
 		introMessage: "The field is blessed!",
 		naturePower: 'judgment',
@@ -4338,9 +4486,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onRevive(pokemon) {
 			pokemon.sethp(Math.floor(pokemon.maxhp * 3 / 4));
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('magiccoat');
+		},
 	},
 	deepearth: {
 		name: "Deep Earth",
+		seed: 'telluricseed',
+		seedBoosts: { def: 1 },
 		mimicry: 'Ground',
 		introMessage: "The Core is pulling you in...",
 		naturePower: 'gravity',
@@ -4540,9 +4693,13 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onAccuracy(accuracy, target, source, move) {
 			if (this.dex.countsAs('Moves', move.id, 'topsyturvy') && target.volatiles['minimize']) return true;
 		},
+		onSeed(pokemon) {
+			pokemon.weighthg *= 2;
+		},
 	},
 	fairytalefield: {
 		name: "Fairy Tale Field",
+		seed: 'magicalseed',
 		mimicry: 'Fairy',
 		introMessage: "Once upon a time...",
 		naturePower: 'secretsword',
@@ -4706,9 +4863,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.boost({ def: 1, spd: 1 }, source, source, move);
 			}
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('kingsshield');
+		},
 	},
 	dragonsden: {
 		name: "Dragon's Den",
+		seed: 'elementalseed',
+		seedBoosts: { spa: 1 },
 		mimicry: 'Dragon',
 		introMessage: "If you wish to slay a dragon...",
 		naturePower: 'dragonpulse',
@@ -4855,9 +5017,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			this.heal(pokemon.baseMaxhp / 4, pokemon, pokemon, pokemon.getAbility());
 			this.boost({ spe: 1, spa: 1, def: -1, spd: -1 }, pokemon, pokemon, pokemon.getAbility());
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('flashfire');
+		},
 	},
 	flowergarden1: {
 		name: "Flower Garden 1",
+		seed: 'syntheticseed',
+		seedBoosts: { spd: 1 },
 		mimicry: 'Grass',
 		introMessage: "Seeds line the field.",
 		naturePower: 'growth',
@@ -4879,9 +5046,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			'bloomdoom',
 		],
 		...FLOWER_GARDEN,
+		onSeed(pokemon) {
+			pokemon.addVolatile('ingrain');
+		},
 	},
 	flowergarden2: {
 		name: "Flower Garden 2",
+		seed: 'syntheticseed',
+		seedBoosts: { spd: 1 },
 		mimicry: 'Grass',
 		introMessage: "Seeds line the field.",
 		naturePower: 'growth',
@@ -4906,9 +5078,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The acid melted the bloom!": ['aciddownpour'],
 		},
 		...FLOWER_GARDEN,
+		onSeed(pokemon) {
+			pokemon.addVolatile('ingrain');
+		},
 	},
 	flowergarden3: {
 		name: "Flower Garden 3",
+		seed: 'syntheticseed',
+		seedBoosts: { spd: 1 },
 		mimicry: 'Grass',
 		introMessage: "Seeds line the field.",
 		naturePower: 'growth',
@@ -4954,9 +5131,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The acid melted the bloom!": ['aciddownpour'],
 		},
 		...FLOWER_GARDEN,
+		onSeed(pokemon) {
+			pokemon.addVolatile('ingrain');
+		},
 	},
 	flowergarden4: {
 		name: "Flower Garden 4",
+		seed: 'syntheticseed',
+		seedBoosts: { spd: 1 },
 		mimicry: 'Grass',
 		introMessage: "Seeds line the field.",
 		naturePower: 'growth',
@@ -5000,9 +5182,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The acid melted the bloom!": ['aciddownpour'],
 		},
 		...FLOWER_GARDEN,
+		onSeed(pokemon) {
+			pokemon.addVolatile('ingrain');
+		},
 	},
 	flowergarden5: {
 		name: "Flower Garden 5",
+		seed: 'syntheticseed',
+		seedBoosts: { spd: 1 },
 		mimicry: 'Grass',
 		introMessage: "Seeds line the field.",
 		naturePower: 'petalblizzard',
@@ -5038,9 +5225,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The acid melted the bloom!": ['aciddownpour'],
 		},
 		...FLOWER_GARDEN,
+		onSeed(pokemon) {
+			pokemon.addVolatile('ingrain');
+		},
 	},
 	starlightarena: {
 		name: "Starlight Arena",
+		seed: 'magicalseed',
+		seedBoosts: { spa: 1 },
 		mimicry: 'Dark',
 		introMessage: "Starlight fills the battlefield.",
 		naturePower: 'moonblast',
@@ -5174,9 +5366,16 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				if (this.dex.countsAs('Moves', move.id, id)) this.effectState[`${id}${source.side.id}${source.position}`] = true;
 			}
 		},
+		onSeed(pokemon) {
+			pokemon.side.addSlotCondition(pokemon, 'wish', pokemon);
+			pokemon.side.slotConditions[pokemon.position]['wish'].hp = Math.floor((pokemon.maxhp + 1) * 0.75);
+			pokemon.side.slotConditions[pokemon.position]['wish'].startingTurn = Math.max(this.turn - 1, 0);
+		},
 	},
 	newworld: {
 		name: "New World",
+		seed: 'magicalseed',
+		seedBoosts: { atk: 1, def: 1, spa: 1, spd: 1, spe: 1 },
 		mimicry: 'Dark',
 		returnMessage: "The world broke apart again!",
 		introMessage: "From darkness, from stardust, From memories of eons past and visions yet to come...",
@@ -5408,9 +5607,13 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			this.boost({ atk: 1, def: 1, spa: 1, spd: 1, spe: 1 }, pokemon, pokemon);
 			this.add('-message', `${pokemon.name} became cloaked in mystical moonlight!`);
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('mustrecharge');
+		},
 	},
 	inversefield: {
 		name: "Inverse Field",
+		seed: 'magicalseed',
 		mimicry: 'Normal',
 		introMessage: "!trats elttaB",
 		naturePower: 'trickroom',
@@ -5422,9 +5625,15 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (move && this.dex.getImmunity(move, type) === false) return 1;
 			return -typeMod;
 		},
+		onSeed(pokemon) {
+			if (pokemon.setType('Normal')) this.add('-start', pokemon, 'typechange', 'Normal');
+			if (!pokemon.getAbility().flags['cantsuppress']) pokemon.setAbility('normalize');
+		},
 	},
 	psychicterrainfield: {
 		name: "Psychic Terrain Field",
+		seed: 'magicalseed',
+		seedBoosts: { spa: 2 },
 		mimicry: 'Psychic',
 		introMessage: "The field became mysterious!",
 		naturePower: 'psychic',
@@ -5522,9 +5731,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			const zen = pokemon.ability === 'zenmode' && !pokemon.volatiles['gastroacid'];
 			if (zen !== (pokemon.species.forme === 'Zen')) pokemon.formeChange(zen ? 'Darmanitan-Zen' : 'Darmanitan');
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('confusion');
+		},
 	},
 	dimensionalfield: {
 		name: "Dimensional Field",
+		seed: 'magicalseed',
+		seedBoosts: { def: 1 },
 		mimicry: 'Dark',
 		introMessage: "Darkness radiates.",
 		naturePower: 'darkpulse',
@@ -5618,6 +5832,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			}
 		},
 		onDamagingHit(damage, target, source, move) {
+			if (this.dex.countsAs('Moves', move.id, ['ruination', 'oblivionwing'])) target.trySetStatus('ptr', source);
 			if (target.hasAbility('perishbody') && this.checkMoveMakesContact(move, source, target) && source.hp &&
 				!source.volatiles['trapped']) {
 				source.addVolatile('trapped', target, target.getAbility(), 'trapper');
@@ -5690,9 +5905,16 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				if (pokemon.setType(type)) this.add('-start', pokemon, 'typechange', type, '[from] ability: Download');
 			}
 		},
+		onSeed(pokemon) {
+			if (this.field.removePseudoWeather('trickroom')) return;
+			this.field.addPseudoWeather('trickroom', pokemon);
+			this.field.pseudoWeather['trickroom'].duration = 3 + this.random(6);
+		},
 	},
 	frozendimensionalfield: {
 		name: "Frozen Dimensional Field",
+		seed: 'elementalseed',
+		seedBoosts: { spe: 2 },
 		mimicry: 'Ice',
 		introMessage: "Hate and anger radiates.",
 		naturePower: 'icebeam',
@@ -5821,6 +6043,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			}
 		},
 		onDamagingHit(damage, target, source, move) {
+			if (this.dex.countsAs('Moves', move.id, ['ruination', 'oblivionwing'])) target.trySetStatus('ptr', source);
 			if (target.hasAbility('perishbody') && this.checkMoveMakesContact(move, source, target) && source.hp &&
 				!source.volatiles['trapped']) {
 				source.addVolatile('trapped', target, target.getAbility(), 'trapper');
@@ -5933,9 +6156,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onSuppressAbility(suppressed, pokemon) {
 			if (['magmaarmor', 'flashfire'].includes(pokemon.ability)) return true;
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('torment');
+		},
 	},
 	hauntedfield: {
 		name: "Haunted Field",
+		seed: 'magicalseed',
+		seedBoosts: { def: 1, spd: 1 },
 		mimicry: 'Ghost',
 		introMessage: "The field is haunted!",
 		naturePower: 'phantomforce',
@@ -6065,9 +6293,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.damage(pokemon.baseMaxhp / 16, pokemon);
 			}
 		},
+		onSeed(pokemon) {
+			pokemon.trySetStatus('brn', pokemon);
+		},
 	},
 	corruptedcave: {
 		name: "Corrupted Cave",
+		seed: 'syntheticseed',
+		seedBoosts: { def: 2 },
 		mimicry: 'Poison',
 		introMessage: "Corruption seeps from every crevice!",
 		naturePower: 'gunkshot',
@@ -6187,9 +6420,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				}
 			}
 		},
+		onSeed(pokemon) {
+			pokemon.trySetStatus('psn', pokemon);
+		},
 	},
 	bewitchedwoods: {
 		name: "Bewitched Woods",
+		seed: 'magicalseed',
+		seedBoosts: { spd: 1 },
 		mimicry: 'Fairy',
 		introMessage: "Everlasting glow and glamour!",
 		naturePower: 'dazzlinggleam',
@@ -6355,9 +6593,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			this.effectState.terrain = this.field.terrainState;
 			if (this.field.terrainState.duration === 5) this.field.terrainState.duration = 8;
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('ingrain');
+		},
 	},
 	colosseum: {
 		name: "Colosseum",
+		seed: 'syntheticseed',
+		seedBoosts: { atk: 1 },
 		mimicry: 'Steel',
 		introMessage: "All eyes are on the combatants!",
 		naturePower: 'beatup',
@@ -6485,9 +6728,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onSwitchOrder() {
 			return 200;
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('taunt');
+		},
 	},
 	infernalfield: {
 		name: "Infernal Field",
+		seed: 'elementalseed',
+		seedBoosts: { atk: 1, spa: 1 },
 		mimicry: 'Fire',
 		introMessage: "The souls of the damned burn on...",
 		naturePower: 'punishment',
@@ -6649,9 +6897,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onSuppressAbility(suppressed, pokemon) {
 			if (pokemon.ability === 'pastelveil') return true;
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('trapped', pokemon);
+		},
 	},
 	concertvenue1: {
 		name: "Concert Venue 1",
+		seed: 'syntheticseed',
+		seedBoosts: { spa: 1 },
 		mimicry: 'Normal',
 		introMessage: "Let's get HYPED!",
 		naturePower: 'hypervoice',
@@ -6709,9 +6962,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onModifyDamage() {
 			return this.chainModify(0.85);
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('helpinghand');
+		},
 	},
 	concertvenue2: {
 		name: "Concert Venue 2",
+		seed: 'syntheticseed',
+		seedBoosts: { spa: 1 },
 		mimicry: 'Normal',
 		introMessage: "Let's get HYPED!",
 		naturePower: 'hypervoice',
@@ -6764,9 +7022,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The audience cheers for the explosive finish!!": ['selfdestruct', 'explosion'],
 		},
 		...CONCERT_VENUE,
+		onSeed(pokemon) {
+			pokemon.addVolatile('helpinghand');
+		},
 	},
 	concertvenue3: {
 		name: "Concert Venue 3",
+		seed: 'syntheticseed',
+		seedBoosts: { spa: 1 },
 		mimicry: 'Normal',
 		introMessage: "Let's get HYPED!",
 		naturePower: 'hypervoice',
@@ -6821,9 +7084,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			"The audience cheers for the explosive finish!!": ['selfdestruct', 'explosion'],
 		},
 		...CONCERT_VENUE,
+		onSeed(pokemon) {
+			pokemon.addVolatile('helpinghand');
+		},
 	},
 	concertvenue4: {
 		name: "Concert Venue 4",
+		seed: 'syntheticseed',
+		seedBoosts: { spa: 1 },
 		mimicry: 'Normal',
 		introMessage: "Let's get HYPED!",
 		naturePower: 'hypervoice',
@@ -6857,9 +7125,14 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onDamageRoll() {
 			return false;
 		},
+		onSeed(pokemon) {
+			pokemon.addVolatile('helpinghand');
+		},
 	},
 	backalley: {
 		name: "Back Alley",
+		seed: 'syntheticseed',
+		seedBoosts: { atk: 1, accuracy: 1 },
 		mimicry: 'Steel',
 		introMessage: "Shifty eyes are all around...",
 		naturePower: 'beatup',
@@ -7007,6 +7280,8 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 	},
 	city: {
 		name: "City",
+		seed: 'syntheticseed',
+		seedBoosts: { atk: 1, accuracy: 1 },
 		mimicry: 'Normal',
 		introMessage: "The streets are busy...",
 		naturePower: 'smog',
@@ -7089,9 +7364,12 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 	},
 	deuxfinalis: {
 		name: "Deux Finalis",
+		seed: 'magicalseed',
+		seedBoosts: { def: 1, spd: 1, spe: 1 },
 		mimicry: 'Normal',
 		introMessage: "Purifying mediums line the arena...",
 		naturePower: 'smellingsalts',
+		secretPower: { chance: 30, status: 'ptr' },
 		damageMods: {
 			2: ['doomdesire', 'lightofruin', 'oblivionwing', 'saltcure'],
 			1.5: [
@@ -7164,6 +7442,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.chainModify(4, 3);
 			}
 			if (target.hasAbility('marvelscale') && !target.status) this.chainModify(1.5);
+			if (target.hasAbility('tabletsofruin') && source?.status === 'ptr') this.chainModify(1.3);
 			if ((target.hasType(['Dragon', 'Normal', 'Dark']) ||
 				target.hasAbility(['purifyingsalt', 'fairyaura', 'aurabreak', 'darkaura'])) &&
 				!source?.hasAbility(['beadsofruin', 'swordofruin']) && !this.field.isWeather(['raindance', 'primordialsea']) &&
@@ -7172,6 +7451,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			}
 		},
 		onModifySpD(spd, target, source) {
+			if (target.hasAbility('vesselofruin') && source?.status === 'ptr') this.chainModify(1.3);
 			if (!target.hasAbility('beadsofruin') && target.allies().some(ally => ally.hasAbility('beadsofruin'))) {
 				this.chainModify(4, 3);
 			}
@@ -7190,6 +7470,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				this.chainModify([4096, 5448]);
 			}
 			if (source.allies().some(ally => ally.hasAbility('powerspot'))) this.chainModify(15, 13);
+			if (source.hasAbility('beadsofruin') && target.status === 'ptr') this.chainModify(1.3);
 			if (move.type === 'Normal' || (move.type === 'Water' && target.hp <= Math.floor(target.maxhp / 2)) ||
 				(move.type === 'Rock' && target.hasType(['Water', 'Steel']))) {
 				this.chainModify(1.5);
@@ -7209,6 +7490,12 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (this.dex.countsAs('Moves', move.id, ['judgment', 'multiattack', 'technoblast']) && defender) {
 				move.category = pokemon.getStat('atk', false, true) - defender.getStat('def', false, true) >
 					pokemon.getStat('spa', false, true) - defender.getStat('spd', false, true) ? 'Physical' : 'Special';
+			}
+			if (this.dex.countsAs('Moves', move.id, 'glare')) move.status = 'ptr' as ID;
+			if (this.dex.countsAs('Moves', move.id, ['freezingglare', 'bitterblade'])) {
+				move.secondaries = [
+					...(move.secondaries || []).filter(secondary => !secondary.status), { chance: 100, status: 'ptr' },
+				];
 			}
 			if (this.dex.countsAs('Moves', move.id, 'scaleshot')) move.selfBoost = { boosts: { spe: 1 } };
 			if (this.dex.countsAs('Moves', move.id, 'clangingscales')) delete move.selfBoost;
@@ -7252,7 +7539,19 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onResidualOrder: 29,
 		onResidualSubOrder: 9,
+		onDamagingHit(damage, target, source, move) {
+			if (this.dex.countsAs('Moves', move.id, ['bittermalice', 'ruination', 'oblivionwing']) ||
+				source.hasAbility('swordofruin')) {
+				target.trySetStatus('ptr', source);
+			}
+			if (target.hasAbility('perishbody') && this.checkMoveMakesContact(move, source, target)) {
+				source.trySetStatus('ptr', target);
+			}
+		},
 		onResidual(pokemon) {
+			if (pokemon.status === 'ptr' && !pokemon.alliesAndSelf().some(ally => ally.hasAbility('fairyaura'))) {
+				this.boost({ spe: -1 }, pokemon);
+			}
 			if (pokemon.hp >= pokemon.maxhp) return;
 			if (pokemon.hasAbility('gluttony')) {
 				this.heal(pokemon.baseMaxhp / 16, pokemon, pokemon, pokemon.getAbility());
@@ -7275,6 +7574,9 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onModifyCritRatio(critRatio, source) {
 			if (source.volatiles['dragoncheer']) return critRatio + 1;
+		},
+		onSeed(pokemon) {
+			if (!pokemon.hasAbility(['goodasgold', 'soundproof'])) pokemon.addVolatile('perishsong');
 		},
 	},
 };
