@@ -2062,17 +2062,16 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 				return false;
 			}
 		},
-		onHit(target, source, move) {
-			if (this.dex.countsAs('Moves', move.id, 'shoreup') && target.hasAbility('watercompaction')) {
-				this.boost({ def: 2 }, target, target, target.getAbility());
-			}
-			if (this.dex.countsAs('Moves', move.id, 'lifedew') && target === source && !target.volatiles['aquaring']) {
-				target.addVolatile('aquaring', source, move);
-			}
-		},
 		onTryHealPriority: 1,
 		onTryHeal(damage, target, source, effect) {
 			if (effect?.id === 'aquaring') return damage * 2;
+			if (target.hp >= target.maxhp) return;
+			if (this.dex.countsAs('Moves', effect?.id, 'shoreup') && target.hasAbility('watercompaction')) {
+				this.boost({ def: 2 }, target, target, target.getAbility());
+			}
+			if (this.dex.countsAs('Moves', effect?.id, 'lifedew') && target === source) {
+				target.addVolatile('aquaring', source, effect);
+			}
 		},
 		onDamage(damage, target, source, effect) {
 			const trap = target.volatiles['partiallytrapped'];
@@ -2557,6 +2556,10 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		onAccuracy(accuracy, target, source, move) {
 			if (source.hasAbility('fairyaura')) return true;
 		},
+		onInvulnerabilityPriority: 1,
+		onInvulnerability(target, source, move) {
+			if (source.hasAbility('fairyaura')) return 0;
+		},
 		onBasePower(basePower, source, target, move) {
 			if (source.hasAbility('queenlymajesty')) this.chainModify(1.5);
 			if (move.type !== 'Steel') return;
@@ -2615,11 +2618,6 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		onHit(target, source, move) {
 			if (this.dex.countsAs('Moves', move.id, ['sweetkiss', 'drainingkiss']) && target.status === 'slp') target.cureStatus();
-			if (this.dex.countsAs('Moves', move.id, 'miracleeye')) this.boost({ spa: 2 }, source, source, move);
-			if (this.dex.countsAs('Moves', move.id, 'forestscurse') && !target.volatiles['curse']) {
-				target.addVolatile('curse', source, move);
-				this.add('-message', `${source.name} put a curse on ${target.name}!`);
-			}
 			const wish = source.side.slotConditions[source.position]['wish'];
 			if (this.dex.countsAs('Moves', move.id, 'wish') && wish?.startingTurn === this.getOverflowedTurnCount()) {
 				wish.hp = source.maxhp * 0.75;
@@ -2629,6 +2627,11 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 			if (this.lastSuccessfulMoveThisTurn !== move.id) return;
 			if (this.dex.countsAs('Moves', move.id, 'healingwish')) {
 				this.effectState[`healingwish${source.side.id}${source.position}`] = true;
+			}
+			if (this.dex.countsAs('Moves', move.id, 'miracleeye') && source.hp) this.boost({ spa: 2 }, source, source, move);
+			if (this.dex.countsAs('Moves', move.id, 'forestscurse') && target?.hp && !target.volatiles['curse']) {
+				target.addVolatile('curse', source, move);
+				this.add('-message', `${source.name} put a curse on ${target.name}!`);
 			}
 			if (this.dex.countsAs('Moves', move.id, 'craftyshield') && source.hp) {
 				this.add('-message', `${source.name} boosted its defenses with the shield!`);
