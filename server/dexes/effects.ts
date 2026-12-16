@@ -1,18 +1,13 @@
-import { FS, Utils } from '../../lib';
+import { parse } from 'acorn';
+import { FS } from '../../lib';
 import { Dex, type ModdedDex } from '../../sim/dex';
 import {
 	baseEffect, effectSlots, inheritedEffect, isObject, REPLACED, UNSAFE, type EffectEdit, type EffectTable,
 } from '../../sim/dex-custom';
 import {
-	classify, checkSlot, eventTargets, parseHandler, STAT_EVENT, type Slot,
+	classify, checkSlot, eventTargets, find, parseHandler, render, STAT_EVENT, type Handler, type Slot,
 } from '../../sim/dex-handlers';
 import { validateName, type Origin } from './species';
-
-export interface SlotEdit {
-	from: string | number;
-	to: string | number;
-	nth: number;
-}
 
 export interface EffectEntry {
 	effecttable: EffectTable;
@@ -20,7 +15,8 @@ export interface EffectEntry {
 	num: number;
 	inheritsfrom: ID | null;
 	data: AnyObject;
-	slots: { [path: string]: { [index: string]: SlotEdit } };
+	code: { [path: string]: string };
+	slots?: EffectEdit['slots'];
 	events: { [path: string]: string };
 	sprites: { [kind: string]: string };
 	origin: Origin | null;
@@ -347,10 +343,8 @@ function checkFields(
 }
 
 export function composeEffect(original: EffectEntry, own: EffectEntry): EffectEntry {
-	const slots: EffectEntry['slots'] = { ...original.slots };
-	for (const path in own.slots) slots[path] = { ...slots[path], ...own.slots[path] };
 	return {
-		...own, inheritsfrom: original.inheritsfrom, data: combine(original.data, own.data), slots,
+		...own, inheritsfrom: original.inheritsfrom, data: combine(original.data, own.data), slots: original.slots,
 		events: { ...original.events, ...own.events }, sprites: { ...original.sprites, ...own.sprites },
 	};
 }
@@ -378,6 +372,43 @@ function getPath(effect: AnyObject | undefined, path: string) {
 	return effect as unknown;
 }
 
+const tree = (src: string) => {
+	let node;
+	try {
+		node = parse(`(${src})`, { ecmaVersion: 'latest' });
+	} catch {
+		node = parse(`({${src}})`, { ecmaVersion: 'latest' });
+	}
+	return JSON.stringify(node, (key, value) => (['start', 'end', 'raw'].includes(key) ? undefined : value));
+};
+
+function textOf(handler: Handler, edits: { [index: string]: [string | number, string | number] }) {
+	let src = handler.src;
+	for (const index of Object.keys(edits).map(Number).sort((a, b) => b - a)) {
+		const found = handler.slots[index];
+		src = src.slice(0, found.start) + render(found, edits[index][1]) + src.slice(found.end);
+	}
+	return src.replace(/^(?: {2})+/gm, spaces => '\t'.repeat(spaces.length / 2));
+}
+
+function textEdits(fn: unknown, src: string, data: AnyObject) {
+	const original = typeof fn === 'function' ? parseHandler(fn, data) : null;
+	const edited = find(src, data);
+	if (!original || edited?.slots.length !== original.slots.length) return `can't be read.`;
+	const edits: { [index: string]: [string | number, string | number] } = {};
+	for (const [index, found] of original.slots.entries()) {
+		const to = edited.slots[index].value;
+		if (to === found.value) continue;
+		try {
+			checkSlot(found, to, data);
+		} catch (e: any) {
+			return e.message as string;
+		}
+		edits[index] = [found.value, to];
+	}
+	return tree(textOf(original, edits)) === tree(src) ? edits : `changes more than its values.`;
+}
+
 function sameValue(a: unknown, b: unknown) {
 	return typeof a === 'string' && typeof b === 'string' ? toID(a) === toID(b) : a === b;
 }
@@ -398,21 +429,26 @@ export function resolveEdits(dex: ModdedDex, entry: EffectEntry, data: AnyObject
 	const { base } = baseEffect(dex, entry.effecttable, entry.effectid, editOf(entry));
 	const slots: NonNullable<EffectEdit['slots']> = {};
 	for (const path in entry.slots) {
+		if (Object.hasOwn(entry.code, path)) continue;
 		const fn = getPath(base, path);
 		const handler = typeof fn === 'function' ? parseHandler(fn, data) : null;
 		for (const index in entry.slots[path]) {
-			const { from, to, nth } = entry.slots[path][index];
-			let found = handler?.slots[Number(index)]?.value === from ? Number(index) : -1;
-			if (found < 0 && handler) {
-				found = handler.slots.map((other, i) => other.value === from ? i : -1).filter(i => i >= 0)[nth] ?? -1;
-			}
+			const [from, to] = entry.slots[path][index];
 			try {
-				if (found < 0) throw new Error(`the code changed`);
-				checkSlot(handler!.slots[found], to, data);
-				(slots[path] ||= {})[found] = [from, to];
+				if (handler?.slots[Number(index)]?.value !== from) throw new Error(`the code changed`);
+				checkSlot(handler.slots[Number(index)], to, data);
+				(slots[path] ||= {})[index] = [from, to];
 			} catch (e: any) {
 				stale.push(`${entry.data.name}: ${path} ${JSON.stringify(from)} to ${JSON.stringify(to)} (${e.message})`);
 			}
+		}
+	}
+	for (const path in entry.code) {
+		const edits = textEdits(getPath(base, path), entry.code[path], data);
+		if (typeof edits === 'string') {
+			stale.push(`${entry.data.name}: ${path} ${edits}`);
+		} else if (Object.keys(edits).length) {
+			slots[path] = edits;
 		}
 	}
 	const events: NonNullable<EffectEdit['events']> = {};
@@ -426,6 +462,19 @@ export function resolveEdits(dex: ModdedDex, entry: EffectEntry, data: AnyObject
 		}
 	}
 	return editOf(entry, slots, events);
+}
+
+export function staticEffect(dex: ModdedDex, entry: EffectEntry, data: AnyObject): EffectEntry {
+	const { slots, ...own } = entry;
+	const { base } = baseEffect(dex, entry.effecttable, entry.effectid, editOf(entry));
+	const edits = resolveEdits(dex, entry, data, []).slots!;
+	const code = { ...own.code };
+	for (const path in slots) {
+		const fn = getPath(base, path);
+		const handler = typeof fn === 'function' ? parseHandler(fn, data) : null;
+		if (handler && edits[path] && !Object.hasOwn(code, path)) code[path] = textOf(handler, edits[path]);
+	}
+	return { ...own, code };
 }
 
 export function validateEffect(
@@ -484,7 +533,7 @@ function checkEffect(
 	const entry: EffectEntry = {
 		effecttable: table, effectid, num: old?.num || 0, inheritsfrom: original ? null : inheritsfrom,
 		data: { ...combine(start, checkFields(fields, base, FIELDS[table], '', data)), name: official ? official.name : name },
-		slots: Utils.deepClone(from?.slots || {}), events: { ...from?.events },
+		code: { ...from?.code }, events: { ...from?.events },
 		sprites: (old || source)?.sprites || {}, origin: old?.origin || null, trackdex: old?.trackdex || null,
 	};
 	if (input.spriteFrom !== undefined) {
@@ -518,31 +567,37 @@ function checkEffect(
 		}
 	}
 
-	const catalogue = effectSlots(dex, table, effectid, editOf(original ? composeEffect(original, entry) : entry), entry.data.name, data);
+	const shown = original ? composeEffect(original, entry) : entry;
+	const catalogue = effectSlots(dex, table, effectid, editOf(shown), entry.data.name, data);
+	for (const { path, handler } of catalogue) {
+		if (handler && from?.slots?.[path] && !Object.hasOwn(entry.code, path)) entry.code[path] = textOf(handler, from.slots[path]);
+	}
 	const inheritedid = inheritedEffect(dex, table, inheritsfrom).baseid;
 	const own = (found: Slot) => found.kind === 'ref' && [effectid, inheritedid].includes(toID(found.value));
 	const setSlot = (path: string, index: number, value: unknown) => {
 		const found = catalogue.find(other => other.path === path);
 		const target = found?.handler?.slots[index];
 		if (!target) throw new Chat.ErrorMessage(`"${path}:${index}" isn't a value you can change. /dexes code shows them.`);
-		const edits = entry.slots[path] ||= {};
-		const current = found!.values[index];
-		if (value === null || sameValue(value, current)) {
+		const pinned = Object.hasOwn(entry.code, path) ? textEdits(found!.fn, entry.code[path], data) : null;
+		const followed = shown.slots?.[path] || {};
+		const edits = { ...(typeof pinned === 'object' && pinned || followed) };
+		if (value === null || sameValue(value, found!.values[index])) {
 			delete edits[index];
-			if (!Object.keys(edits).length) delete entry.slots[path];
-			return;
+		} else {
+			if (own(target)) {
+				throw new Chat.ErrorMessage(`"${path}:${index}" names ${entry.data.name} itself, so it can't be changed.`);
+			}
+			try {
+				edits[index] = [target.value, checkSlot(target, value, data)];
+			} catch (e: any) {
+				throw new Chat.ErrorMessage(`"${path}:${index}": ${e.message}`);
+			}
 		}
-		if (own(target)) {
-			throw new Chat.ErrorMessage(`"${path}:${index}" names ${entry.data.name} itself, so it can't be changed.`);
+		if (JSON.stringify(edits) === JSON.stringify(followed)) {
+			delete entry.code[path];
+		} else {
+			entry.code[path] = textOf(found!.handler!, edits);
 		}
-		let to;
-		try {
-			to = checkSlot(target, value, data);
-		} catch (e: any) {
-			throw new Chat.ErrorMessage(`"${path}:${index}": ${e.message}`);
-		}
-		const nth = found!.handler!.slots.slice(0, index).filter(other => other.value === target.value).length;
-		edits[index] = { from: target.value, to, nth };
 	};
 	if (input.slots !== undefined) {
 		if (!isObject(input.slots)) throw new Chat.ErrorMessage(`"slots" must map "handler:number" to a value.`);
@@ -574,7 +629,7 @@ export function engineChecks(id: string) {
 export function describeEffect(
 	dex: ModdedDex, table: EffectTable, effectid: ID, entry: EffectEntry | undefined, data: AnyObject
 ) {
-	const edit = entry ? resolveEdits(dex, entry, data, []) : { data: {} };
+	const edit: EffectEdit = entry ? resolveEdits(dex, entry, data, []) : { data: {} };
 	const name = entry?.data.name || dex.data[table][effectid]?.name;
 	const { official, baseid, base } = baseEffect(dex, table, effectid, edit);
 	const handlers = effectSlots(dex, table, effectid, edit, name, data).map(({ path, fn, handler, values }) => ({
@@ -585,7 +640,7 @@ export function describeEffect(
 		code: handler?.src,
 		slots: handler?.slots.map((found, index) => ({
 			index, kind: found.kind, tables: found.tables, condition: found.condition, key: found.key, value: values[index], original: found.value, start: found.start,
-			edited: !!entry?.slots[path]?.[index], length: found.end - found.start, ...lineOf(handler.src, found.start, found.end),
+			edited: !!edit.slots?.[path]?.[index], length: found.end - found.start, ...lineOf(handler.src, found.start, found.end),
 		})) || [],
 	}));
 	return {

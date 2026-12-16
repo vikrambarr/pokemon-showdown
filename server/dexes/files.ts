@@ -1,16 +1,15 @@
 import * as crypto from 'crypto';
 import { parse } from 'acorn';
 import { FS, ProcessManager } from '../../lib';
-import { baseEffect, EFFECT_TABLES, isObject, UNSAFE, type EffectTable } from '../../sim/dex-custom';
-import { find, parseHandler, render } from '../../sim/dex-handlers';
+import { EFFECT_TABLES, isObject, UNSAFE, type EffectTable } from '../../sim/dex-custom';
 import type { FormatData } from '../../sim/dex-formats';
 import type { PokemonSet } from '../../sim/teams';
-import { lookupTables, resolveEdits, type EffectEntry, type SlotEdit } from './effects';
+import type { EffectEntry } from './effects';
 import { TIER_FIELDS, type SpeciesEntry } from './species';
 import type { Upload } from './sprites';
 import type { ModdedDex } from '../../sim/dex';
 import {
-	baseOf, effectiveOf, entriesOf, findDex, formatID, LOCKED_FORMAT, RANDBATS_GAME_TYPES, refOf, refTarget,
+	baseOf, entriesOf, findDex, formatID, LOCKED_FORMAT, RANDBATS_GAME_TYPES, refOf, refTarget,
 	type DexRow, type Effects, type LoadedDex, type Randbats, type Table,
 } from './index';
 
@@ -55,14 +54,13 @@ function formeOwner(base: ModdedDex, entries: Map<ID, SpeciesEntry>, id: ID) {
 		(species.isCosmeticForme ? toID(species.baseSpecies) : undefined);
 }
 
-const tree = (src: string) => {
-	let node;
+const codeOf = (key: string, text: string) => {
 	try {
-		node = parse(`(${src})`, { ecmaVersion: 'latest' });
+		parse(`(${text})`, { ecmaVersion: 'latest' });
+		return `${key}: ${text}`;
 	} catch {
-		node = parse(`({${src}})`, { ecmaVersion: 'latest' });
+		return text;
 	}
-	return JSON.stringify(node, (key, value) => (['start', 'end', 'raw'].includes(key) ? undefined : value));
 };
 
 function js(value: any, indent: string): string {
@@ -80,7 +78,6 @@ function js(value: any, indent: string): string {
 export async function exportDex(loaded: LoadedDex, folder: string, before?: LoadedDex) {
 	const { row } = loaded;
 	const base = baseOf(row);
-	const lookup = lookupTables(base, Object.fromEntries([...loaded.entries].map(([id, entry]) => [id, entry.data])), loaded.effects);
 	const files = new Map<string, string>();
 	const write = (file: string, name: string, value: AnyObject) => {
 		if (Object.keys(value).length) files.set(`${file}.ts`, `export const ${name} = ${js(value, '')};\n`);
@@ -98,7 +95,7 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 		const rank = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
 		const entries: AnyObject = {};
 		for (const [id, entry] of [...entriesOf(loaded, table)].sort(([a], [b]) => a.localeCompare(b))) {
-			const slots: EffectEntry['slots'] = (entry as EffectEntry).slots || {};
+			const code = (entry as EffectEntry).code || {};
 			if (['from', 'origin', 'inheritsFrom', 'events'].some(field => field in entry.data)) {
 				throw new Error(`${row.name}'s ${table} entry ${id} can't be written as files.`);
 			}
@@ -117,29 +114,17 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 			const own: AnyObject = Object.fromEntries(Object.entries(data).sort(([a], [b]) => rank(a) - rank(b)));
 			if (entry.inheritsfrom) own.inheritsFrom = entry.inheritsfrom;
 			if (Object.keys((entry as EffectEntry).events || {}).length) own.events = (entry as EffectEntry).events;
-			if (Object.keys(slots).length) {
-				const inheritsfrom = entry.trackdex ? effectiveOf(table, entry)!.inheritsfrom : entry.inheritsfrom;
-				const edit = resolveEdits(base, { ...entry, inheritsfrom } as EffectEntry, lookup, []);
-				const effect = baseEffect(base, table as EffectTable, id, edit).base;
-				for (const [path, edits] of Object.entries(edit.slots!)) {
-					const keys = path.split('.');
-					const handler = parseHandler(keys.reduce<any>((object, key) => object?.[key], effect), lookup)!;
-					let src = handler.src;
-					for (const index of Object.keys(edits).map(Number).sort((a, b) => b - a)) {
-						const slot = handler.slots[index];
-						src = src.slice(0, slot.start) + render(slot, edits[index][1]) + src.slice(slot.end);
+			for (const [path, text] of Object.entries(code)) {
+				const keys = path.split('.');
+				const last = keys.pop()!;
+				let target = own;
+				for (const key of keys) {
+					if (target[key] !== undefined && !isObject(target[key])) {
+						throw new Error(`${entry.data.name}: ${path} can't be written.`);
 					}
-					const last = keys.pop()!;
-					let target = own;
-					for (const key of keys) {
-						if (target[key] !== undefined && !isObject(target[key])) {
-							throw new Error(`${entry.data.name}: ${path} can't be written.`);
-						}
-						target = target[key] ||= {};
-					}
-					src = src.replace(/^(?: {2})+/gm, spaces => '\t'.repeat(spaces.length / 2));
-					target[last] = { [CODE]: handler.name === null ? `${last}: ${src}` : src };
+					target = target[key] ||= {};
 				}
+				target[last] = { [CODE]: codeOf(last, text) };
 			}
 			if (entry.origin && (!entry.trackdex || entry.origin.dexid !== entry.trackdex)) {
 				own.origin = entry.origin.dexid ? refOf(entry.origin.dexid) : { dex: entry.origin.dex };
@@ -273,7 +258,6 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 		});
 	}
 	const effects = Object.fromEntries([...EFFECT_TABLES, 'TypeChart'].map(table => [table, new Map()])) as Effects;
-	const handlers: [EffectTable, EffectEntry, { [path: string]: string }][] = [];
 	for (const table of [...EFFECT_TABLES, 'TypeChart'] as (EffectTable | 'TypeChart')[]) {
 		for (const [id, { origin, from, inheritsFrom, events, ...fields }] of Object.entries(read(folder, FILES[table][0]) || {}) as [ID, AnyObject][]) {
 			const code: { [path: string]: string } = {};
@@ -291,12 +275,11 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 			);
 			const data = canonical(strip(fields, ''));
 			const entry = {
-				effecttable: table, effectid: id, num: data.num || 0, inheritsfrom: inheritsFrom || null, data, slots: {},
+				effecttable: table, effectid: id, num: data.num || 0, inheritsfrom: inheritsFrom || null, data, code,
 				events: canonical(events || {}), sprites: {}, origin: originOf(origin || from, data.name),
 				trackdex: from ? dexOf(from, row.name) : null,
 			} as EffectEntry;
 			(effects[table] as Map<ID, AnyObject>).set(id, entry);
-			if (Object.keys(code).length) handlers.push([table as EffectTable, entry, code]);
 		}
 	}
 	const images: { [path: string]: AnyObject } = JSON.parse(FS(`${folder}/sprites.json`).readIfExistsSync() || '{}');
@@ -317,31 +300,6 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 		}
 	}
 	const base = baseOf(row);
-	const lookup = lookupTables(base, Object.fromEntries([...entries].map(([id, entry]) => [id, entry.data])), effects);
-	for (const [table, entry, code] of handlers) {
-		const inherit = entry.trackdex ? effectiveOf(table, entry)?.inheritsfrom : entry.inheritsfrom;
-		const effect = baseEffect(base, table, entry.effectid, { data: entry.data, ...(inherit ? { inherit } : {}) }).base;
-		for (const [path, text] of Object.entries(code)) {
-			const fn = path.split('.').reduce<any>((object, key) => object?.[key], effect);
-			const original = typeof fn === 'function' ? parseHandler(fn, lookup) : null;
-			const edited = find(text, lookup);
-			if (!original || edited?.slots.length !== original.slots.length) throw new Error(`${entry.data.name}: ${path} can't be read.`);
-			const slots: { [index: string]: SlotEdit } = {};
-			let src = original.src;
-			for (let index = original.slots.length - 1; index >= 0; index--) {
-				const slot = original.slots[index];
-				const to = edited.slots[index].value;
-				if (to === slot.value) continue;
-				const nth = original.slots.slice(0, index).filter(other => other.value === slot.value).length;
-				slots[index] = { from: slot.value, to, nth };
-				src = src.slice(0, slot.start) + render(slot, to) + src.slice(slot.end);
-			}
-			if (tree(src) !== tree(text)) {
-				throw new Error(`${entry.data.name}: ${path} changes more than its values.`);
-			}
-			if (Object.keys(slots).length) entry.slots[path] = canonical(slots);
-		}
-	}
 	const uploads = new Map<string, Upload>();
 	for (const kind of FS(`${folder}/sprites`).readdirIfExistsSync()) {
 		for (const file of FS(`${folder}/sprites/${kind}`).readdirSync()) {

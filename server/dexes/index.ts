@@ -23,7 +23,7 @@ import {
 	type Origin, type Original, type SpeciesEntry,
 } from './species';
 import {
-	composeEffect, describeEffect, describeText, EDITABLE, EFFECT_NAMES, GETTERS, lookupTables, resolveEdits,
+	composeEffect, describeEffect, describeText, EDITABLE, EFFECT_NAMES, GETTERS, lookupTables, resolveEdits, staticEffect,
 	validateEffect, type EffectEntry,
 } from './effects';
 import { composeType, resolveTypes, validateType, type TypeEntry } from './types';
@@ -161,11 +161,7 @@ function originalData(table: Table, entry: Entry): AnyObject | null {
 	}
 	const edit = layer.effects?.[table as EffectTable]?.[id];
 	if (!edit) return null;
-	const slots: EffectEntry['slots'] = {};
-	for (const [path, edits] of Object.entries(edit.slots || {})) {
-		slots[path] = Object.fromEntries(Object.entries(edits).map(([index, [from, to]]) => [index, { from, to, nth: 0 }]));
-	}
-	return { inheritsfrom: edit.inherit || null, data: edit.data, slots, events: edit.events || {} };
+	return { inheritsfrom: edit.inherit || null, data: edit.data, slots: edit.slots || {}, events: edit.events || {} };
 }
 
 export function originalOf(entry: SpeciesEntry): Original | null {
@@ -216,14 +212,14 @@ export function isEdited(table: Table, entry: Entry) {
 	if (Object.values(data).some(value => !isObject(value) || Object.keys(value).length)) return true;
 	if (Object.keys(entry.sprites).length) return true;
 	if (table === 'Pokedex') return !!Object.keys((entry as SpeciesEntry).learnset).length;
-	return !!Object.keys((entry as EffectEntry).slots).length || !!Object.keys((entry as EffectEntry).events).length;
+	return !!Object.keys((entry as EffectEntry).code).length || !!Object.keys((entry as EffectEntry).events).length;
 }
 
 function cleared(table: Table, entry: Entry): Entry {
 	const data: AnyObject = { name: entry.data.name, ...(entry.data.num !== undefined ? { num: entry.data.num } : {}) };
 	if (table === 'Pokedex') return { ...entry, data, learnset: {}, sprites: {} } as SpeciesEntry;
 	if (table === 'TypeChart') return { ...entry, data: { ...data, damageTaken: {}, attacks: {} }, sprites: {} } as TypeEntry;
-	return { ...entry, data, slots: {}, events: {}, sprites: {} } as EffectEntry;
+	return { ...entry, data, code: {}, events: {}, sprites: {} } as EffectEntry;
 }
 
 const followsCache = new WeakMap<object, Set<ID>>();
@@ -634,7 +630,9 @@ function compile(
 	const edits: NonNullable<DexLayer['effects']> = {};
 	for (const table of EFFECT_TABLES) {
 		for (const [id, entry] of sorted(shown[table])) {
-			(edits[table] ||= {})[id] = resolveEdits(base, entry, lookup, problems);
+			const found: string[] = [];
+			(edits[table] ||= {})[id] = resolveEdits(base, entry, lookup, found);
+			for (const message of found) fail(message, () => {});
 		}
 	}
 	for (const entry of shown.Items.values()) {
@@ -1629,8 +1627,10 @@ export const pushDex = mutation(async (
 					}
 					input.events = changes(entry.events, old?.events);
 					input.slots = {};
-					for (const path of new Set([...Object.keys(entry.slots), ...Object.keys(old?.slots || {})])) {
-						const edits = changes(entry.slots[path], old?.slots[path], key => entry.slots[path]?.[key]?.to ?? null);
+					const after = resolveEdits(base, effective, lookup, []).slots!;
+					const slots = before ? resolveEdits(base, before, lookup, []).slots! : {};
+					for (const path of new Set([...Object.keys(after), ...Object.keys(slots)])) {
+						const edits = changes(after[path], slots[path], key => after[path]?.[key]?.[1] ?? null);
 						for (const index in edits) input.slots[`${path}:${index}`] = edits[index];
 					}
 					named(input, () => validateEffect(input, table, base, loaded.effects[table], lookup, unlimited, original));
@@ -1736,7 +1736,10 @@ function staticOf(loaded: LoadedDex, table: Table, entry: Entry): Entry {
 		staticSpecies(baseOf(loaded.row), entry as SpeciesEntry, originalOf(entry as SpeciesEntry)!) : effectiveOf(table, entry)!;
 	const ref = `${entry.trackdex}/${'speciesid' in entry ? entry.speciesid : entry.effectid}`;
 	const refs = table === 'Pokedex' ? { '*': ref } : Object.fromEntries(Object.keys(spritesOf(table, entry)).map(key => [key, ref]));
-	return { ...effective, sprites: { ...refs, ...entry.sprites }, trackdex: null } as Entry;
+	const base = baseOf(loaded.row);
+	const own = table === 'Pokedex' || table === 'TypeChart' ? effective :
+		staticEffect(base, effective as EffectEntry, lookupTables(base, loaded.data.Pokedex, effectiveEffects(loaded.effects)));
+	return { ...own, sprites: { ...refs, ...entry.sprites }, trackdex: null } as Entry;
 }
 
 function pinFollowers(loaded: LoadedDex, table?: Table, ids?: ID[], deleted = false) {
@@ -1914,7 +1917,7 @@ function speciesCondition(loaded: LoadedDex, entry: SpeciesEntry): EffectEntry |
 	const official = baseOf(loaded.row).data.Conditions[from];
 	const engine = !official && engineOf(loaded, 'Conditions', from);
 	const own = loaded.effects.Conditions.get(from);
-	const copy = own ? Utils.deepClone(own) : { data: {}, slots: {}, events: {}, sprites: {} };
+	const copy = own ? Utils.deepClone(own) : { data: {}, code: {}, events: {}, sprites: {} };
 	return {
 		...copy, effecttable: 'Conditions', effectid: entry.speciesid, num: 0, data: { ...copy.data, name: entry.data.name },
 		inheritsfrom: own?.inheritsfrom || (official ? from : engine ? `${engine}:${from}` : null),
@@ -2386,7 +2389,7 @@ export function dependencies(
 	} else if (table === 'TypeChart') {
 		visit([...Object.keys(entry.data.damageTaken), ...Object.keys(entry.data.attacks)], ['TypeChart', 'Conditions']);
 	} else {
-		visit(Object.values((entry as EffectEntry).slots).flatMap(edits => Object.values(edits).map(edit => edit.to)));
+		visit(Object.values(owner!.data.effects?.[table as EffectTable]?.[id]?.slots || {}).flatMap(edits => Object.values(edits).map(edit => edit[1])));
 	}
 	return found;
 }
@@ -2426,7 +2429,7 @@ async function copyInto(target: LoadedDex, keys: Fork[], frozen = false) {
 		const num = official || table === 'TypeChart' ? 0 : newNum(table, into.values());
 		const data: AnyObject = { name, ...(table !== 'Pokedex' && table !== 'TypeChart' && !official ? { num } : {}) };
 		const copy = {
-			...(table === 'Pokedex' ? { speciesid: id, learnset: {} } : { effecttable: table, effectid: id, slots: {}, events: {} }),
+			...(table === 'Pokedex' ? { speciesid: id, learnset: {} } : { effecttable: table, effectid: id, code: {}, events: {} }),
 			num, inheritsfrom: engine ? `${engine}:${id}` : null, data: table === 'TypeChart' ? { ...data, damageTaken: {}, attacks: {} } : data,
 			sprites: {}, origin: row ? originOf(source, row) : null, trackdex: row ? source.row.dexid : null,
 		} as Entry;

@@ -10,7 +10,7 @@ export interface TypeEntry {
 	num: number;
 	inheritsfrom: null;
 	data: AnyObject;
-	slots: AnyObject;
+	code: AnyObject;
 	events: AnyObject;
 	sprites: { [kind: string]: string };
 	origin: Origin | null;
@@ -78,7 +78,7 @@ export function validateType(input: AnyObject, dex: ModdedDex, entries: Map<ID, 
 		data.removed = true;
 	}
 	return {
-		effecttable: 'TypeChart', effectid: id, num: 0, inheritsfrom: null, data, slots: {}, events: {},
+		effecttable: 'TypeChart', effectid: id, num: 0, inheritsfrom: null, data, code: {}, events: {},
 		sprites: { ...old?.sprites }, origin: old?.origin || null, trackdex: old?.trackdex || null,
 	} as TypeEntry;
 }
