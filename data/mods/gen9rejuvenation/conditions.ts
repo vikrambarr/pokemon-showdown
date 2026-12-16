@@ -1990,7 +1990,132 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		counterIncreases: { 1: ['sludgewave'], 2: ['aciddownpour'] },
 		counterMessages: { "Poison spread through the water!": ['sludgewave'] },
 		keepBackup: ['blizzard', 'glaciate', 'subzeroslammer'],
-		isNonstandard: 'Unobtainable',
+		gulpMissile: 'cramorantgulping',
+		onFieldStart() {
+			for (const side of this.sides) {
+				side.removeSideCondition('spikes');
+				side.removeSideCondition('toxicspikes');
+			}
+		},
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('schooling') && pokemon.species.id === 'wishiwashi' && !pokemon.transformed &&
+				pokemon.isGrounded()) {
+				pokemon.formeChange('Wishiwashi-School', pokemon.getAbility());
+			}
+		},
+		onModifySpe(spe, pokemon) {
+			if (!pokemon.isGrounded()) return;
+			if (pokemon.hasAbility('swiftswim')) {
+				if (!['raindance', 'primordialsea'].includes(pokemon.effectiveWeather())) return this.chainModify(2);
+			} else if (pokemon.hasAbility('surgesurfer')) {
+				if (!this.field.isTerrain('electricterrain')) return this.chainModify(2);
+			} else if (!pokemon.hasType('Water')) {
+				return this.chainModify(0.75);
+			}
+		},
+		onModifyAtk(atk, attacker, defender, move) {
+			if (attacker.hasAbility('torrent') && move.type === 'Water' && attacker.hp > attacker.maxhp / 3 &&
+				attacker.isGrounded()) {
+				return this.chainModify(1.5);
+			}
+		},
+		onModifySpA(atk, attacker, defender, move) {
+			if (attacker.hasAbility('torrent') && move.type === 'Water' && attacker.hp > attacker.maxhp / 3 &&
+				attacker.isGrounded()) {
+				return this.chainModify(1.5);
+			}
+		},
+		onBasePower(basePower, source, target, move) {
+			if (source.hasAbility('propellertail') && move.priority >= 1) return this.chainModify(1.5);
+		},
+		onModifyType(move) {
+			if (this.dex.countsAs('Moves', move.id, 'shoreup')) move.type = 'Water';
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'wavecrash')) move.recoil = [1, 4];
+			if (this.dex.countsAs('Moves', move.id, 'ceaselessedge')) {
+				move.onAfterHit = undefined;
+				move.onAfterSubDamage = undefined;
+			}
+			if (this.dex.countsAs('Moves', move.id, 'takeheart')) {
+				move.onHit = function (pokemon) {
+					const success = !!this.boost({ spa: 2, spd: 2 });
+					return pokemon.cureStatus() || success;
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'splash')) {
+				move.onTryHit = undefined;
+				move.onHit = function (target, source) {
+					let success = false;
+					for (const pokemon of [...source.foes(), ...source.allies()]) {
+						success = !!this.boost({ accuracy: -1 }, pokemon, source, move) || success;
+					}
+					if (!success) this.add('-nothing');
+				};
+			}
+		},
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, 'dive') || move.type === 'Ground') {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
+		},
+		onHit(target, source, move) {
+			if (this.dex.countsAs('Moves', move.id, 'shoreup') && target.hasAbility('watercompaction')) {
+				this.boost({ def: 2 }, target, target, target.getAbility());
+			}
+			if (this.dex.countsAs('Moves', move.id, 'lifedew') && target === source && !target.volatiles['aquaring']) {
+				target.addVolatile('aquaring', source, move);
+			}
+		},
+		onTryHealPriority: 1,
+		onTryHeal(damage, target, source, effect) {
+			if (effect?.id === 'aquaring') return damage * 2;
+		},
+		onDamage(damage, target, source, effect) {
+			const trap = target.volatiles['partiallytrapped'];
+			if (effect?.id === 'partiallytrapped' && this.dex.countsAs('Moves', trap.sourceEffect.id, 'whirlpool')) {
+				return target.baseMaxhp / (trap.boundDivisor === 8 ? 6 : 4);
+			}
+		},
+		onFieldResidualOrder: 2,
+		onFieldResidual() {
+			for (const side of this.sides) {
+				side.removeSideCondition('spikes');
+				side.removeSideCondition('toxicspikes');
+			}
+			for (const pokemon of this.getAllActive()) {
+				if (pokemon.hasAbility(['waterabsorb', 'dryskin']) && pokemon.isGrounded() && pokemon.hp < pokemon.maxhp) {
+					this.add('-message', `${pokemon.name} absorbed some of the water!`);
+					this.heal(pokemon.baseMaxhp / 16, pokemon, pokemon, pokemon.getAbility());
+				}
+				if (pokemon.volatiles['tarshot']) {
+					delete pokemon.volatiles['tarshot'];
+					this.add('-message', `The tar washed off ${pokemon.name} in the water!`);
+				}
+				if (pokemon.hasAbility('watercompaction') && pokemon.isGrounded()) {
+					this.boost({ def: 2 }, pokemon, pokemon, pokemon.getAbility());
+				}
+				if (pokemon.hasAbility('steamengine') && pokemon.activeTurns) {
+					this.boost({ spe: 1 }, pokemon, pokemon, pokemon.getAbility());
+				}
+				if (pokemon.status && (pokemon.hasAbility('waterveil') || (pokemon.hasAbility('hydration') &&
+					pokemon.isGrounded() && !['raindance', 'primordialsea'].includes(pokemon.effectiveWeather())))) {
+					this.add('-activate', pokemon, `ability: ${pokemon.getAbility().name}`);
+					pokemon.cureStatus();
+				}
+			}
+		},
+		onResidualOrder: 29,
+		onResidualSubOrder: 9,
+		onResidual(pokemon) {
+			if (pokemon.hasAbility('schooling') && pokemon.species.id === 'wishiwashi' && !pokemon.transformed &&
+				pokemon.isGrounded()) {
+				pokemon.formeChange('Wishiwashi-School', pokemon.getAbility());
+			}
+		},
 	},
 	underwater: {
 		name: "Underwater",
