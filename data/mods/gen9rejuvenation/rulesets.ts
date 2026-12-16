@@ -129,6 +129,7 @@ export const Rulesets: import('../../../sim/dex-formats').ModdedFormatDataTable 
 		},
 		onBasePower(basePower, source, target, move) {
 			const field = this.dex.conditions.get(this.effectState.field);
+			if (field.weatherBlocksBoosts && this.field.effectiveWeather() && !this.field.isWeather('deltastream')) return;
 			const multiplier = Object.keys(field.damageMods || {})
 				.find(key => this.dex.countsAs('Moves', move.id, field.damageMods![key]));
 			const flags = Object.keys(field.flagBoosts || {})

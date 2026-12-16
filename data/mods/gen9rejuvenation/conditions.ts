@@ -17,6 +17,7 @@ declare module '../../../sim/dex-conditions' {
 		introMessage?: string;
 		endMessage?: string;
 		fixedMessage?: string;
+		weatherBlocksBoosts?: boolean;
 		naturePower?: string;
 		secretPower?: SecondaryEffect;
 		damageMods?: { [multiplier: string]: string[] };
@@ -3336,7 +3337,98 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		fieldChange: { none: ['lightthatburnsthesky'] },
 		changeMessage: { "The cosmic light was consumed!": ['lightthatburnsthesky'] },
-		isNonstandard: 'Unobtainable',
+		weatherBlocksBoosts: true,
+		onEntry(pokemon) {
+			if (pokemon.hasAbility('illuminate')) {
+				this.add('-message', `${pokemon.name} flared up with starlight!`);
+				this.boost({ spa: 2 }, pokemon, pokemon, pokemon.getAbility());
+				for (const ally of pokemon.adjacentAllies()) {
+					if (!ally.hasAbility('mirrorarmor')) continue;
+					ally.addVolatile('spotlight');
+					this.add('-message', `${pokemon.name}'s dazzling shine put a spotlight on its partner!`);
+				}
+			}
+			for (const [id, boosts] of [['healingwish', { atk: 1, spa: 1 }], ['lunardance', { atk: 1, spa: 1 }]] as const) {
+				if (!this.effectState[`${id}${pokemon.side.id}${pokemon.position}`]) continue;
+				delete this.effectState[`${id}${pokemon.side.id}${pokemon.position}`];
+				pokemon.side.removeSlotCondition(pokemon, id);
+				this.boost(boosts, pokemon, pokemon);
+				this.add('-message', id === 'healingwish' ? `The healing wish came true for ${pokemon.name}!` :
+					`${pokemon.name} became cloaked in mystical moonlight!`);
+			}
+		},
+		onPseudoWeatherChange(target, source, status) {
+			if (['trickroom', 'magicroom', 'wonderroom'].includes(status.id) && this.field.pseudoWeather[status.id]) {
+				this.field.pseudoWeather[status.id].duration = 8;
+			}
+		},
+		onTryMove(source, target, move) {
+			if (move.priority <= 0.1 || move.target === 'foeSide' || move.ignoreAbility ||
+				(move.target === 'all' && !['perishsong', 'flowershield', 'rototiller'].includes(move.id))) {
+				return;
+			}
+			const holder = source.foes().find(foe => foe.hasAbility('mirrorarmor'));
+			if (!holder) return;
+			this.attrLastMove('[still]');
+			this.add('cant', holder, 'ability: Mirror Armor', move, `[of] ${source}`);
+			return false;
+		},
+		onModifyDef(def, target) {
+			if (target.hasAbility('marvelscale') && !target.status) this.chainModify(1.5);
+		},
+		onModifyAtk(atk, source) {
+			for (const ally of source.alliesAndSelf()) {
+				if (ally.hasAbility('victorystar')) this.chainModify(1.5);
+			}
+		},
+		onModifySpA(spa, source) {
+			for (const ally of source.alliesAndSelf()) {
+				if (ally.hasAbility('victorystar')) this.chainModify(1.5);
+			}
+		},
+		onModifyDamage(damage, source, target, move) {
+			if (target.hasAbility('shadowshield') && target.getMoveHitData(move).typeMod > 0) return this.chainModify(0.75);
+		},
+		onModifyMove(move) {
+			if (this.dex.countsAs('Moves', move.id, 'cosmicpower')) move.boosts = { def: 2, spd: 2 };
+			if (this.dex.countsAs('Moves', move.id, 'flash')) move.boosts = { accuracy: -2 };
+			if (this.dex.countsAs('Moves', move.id, 'auroraveil')) move.onTry = undefined;
+			if (this.dex.countsAs('Moves', move.id, 'meteorassault')) delete move.self;
+			if (this.dex.countsAs('Moves', move.id, 'moonlight')) {
+				move.onHit = function (pokemon) {
+					if (!this.heal(this.modify(pokemon.maxhp, 0.75))) {
+						this.add('-fail', pokemon, 'heal');
+						return this.NOT_FAIL;
+					}
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'lunarblessing')) {
+				move.onHit = function (pokemon) {
+					const success = !!this.heal(this.modify(pokemon.maxhp, 0.33));
+					return pokemon.cureStatus() || success;
+				};
+			}
+		},
+		onChargeMovePriority: 1,
+		onChargeMove(pokemon, target, move) {
+			if (this.dex.countsAs('Moves', move.id, ['geomancy', 'meteorbeam'])) {
+				this.attrLastMove('[still]');
+				this.addMove('-anim', pokemon, move.name, target);
+				return false;
+			}
+		},
+		onHit(target, source, move) {
+			const wish = source.side.slotConditions[source.position]['wish'];
+			if (this.dex.countsAs('Moves', move.id, 'wish') && wish?.startingTurn === this.getOverflowedTurnCount()) {
+				wish.hp = source.maxhp * 0.75;
+			}
+		},
+		onAfterMove(source, target, move) {
+			if (this.lastSuccessfulMoveThisTurn !== move.id) return;
+			for (const id of ['healingwish', 'lunardance']) {
+				if (this.dex.countsAs('Moves', move.id, id)) this.effectState[`${id}${source.side.id}${source.position}`] = true;
+			}
+		},
 	},
 	newworld: {
 		name: "New World",
@@ -4297,7 +4389,131 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		},
 		fieldChange: { forestfield: ['purify'] },
 		changeMessage: { "The evil spirits have been exorcised!": ['purify'] },
-		isNonstandard: 'Unobtainable',
+		onEntry(pokemon) {
+			if (!pokemon.hasAbility('curiousmedicine')) return;
+			for (const active of this.getAllActive()) active.clearBoosts();
+			this.add('-clearallboost');
+			this.add('-message', "All stat changes on the field were eliminated!");
+		},
+		onEffectiveness(typeMod, target, type, move) {
+			if ((type === 'Grass' && move.type === 'Poison') || (type === 'Dark' && move.type === 'Fairy') ||
+				(type === 'Fairy' && move.type === 'Dark')) {
+				return 0;
+			}
+			if (type === 'Steel' && move.type === 'Fairy') return 1;
+			if (type === 'Fairy' && typeMod > 0 && target && !move.ignoreAbility &&
+				target.alliesAndSelf().some(ally => ally.hasAbility('pastelveil'))) {
+				return 0;
+			}
+		},
+		onModifyAtk(atk, pokemon) {
+			if (!['sunnyday', 'desolateland'].includes(pokemon.effectiveWeather()) && pokemon.alliesAndSelf()
+				.some(ally => ally.hasAbility('flowergift') && ally.baseSpecies.baseSpecies === 'Cherrim')) {
+				return this.chainModify(1.5);
+			}
+		},
+		onModifySpD(spd, pokemon) {
+			if (!['sunnyday', 'desolateland'].includes(pokemon.effectiveWeather()) && pokemon.alliesAndSelf()
+				.some(ally => ally.hasAbility('flowergift') && ally.baseSpecies.baseSpecies === 'Cherrim')) {
+				return this.chainModify(1.5);
+			}
+		},
+		onBasePower(basePower, source) {
+			if (source.allies().some(ally => ally.hasAbility('powerspot'))) this.chainModify(15, 13);
+		},
+		onChangeBoost(boost, target, source, effect) {
+			if (effect?.id !== 'cottondown') return;
+			let stat: BoostID;
+			for (stat in boost) boost[stat]! *= 2;
+		},
+		onTryBoost(boost, target, source, effect) {
+			if ((source && target === source) || target.hasType('Grass') ||
+				!target.alliesAndSelf().some(ally => ally.hasAbility('flowerveil')) || this.activeMove?.ignoreAbility) {
+				return;
+			}
+			let showMsg = false;
+			let i: BoostID;
+			for (i in boost) {
+				if (boost[i]! < 0) {
+					delete boost[i];
+					showMsg = true;
+				}
+			}
+			if (showMsg && !(effect as ActiveMove).secondaries) this.add('-block', target, 'ability: Flower Veil');
+		},
+		onSetStatus(status, target, source, effect) {
+			if (target.hasType('Grass') || !source || target === source || !effect || effect.id === 'yawn' ||
+				!target.alliesAndSelf().some(ally => ally.hasAbility('flowerveil')) || this.activeMove?.ignoreAbility) {
+				return;
+			}
+			if (effect.effectType === 'Move' && !effect.secondaries) this.add('-block', target, 'ability: Flower Veil');
+			return null;
+		},
+		onTryAddVolatile(status, target) {
+			if (status.id === 'yawn' && !target.hasType('Grass') && !this.activeMove?.ignoreAbility &&
+				target.alliesAndSelf().some(ally => ally.hasAbility('flowerveil'))) {
+				this.add('-block', target, 'ability: Flower Veil');
+				return null;
+			}
+		},
+		onModifyMove(move) {
+			move.pranksterBoosted = false;
+			if (this.dex.countsAs('Moves', move.id, 'strengthsap')) {
+				move.onHit = function (target, source) {
+					if (target.boosts.atk === -6) return false;
+					const atk = target.getStat('atk', false, true);
+					const success = this.boost({ atk: -1, spa: -1 }, target, source, null, false, true);
+					return !!(this.heal(atk, source, target) || success);
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'nightshade')) {
+				move.damageCallback = function (source) {
+					return Math.floor(source.level * 1.5);
+				};
+			}
+			if (this.dex.countsAs('Moves', move.id, 'moonlight')) {
+				move.onHit = function (pokemon) {
+					if (!this.heal(this.modify(pokemon.maxhp, 0.75))) {
+						this.add('-fail', pokemon, 'heal');
+						return this.NOT_FAIL;
+					}
+				};
+			}
+		},
+		onAfterMove(source, target, move) {
+			if (this.lastSuccessfulMoveThisTurn !== move.id || !target?.hp) return;
+			if (this.dex.countsAs('Moves', move.id, 'magicpowder')) target.trySetStatus('slp', source, move);
+			if (this.dex.countsAs('Moves', move.id, 'forestscurse') && !target.volatiles['curse']) {
+				target.addVolatile('curse', source, move);
+				this.add('-message', `${source.name} put a curse on ${target.name}!`);
+			}
+		},
+		onDamagingHit(damage, target, source, move) {
+			if (target.hasAbility('effectspore') && this.checkMoveMakesContact(move, source, target) && !source.status &&
+				source.runStatusImmunity('powder') && this.randomChance(3, 7)) {
+				const roll = this.random(30);
+				source.setStatus(roll < 11 ? 'slp' : roll < 21 ? 'par' : 'psn', target, target.getAbility());
+			}
+		},
+		onFieldResidualOrder: 2,
+		onFieldResidual() {
+			let healed = false;
+			for (const pokemon of this.getAllActive()) {
+				if (!pokemon.isGrounded() || !pokemon.hasType('Grass') || pokemon.hp >= pokemon.maxhp) continue;
+				if (!healed) this.add('-message', "The woods healed the Grass-type Pokémon on the battlefield.");
+				healed = true;
+				this.heal(pokemon.baseMaxhp / 16, pokemon);
+			}
+		},
+		onResidualOrder: 29,
+		onResidualSubOrder: 9,
+		onResidual(pokemon) {
+			if (pokemon.hasAbility('naturalcure') && pokemon.status) pokemon.cureStatus();
+			if ((pokemon.status === 'slp' || pokemon.hasAbility('comatose')) && !pokemon.hasAbility('magicguard')) {
+				this.add('-message', `${pokemon.name}'s dream is corrupted by the evil in the woods!`);
+				this.damage(pokemon.baseMaxhp / 16, pokemon);
+			}
+		},
 	},
 	colosseum: {
 		name: "Colosseum",
