@@ -1280,6 +1280,7 @@ export const Items: import('../../../sim/dex-items').ModdedItemDataTable = {
 		onEffectivenessPriority: -2,
 		onEffectiveness(typeMod, target, type, move) {
 			if (target?.species.id !== 'simisear' || type !== target.getTypes()[0]) return;
+			if (move.type === 'Water' && this.field.pseudoWeather['underwater']) return;
 			if (this.dex.getEffectiveness(move.type, 'Water') < 0) return typeMod - 1;
 		},
 		onModifyTypePriority: -1,
