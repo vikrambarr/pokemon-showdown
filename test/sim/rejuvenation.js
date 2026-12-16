@@ -1983,4 +1983,51 @@ describe('Rejuvenation fields', () => {
 			assert(messages().includes('The terrain disappeared in the water!'));
 		});
 	});
+
+	describe('Terrains', () => {
+		it('should make a terrain the full field when no field is up, and an overlay otherwise', () => {
+			createBattle([], [
+				[{ species: 'Raichu', moves: ['electricterrain', 'sleeptalk'] }],
+				[{ species: 'Blissey', moves: ['sleeptalk'] }],
+			]);
+			battle.makeChoices('move electricterrain', 'move sleeptalk');
+			assert.deepEqual(fields(), ['electricterrainfield']);
+			for (let i = 0; i < 4; i++) battle.makeChoices('move sleeptalk', 'move sleeptalk');
+			assert.deepEqual(fields(), []);
+			assert.equal(battle.field.terrain, '');
+			createBattle(['Initial Field = Forest Field'], [
+				[{ species: 'Raichu', moves: ['electricterrain'] }],
+				[{ species: 'Blissey', moves: ['sleeptalk'] }],
+			]);
+			battle.makeChoices('move electricterrain', 'move sleeptalk');
+			assert.deepEqual(fields(), ['forestfield']);
+			assert.equal(battle.field.terrain, 'electricterrain');
+		});
+
+		it('should keep a terrain field\'s own terrain up and restore it after an overlay', () => {
+			createBattle(['Initial Field = Electric Terrain Field'], [
+				[{ species: 'Raichu', moves: ['grassyterrain', 'sleeptalk'] }],
+				[{ species: 'Blissey', moves: ['sleeptalk'] }],
+			]);
+			assert.equal(battle.field.terrain, 'electricterrain');
+			battle.makeChoices('move grassyterrain', 'move sleeptalk');
+			assert.equal(battle.field.terrain, 'grassyterrain');
+			for (let i = 0; i < 5; i++) battle.makeChoices('move sleeptalk', 'move sleeptalk');
+			assert.equal(battle.field.terrain, 'electricterrain');
+			assert.deepEqual(fields(), ['electricterrainfield']);
+		});
+	});
+
+	describe('Staged fields', () => {
+		it('should not repeat entry effects when the stage changes', () => {
+			createBattle(['Initial Field = Concert Venue 1'], [
+				[{ species: 'Exploud', ability: 'soundproof', moves: ['howl'] }],
+				[{ species: 'Blissey', moves: ['sleeptalk'] }],
+			]);
+			assert.equal(battle.p1.active[0].boosts.def, 1);
+			battle.makeChoices('move howl', 'move sleeptalk');
+			assert.deepEqual(fields(), ['concertvenue2']);
+			assert.equal(battle.p1.active[0].boosts.def, 1);
+		});
+	});
 });
