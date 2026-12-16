@@ -1790,7 +1790,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		mimicry: 'Grass',
 		introMessage: "Seeds line the field.",
 		naturePower: 'growth',
-		secretPower: { chance: 30, boosts: { evasion: 1 } },
+		secretPower: { chance: 30, self: { boosts: { evasion: 1 } } },
 		fieldChange: {
 			flowergarden2: [
 				'growth', 'flowershield', 'raindance', 'sunnyday', 'rototiller', 'ingrain', 'grassyterrain',
@@ -1814,7 +1814,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		mimicry: 'Grass',
 		introMessage: "Seeds line the field.",
 		naturePower: 'growth',
-		secretPower: { chance: 30, boosts: { evasion: 1 } },
+		secretPower: { chance: 30, self: { boosts: { evasion: 1 } } },
 		damageMods: { 1.5: ['cut'] },
 		moveMessages: { "{1} was cut down to size!": ['cut'] },
 		typeBoosts: { 1.1: ['Grass'] },
@@ -1841,7 +1841,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		mimicry: 'Grass',
 		introMessage: "Seeds line the field.",
 		naturePower: 'growth',
-		secretPower: { chance: 30, boosts: { def: 1, spd: 1, evasion: 1 } },
+		secretPower: { chance: 30, self: { boosts: { def: 1, spd: 1, evasion: 1 } } },
 		damageMods: {
 			1.5: ['cut'],
 			1.2: ['petalblizzard', 'petaldance', 'fleurcannon', 'springtidestorm', 'flowertrick'],
@@ -1889,7 +1889,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		mimicry: 'Grass',
 		introMessage: "Seeds line the field.",
 		naturePower: 'growth',
-		secretPower: { chance: 30, boosts: { def: 1, spd: 1, evasion: 1 } },
+		secretPower: { chance: 30, self: { boosts: { def: 1, spd: 1, evasion: 1 } } },
 		damageMods: { 1.5: ['cut', 'petalblizzard', 'petaldance', 'fleurcannon', 'springtidestorm', 'flowertrick'] },
 		accuracyMods: { 85: ['sleeppowder', 'stunspore', 'poisonpowder'] },
 		moveMessages: {
@@ -1935,7 +1935,7 @@ export const Conditions: import('../../../sim/dex-conditions').ModdedConditionDa
 		mimicry: 'Grass',
 		introMessage: "Seeds line the field.",
 		naturePower: 'petalblizzard',
-		secretPower: { chance: 30, boosts: { def: 2, spd: 2, evasion: 2 } },
+		secretPower: { chance: 30, self: { boosts: { def: 2, spd: 2, evasion: 2 } } },
 		damageMods: { 1.5: ['cut', 'petalblizzard', 'petaldance', 'fleurcannon', 'springtidestorm', 'flowertrick'] },
 		accuracyMods: { 85: ['sleeppowder', 'stunspore', 'poisonpowder'] },
 		moveMessages: {

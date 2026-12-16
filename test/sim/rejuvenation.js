@@ -179,6 +179,18 @@ describe('Rejuvenation fields', () => {
 			assert(messages().includes('...But there was no solid ground to attack from!'));
 		});
 
+		it('should raise the user\'s defenses and evasion with Secret Power on Flower Garden', () => {
+			createBattle(['Initial Field = Flower Garden 5'], [
+				[{ species: 'Mew', moves: ['secretpower'] }],
+				[{ species: 'Blissey', moves: ['softboiled'] }],
+			]);
+			const secondaries = record('ModifyMove', move => move.id === 'secretpower' && move.secondaries);
+			battle.makeChoices('move secretpower', 'move softboiled');
+			const [secondary] = secondaries.find(Boolean);
+			assert.deepEqual(secondary.self.boosts, { def: 2, spd: 2, evasion: 2 });
+			assert.equal(secondary.boosts, undefined);
+		});
+
 		it('should end the field when a move breaks it', () => {
 			createBattle(['Initial Field = Misty Terrain Field'], [
 				[{ species: 'Pichu', moves: ['defog'] }],
