@@ -72,6 +72,7 @@ declare global {
 		mysteryGiftMoves?: FusionMoves;
 		forecastFormes?: { [species: string]: string[] };
 		engineRules?: string[];
+		engineSkips?: string[];
 		megaEeveeMoves?: string[];
 		canHaveAbility?: (this: TeamValidator, set: PokemonSet, species: Species, ability: Ability) => boolean;
 		formeLinks?: {

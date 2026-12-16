@@ -492,6 +492,7 @@ function stackedEngine(base: typeof Dex, engine: string) {
 	const mod: AnyObject = base.mod(modid).data;
 	const root: AnyObject = base.mod(`gen${own.gen}`).data;
 	const champions = modid.startsWith('champions');
+	const skips: string[] = (own.data.Scripts as AnyObject).engineSkips || [];
 	const dex = new base.ModdedDex(engine);
 	dex.parentMod = own.currentMod;
 	dex.gen = own.gen;
@@ -502,7 +503,8 @@ function stackedEngine(base: typeof Dex, engine: string) {
 		for (const id in mod[table]) {
 			const entry = mod[table][id];
 			const original = root[table][id];
-			if (entry === original || (table === 'Scripts' && STACKED_SKIPPED.includes(id) && !(champions && id === 'init'))) {
+			if (entry === original || (table === 'Scripts' && (skips.includes(id) ||
+				(STACKED_SKIPPED.includes(id) && !(champions && id === 'init'))))) {
 				continue;
 			}
 			if (!isObject(entry) || !isObject(target[id])) {
@@ -511,7 +513,7 @@ function stackedEngine(base: typeof Dex, engine: string) {
 			}
 			target[id] = { ...target[id] };
 			for (const key of changedKeys(entry, original)) {
-				if (champions && key === 'isNonstandard') continue;
+				if ((champions && key === 'isNonstandard') || skips.includes(`${table === 'Scripts' ? id : table}.${key}`)) continue;
 				const condition = key === 'condition' && isObject(target[id].condition) && original?.condition &&
 					Object.keys(original.condition).every(part => part in entry.condition);
 				target[id][key] = condition ? {
