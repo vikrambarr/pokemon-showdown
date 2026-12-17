@@ -1164,15 +1164,17 @@ export function hosted(formatid: string) {
 	return !!loaded && hostedLayers(loaded).length > 0;
 }
 
-const hostScripts = new WeakMap<LoadedDex, { [name: string]: string }>();
+const hostFiles = new WeakMap<LoadedDex, { layers: LoadedDex[], files: { text: string, mod: string, path: string } }>();
 
 export function hostedFiles(loaded: LoadedDex) {
-	const text = JSON.stringify(hostedLayers(loaded).map(layer => {
-		if (!hostScripts.has(layer)) hostScripts.set(layer, modScripts(`${Files.folderOf(layer.row)}/repo`));
-		return hostScripts.get(layer)!;
-	}));
-	const mod = `mod${crypto.createHash('sha256').update(loaded.row.mod + text).digest('hex').slice(0, 20)}`;
-	const files = { text, mod, path: `${Config.dexdatapath || 'dex-data'}/${mod}.json` };
+	const layers = hostedLayers(loaded);
+	const cached = hostFiles.get(loaded);
+	if (cached?.layers.length !== layers.length || layers.some((layer, i) => layer !== cached.layers[i])) {
+		const text = JSON.stringify(layers.map(layer => modScripts(`${Files.folderOf(layer.row)}/repo`)));
+		const mod = `mod${crypto.createHash('sha256').update(loaded.row.mod + text).digest('hex').slice(0, 20)}`;
+		hostFiles.set(loaded, { layers, files: { text, mod, path: `${Config.dexdatapath || 'dex-data'}/${mod}.json` } });
+	}
+	const { files } = hostFiles.get(loaded)!;
 	if (!FS(files.path).existsSync()) FS(files.path).writeSync(files.text);
 	return files;
 }
@@ -2647,8 +2649,13 @@ export function effectEditor(loaded: LoadedDex, table: EffectTable, name: string
 	const { base: original } = baseEffect(base, table, id, edit);
 	const described = describeEffect(base, table, id, shown[table].get(id), lookup);
 	const built = handlersOf(loaded.dex.data[table][id]).map(([path, fn]): [string, string] => [path, dedent(fn.toString())]);
-	const own = Files.isMod(loaded.row) || Files.isHosted(loaded.row) ?
-		ownHandlers(`${Files.folderOf(loaded.row)}/repo`, `${table.toLowerCase()}.ts`, id) : null;
+	let own: ReturnType<typeof ownHandlers> = null;
+	for (const layer of Files.isMod(loaded.row) ? [loaded] : hostedLayers(loaded).reverse()) {
+		const found = ownHandlers(`${Files.folderOf(layer.row)}/repo`, `${table.toLowerCase()}.ts`, id);
+		if (!found) continue;
+		const below: [string, string][] = found.inherit && own ? own.handlers.filter(([path]) => !found.handlers.some(([other]) => other === path)) : [];
+		own = { handlers: [...below, ...found.handlers], inherit: found.inherit && (!own || own.inherit) };
+	}
 	const written = own?.handlers || [];
 	const source = !own ? built : [
 		...(Files.isMod(loaded.row) || own.inherit ? built : []).filter(([path]) => !written.some(([other]) => other === path)),
