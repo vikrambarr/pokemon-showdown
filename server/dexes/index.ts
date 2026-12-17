@@ -17,7 +17,7 @@ import { Tags } from '../../data/tags';
 import * as sprites from './sprites';
 import * as Files from './files';
 import { HostedStream } from './hosted';
-import { modScripts } from './mods';
+import { modScripts, ownHandlers } from './mods';
 import { Replays, replays } from '../replays';
 import {
 	copySpecies, linkEvolutions, MOVE_SOURCE_REGEX, resolveEntries, resolveSpecies, staticSpecies, TIER_FIELDS,
@@ -1178,7 +1178,8 @@ export function hostedSetup(formatid: string) {
 	if (ancestorsOf(loaded).some(layer => layer !== loaded && Files.isHosted(layer.row))) {
 		throw new Error(`A dex with its own scripts can't be based on another dex with its own scripts.`);
 	}
-	return { hash: loaded.data.hash, engine: loaded.row.mod, ...hostedFiles(loaded) };
+	const sets = (battleData(formatid)?.format as AnyObject)?.sets;
+	return { hash: loaded.data.hash, engine: loaded.row.mod, ...(sets ? { sets } : {}), ...hostedFiles(loaded) };
 }
 
 export function hostedStream(room: GameRoom, formatid: string, host?: User) {
@@ -1193,8 +1194,14 @@ export function battleData(formatid: string) {
 	for (const layer of ancestorsOf(loaded)) saveLayer(layer.data);
 	const mod = modOf(loaded, data.mod);
 	const sets = data.team === 'random' ? randbatsFile(loaded, data.gameType === 'doubles' ? 'doubles' : 'singles') : '';
+	const coded = sets && [loaded, ...ancestorsOf(loaded)].find(layer => (
+		(Files.isMod(layer.row) || (layer === loaded && Files.isHosted(layer.row))) &&
+		FS(`${Files.folderOf(layer.row)}/repo/random-teams.ts`).existsSync()
+	));
+	const generator = coded && (coded.row.official ? coded.row.mod : hostedFiles(coded).mod);
 	return {
-		hash: loaded.data.hash, format: { ...formatData(loaded, data, toID(formatid)), ...(sets ? { sets } : {}) },
+		hash: loaded.data.hash,
+		format: { ...formatData(loaded, data, toID(formatid)), ...(sets ? { sets } : {}), ...(generator ? { generator } : {}) },
 		...(mod ? { engine: mod } : {}),
 	};
 }
@@ -2620,7 +2627,7 @@ export const forkLine = mutation(async (target: LoadedDex, source: LoadedDex, na
 export function effectEditor(loaded: LoadedDex, table: EffectTable, name: string) {
 	const id = toID(name);
 	const base = baseOf(loaded.row);
-	if (!loaded.effects[table].has(id) && !base.data[table][id]) {
+	if (!loaded.effects[table].has(id) && !base.data[table][id] && !(Files.isMod(loaded.row) && loaded.dex.data[table][id])) {
 		throw new Chat.ErrorMessage(`${loaded.row.name} has no ${EFFECT_NAMES[table]} called "${name}".`);
 	}
 	const shown = effectiveEffects(loaded.effects);
@@ -2628,14 +2635,32 @@ export function effectEditor(loaded: LoadedDex, table: EffectTable, name: string
 	const effect = JSON.parse(JSON.stringify(loaded.dex.data[table][id]));
 	const edit = loaded.data.effects?.[table]?.[id] || { data: {} };
 	const { base: original } = baseEffect(base, table, id, edit);
+	const described = describeEffect(base, table, id, shown[table].get(id), lookup);
+	const built = handlersOf(loaded.dex.data[table][id]).map(([path, fn]): [string, string] => [path, dedent(fn.toString())]);
+	const own = Files.isMod(loaded.row) || Files.isHosted(loaded.row) ?
+		ownHandlers(`${Files.folderOf(loaded.row)}/repo`, `${table.toLowerCase()}.ts`, id) : null;
+	const written = own?.handlers || [];
+	const source = !own ? built : [
+		...(Files.isMod(loaded.row) || own.inherit ? built : []).filter(([path]) => !written.some(([other]) => other === path)),
+		...written.map(([path, src]): [string, string] => [path, dedent(src)]),
+	];
+	if (own || Files.isMod(loaded.row)) {
+		described.handlers = [
+			...described.handlers.filter(handler => source.some(([path]) => path === handler.path))
+				.map(handler => (written.some(([path]) => path === handler.path) ? { ...handler, editable: false, slots: [] } : handler)),
+			...source.filter(([path]) => !described.handlers.some(handler => handler.path === path)).map(([path]) => ({
+				path, event: path.slice(path.lastIndexOf('.') + 1), events: [], editable: false, code: undefined, slots: [],
+			})),
+		];
+	}
 	return {
-		...describeEffect(base, table, id, shown[table].get(id), lookup),
+		...described,
 		edited: loaded.effects[table].has(id), editable: loaded.row.official || loaded.row.unlimited ? null : EDITABLE[table],
 		data: { ...effect, ...describeText(base, table, edit, id) },
 		original: original ? {
 			...JSON.parse(JSON.stringify(original)), ...describeText(base, table, { data: {}, inherit: edit.inherit }, id),
 		} : null,
-		source: handlersOf(loaded.dex.data[table][id]).map(([path, fn]) => [path, dedent(fn.toString())]),
+		source,
 	};
 }
 

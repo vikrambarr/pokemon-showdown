@@ -122,7 +122,7 @@ function install(next) {
 		let loaded = null;
 		modules['/data/mods/' + setup.mod + '/' + name] = () => {
 			if (!loaded) {
-				new Function('exports', setup.scripts[name])(loaded = {});
+				new Function('exports', 'require', setup.scripts[name])(loaded = {}, globalThis.require);
 				if (name === 'scripts') loaded.Scripts = {...loaded.Scripts, inherit: setup.engine, gen: Dex.mod(setup.engine).gen};
 			}
 			return loaded;
@@ -191,6 +191,9 @@ function bundle(mod, host) {
 		}
 	}
 	files['/config/formats'] = path.join(dist, 'config/formats.js');
+	for (const name of host ? ['sim/dex-random', 'sim/dex', 'sim/prng', 'sim/teams', 'data/random-battles/gen9/teams'] : []) {
+		files[`/${name}`] = path.join(dist, `${name}.js`);
+	}
 	const table = Object.entries(files).map(([key, file]) => {
 		const target = key.endsWith('/learnsets') && !host ? `sim-learnsets:${file}` : file;
 		return `\t${JSON.stringify(key)}: () => require(${JSON.stringify(target)}),`;
@@ -212,7 +215,9 @@ function bundle(mod, host) {
 				build.onResolve({ filter: /^(fs|path|vm|node:util|node:crypto|crypto|child_process|os|zlib|net|http|https|url)$/ },
 					args => ({ path: args.path, namespace: 'sim' }));
 				build.onResolve({ filter: /^(\.\.\/)+lib$/ }, () => ({ path: 'lib', namespace: 'sim' }));
-				build.onResolve({ filter: /random-teams$|random-battles\/.*\/teams$/ }, () => ({ path: 'empty', namespace: 'sim' }));
+				build.onResolve({ filter: /random-teams$|random-battles\/.*\/teams$|factory-(sets|matchups)\.json$/ }, args => (
+					host && args.path.endsWith('random-battles/gen9/teams') ? undefined : { path: 'empty', namespace: 'sim' }
+				));
 				build.onResolve({ filter: /^\/(sim|config)\// }, args => {
 					const file = path.join(dist, args.path) + '.js';
 					return fs.existsSync(file) ? { path: file } : { path: 'missing', namespace: 'sim' };

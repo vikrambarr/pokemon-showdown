@@ -82,7 +82,7 @@ export class HostedStream extends Streams.ObjectReadWriteStream<string> {
 			const options = JSON.parse(rest);
 			if (options.name) this.names[slot] = options.name;
 			this.avatars[slot] = `${options.avatar || ''}`;
-			this.forward(line);
+			this.forward(`>player ${slot} ${JSON.stringify({ ...options, seed: options.seed || PRNG.generateSeed() })}`);
 		} else if (SLOTS.includes(type)) {
 			if (slot === 'undo') {
 				delete this.held[type];

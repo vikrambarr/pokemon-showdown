@@ -139,4 +139,9 @@ export class RandomDexTeams extends RandomTeams {
 	}
 }
 
+export function generatorOf(format: Format): typeof RandomDexTeams {
+	const mod = (format as AnyObject).generator;
+	return mod ? require(`${__dirname}/../data/mods/${mod}/random-teams`).default : RandomDexTeams;
+}
+
 export default RandomDexTeams;

@@ -664,7 +664,7 @@ export const Teams = new class Teams {
 		} else if (formatID.includes('gen9freeforallrandombattle')) {
 			TeamGenerator = require(`../data/random-battles/gen9ffa/teams`).default;
 		} else if ((format as AnyObject).sets) {
-			TeamGenerator = require(`./dex-random`).RandomDexTeams;
+			TeamGenerator = require(`./dex-random`).generatorOf(format);
 		} else {
 			TeamGenerator = require(`../data/random-battles/${mod}/teams`).default;
 		}

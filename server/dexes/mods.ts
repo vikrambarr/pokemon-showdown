@@ -7,6 +7,11 @@ const REQUIRED: { [file: string]: string[] } = {
 	'abilities.ts': ['name'], 'items.ts': ['name'], 'conditions.ts': [],
 };
 const SKIPPED = ['formats.ts', 'typechart.ts'];
+const GENERATOR = 'random-teams.ts';
+const IMPORTS: { [source: string]: string } = {
+	'../../../sim/dex-random': '/sim/dex-random', '../../random-battles/gen9/teams': '/data/random-battles/gen9/teams',
+	'../../../sim/dex': '/sim/dex', '../../../sim/prng': '/sim/prng', '../../../sim/teams': '/sim/teams',
+};
 const keyOf = (part: any) => part.key?.name || part.key?.value;
 const bodyOf = (text: string): any[] =>
 	parse(stripTypeScriptTypes(text), { ecmaVersion: 'latest', sourceType: 'module' }).body;
@@ -22,6 +27,27 @@ export function linksOf(repo: string, file: string): string[] {
 		...JSON.parse(fs.readFileSync(`${repo}/dex.json`, 'utf8')).parents
 			.flatMap((parent: string) => linksOf(`${repo}/../../${parent}/repo`, file)),
 	];
+}
+
+export function ownHandlers(repo: string, file: string, id: string) {
+	if (!fs.existsSync(`${repo}/${file}`)) return null;
+	const text = fs.readFileSync(`${repo}/${file}`, 'utf8');
+	const entry = entriesOf(text).find(each => keyOf(each) === id);
+	if (!entry?.value?.properties) return null;
+	const handlers: [string, string][] = [];
+	const walk = (parts: any[], path: string) => {
+		for (const part of parts) {
+			if (part.type !== 'Property' || !/^\w+$/.test(keyOf(part))) continue;
+			if (part.method || /Function/.test(part.value.type)) {
+				handlers.push([`${path}${keyOf(part)}`, text.slice(part.start, part.end)]);
+			} else if (part.value.type === 'ObjectExpression') {
+				walk(part.value.properties, `${path}${keyOf(part)}.`);
+			}
+		}
+	};
+	walk(entry.value.properties, '');
+	const inherit = entry.value.properties.some((part: any) => keyOf(part) === 'inherit' && part.value.value === true);
+	return { handlers, inherit };
 }
 
 export function modFiles(repo: string) {
@@ -57,6 +83,24 @@ export function modScripts(repo: string) {
 	for (const [file, text] of Object.entries(modFiles(repo))) {
 		let code = stripTypeScriptTypes(text);
 		for (const node of bodyOf(text).reverse()) {
+			if (file === GENERATOR && node.type === 'ImportDeclaration' && IMPORTS[node.source.value]) {
+				const names = node.specifiers.map((each: any) => (
+					each.type === 'ImportNamespaceSpecifier' ? `...${each.local.name}` :
+					`${each.type === 'ImportDefaultSpecifier' ? 'default' : each.imported.name}: ${each.local.name}`
+				));
+				code = `${code.slice(0, node.start)}const { ${names.join(', ')} } = require(${JSON.stringify(IMPORTS[node.source.value])});` +
+					code.slice(node.end);
+				continue;
+			}
+			if (file === GENERATOR && node.type === 'ExportDefaultDeclaration') {
+				code = `${code.slice(0, node.start)}exports.default = ${code.slice(node.declaration.start)}`;
+				continue;
+			}
+			if (file === GENERATOR && node.type === 'ExportNamedDeclaration' && node.declaration?.type === 'ClassDeclaration') {
+				code = `${code.slice(0, node.start)}${code.slice(node.declaration.start, node.end)}\n` +
+					`exports.${node.declaration.id.name} = ${node.declaration.id.name};${code.slice(node.end)}`;
+				continue;
+			}
 			if (node.type === 'ImportDeclaration' || node.type === 'ExportAllDeclaration' || node.source ||
 				(node.type.startsWith('Export') && node.declaration?.declarations?.length !== 1)) {
 				throw new Error(`${file} can only export its tables, and can't import other files.`);
