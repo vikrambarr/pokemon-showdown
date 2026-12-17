@@ -47,6 +47,7 @@ export interface DexRow {
 	removed: ID[];
 	parents: ID[];
 	official: boolean;
+	server: boolean;
 	unlimited: boolean;
 	visibility: Visibility;
 	password?: string | null;
@@ -436,7 +437,7 @@ function hostedLayers(loaded: LoadedDex) {
 		for (const parent of parentsOf(layer)) visit(parent);
 		order.push(layer);
 	};
-	if (!loaded.row.official) visit(loaded);
+	if (!loaded.row.server) visit(loaded);
 	return order.reverse().filter(layer => Files.isHosted(layer.row));
 }
 
@@ -940,7 +941,7 @@ export function viewDex(name: string) {
 	if (!genDexes.has(id)) {
 		const row: DexRow = {
 			dexid: id, ownerid: '', ownername: '', name: `Gen ${id.slice(3)}`, mod: id,
-			species: gameSpecies(Dex.mod(id)), removed: [], parents: [], official: true, unlimited: false,
+			species: gameSpecies(Dex.mod(id)), removed: [], parents: [], official: true, server: false, unlimited: false,
 			visibility: 'public', description: '', effectlists: {}, created: 0, updated: 0,
 		};
 		const formats = new Map(Dex.formats.all().filter(format => format.effectType === 'Format' && format.id.startsWith(id)).map(format => [format.id, {
@@ -1210,7 +1211,8 @@ export function battleData(formatid: string) {
 	const coded = sets && ancestorsOf(loaded).find(layer => (
 		(Files.isMod(layer.row) || layers.includes(layer)) && FS(`${Files.folderOf(layer.row)}/repo/random-teams.ts`).existsSync()
 	));
-	const generator = coded && (coded.row.official ? coded.row.mod : `${hostedFiles(loaded).mod}${layers.indexOf(coded) || ''}`);
+	const generator = coded &&
+		(coded.row.server ? coded.row.mod : `${hostedFiles(loaded).mod}${layers.indexOf(coded) || ''}`);
 	return {
 		hash: loaded.data.hash,
 		format: { ...formatData(loaded, data, toID(formatid)), ...(sets ? { sets } : {}), ...(generator ? { generator } : {}) },
@@ -1331,7 +1333,7 @@ export function clientData(loaded: LoadedDex) {
 	const itemSprites = Object.fromEntries(EFFECT_TABLES.flatMap(used).filter(([, key]) => key === 'item').map(([id, , uploadid]) => [id, uploadid]));
 	const typeSprites = Object.fromEntries(used('TypeChart').filter(([, key]) => key === 'type').map(([id, , uploadid]) => [id, uploadid]));
 	const { origins, missingSprites: missing } = loaded.data;
-	return {
+	const view = {
 		...loaded.world, hash: loaded.world?.hash || hash,
 		dexid, name, mod, ...(parents ? { parents } : {}), species,
 		Pokedex, Learnsets, FormatsData, ...(evolutions ? { evolutions } : {}),
@@ -1342,6 +1344,23 @@ export function clientData(loaded: LoadedDex) {
 		...(images ? { images } : {}),
 		...(origins ? { origins } : {}),
 	};
+	if (!parentsOf(loaded).some(parent => parent.dex.gen !== loaded.dex.gen)) return view;
+	const carried: AnyObject = { ...view };
+	delete carried.parents;
+	for (const table of ['Pokedex', 'Learnsets', 'FormatsData'] as const) {
+		carried[table] = Object.fromEntries(
+			Object.entries(loaded.dex.data[table]).filter(([id, entry]) => entry !== engine[table][id])
+		);
+	}
+	for (const parent of ancestorsOf(loaded).slice(1).map(clientData) as AnyObject[]) {
+		for (const key of ['evolutions', 'sprites', 'itemSprites', 'typeSprites', 'images', 'origins']) {
+			if (parent[key]) carried[key] = { ...parent[key], ...carried[key] };
+		}
+		for (const id in parent.Pokedex) {
+			if (!engine.Pokedex[id] && !carried.origins?.[id]) carried.origins = { ...carried.origins, [id]: parent.name };
+		}
+	}
+	return carried;
 }
 
 export function saveSnapshot(formatid: string) {
@@ -1595,8 +1614,8 @@ export const createDex = mutation(async (user: User, name: string, on: string, m
 	mutations.getStore()!.stored.set(dexid, {
 		row: {
 			dexid, ownerid: account, ownername: user.name, name, mod: modid, species, removed: [],
-			parents: parents.map(parent => parent.row.dexid), official: false, unlimited: false, visibility: 'public',
-			description: '', effectlists: {}, created: now, updated: now,
+			parents: parents.map(parent => parent.row.dexid), official: false, server: false, unlimited: false,
+			visibility: 'public', description: '', effectlists: {}, created: now, updated: now,
 		},
 		editors: new Map(), entries: new Map(), formats: new Map(), effects: noEffects(), uploads: new Map(), randbats: noRandbats(),
 	});
@@ -1613,6 +1632,7 @@ export const createDex = mutation(async (user: User, name: string, on: string, m
 });
 
 export const setName = mutation(async (loaded: LoadedDex, name: string) => {
+	if (loaded.row.server) throw new Chat.ErrorMessage(`A dex that runs on the server can't be renamed.`);
 	name = checkName(name, loaded);
 	checkFormats(loaded, { ...loaded.row, name }, [...loaded.formats.values()].map(data => data.name));
 	stage(loaded.row.dexid).row.name = name;
@@ -1800,6 +1820,11 @@ export const setOfficial = mutation(async (loaded: LoadedDex, official: boolean)
 	if (official) checkName(loaded.row.name, loaded);
 	checkFormats(loaded, { ...loaded.row, official }, [...loaded.formats.values()].map(data => data.name));
 	stage(loaded.row.dexid).row.official = official;
+	return save(loaded);
+});
+
+export const setServer = mutation(async (loaded: LoadedDex, server: boolean) => {
+	stage(loaded.row.dexid).row.server = server;
 	return save(loaded);
 });
 

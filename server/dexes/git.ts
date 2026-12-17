@@ -15,7 +15,6 @@ const DEX_FILES = [
 	'dex.json', 'pokedex.ts', 'formats-data.ts', 'learnsets.ts', 'moves.ts', 'abilities.ts', 'items.ts', 'conditions.ts',
 	'typechart.ts', 'formats.ts', 'sprites.json', 'random-sets.json', 'random-doubles-sets.json',
 ];
-const MOD_FILE = /^(mods\/[a-z0-9]+\/)?[a-z0-9-]+\.ts$/;
 const ROOT_FILE = /^[a-z0-9-]+\.ts$/;
 const VERSION_FILE = 'version.txt';
 
@@ -72,14 +71,14 @@ function login(req: http.IncomingMessage, url: URL) {
 	return { userid: toID(name), account: found.account as string };
 }
 
-async function extract(folder: string, commit: string, official: boolean, env: AnyObject = {}) {
+async function extract(folder: string, commit: string, env: AnyObject = {}) {
 	const tree = (await git(folder, ['ls-tree', '-r', '-l', '-z', commit], env)).toString().split('\0').filter(Boolean);
 	if (tree.length > MAX_FILES) throw new Chat.ErrorMessage(`A dex can have at most ${MAX_FILES} files.`);
 	for (const line of tree) {
 		const [info, path] = Utils.splitFirst(line, '\t');
 		const [mode, , , size] = info.split(/\s+/);
 		if (mode !== '100644' || !(DEX_FILES.includes(path) || /^sprites\/[a-z-]+\/[a-z0-9-]+\.(png|gif)$/.test(path) ||
-			(official ? MOD_FILE : ROOT_FILE).test(path))) {
+			ROOT_FILE.test(path))) {
 			throw new Chat.ErrorMessage(`${path} is not a valid dex file.`);
 		}
 		if (Number(size) > MAX_FILE) throw new Chat.ErrorMessage(`${path} is over ${MAX_FILE / 1024 / 1024}MB.`);
@@ -164,7 +163,7 @@ async function receive(req: http.IncomingMessage, res: http.ServerResponse, load
 			if (from !== (await git(folder, ['rev-parse', 'HEAD'])).toString().trim()) {
 				throw new Chat.ErrorMessage(`The dex has changed since your last pull.`);
 			}
-			const temp = await extract(folder, to, loaded.row.official, env);
+			const temp = await extract(folder, to, env);
 			try {
 				await check(temp.path);
 			} finally {
@@ -247,7 +246,7 @@ async function upload(req: http.IncomingMessage, res: http.ServerResponse, loade
 		const index = { GIT_INDEX_FILE: `${os.tmpdir()}/dexzip-${crypto.randomBytes(8).toString('hex')}.index` };
 		for (const [path, data] of files) {
 			if (!DEX_FILES.includes(path) && !/^sprites\/[a-z-]+\/[a-z0-9-]+\.(png|gif)$/.test(path) &&
-				!(loaded.row.official ? MOD_FILE : ROOT_FILE).test(path)) {
+				!ROOT_FILE.test(path)) {
 				throw new Chat.ErrorMessage(`${path} is not a valid dex file.`);
 			}
 			const blob = (await git(folder, ['hash-object', '-w', '--stdin'], {}, data)).toString().trim();
@@ -260,7 +259,7 @@ async function upload(req: http.IncomingMessage, res: http.ServerResponse, loade
 			GIT_COMMITTER_NAME: 'Pokemon Showdown', GIT_COMMITTER_EMAIL: 'server',
 		})).toString().trim();
 		await Dexes.pushDex(loaded, user.account, async check => {
-			const temp = await extract(folder, commit, loaded.row.official);
+			const temp = await extract(folder, commit);
 			try {
 				await check(temp.path);
 			} finally {

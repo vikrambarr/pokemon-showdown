@@ -50,6 +50,12 @@ export function ownHandlers(repo: string, file: string, id: string) {
 	return { handlers, inherit };
 }
 
+export function modOf(repo: string) {
+	const gen = /\bgen: (\d)/.exec(fs.readFileSync(`${repo}/scripts.ts`, 'utf8'))?.[1];
+	if (!gen) throw new Error(`${repo}/scripts.ts does not say which generation it is.`);
+	return `gen${gen}${`${JSON.parse(fs.readFileSync(`${repo}/dex.json`, 'utf8')).name}`.toLowerCase().replace(/[^a-z0-9]+/g, '')}`;
+}
+
 export function modFiles(repo: string) {
 	const files: { [file: string]: string } = {};
 	for (const file of fs.readdirSync(repo)) {

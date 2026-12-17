@@ -446,7 +446,7 @@ function fuseEffects(data: AnyObject, base: typeof Dex, gen: number) {
 
 export function copyEngine(dex: ModdedDex, mod: string, tables: readonly string[]) {
 	const own: AnyObject = dex.mod(mod).data;
-	const base: AnyObject = dex.mod('gen9').data;
+	const base: AnyObject = dex.mod(`gen${dex.mod(mod).gen}`).data;
 	for (const table of tables) {
 		const data: AnyObject = (dex.data as AnyObject)[table];
 		const parent: AnyObject = (dex.mod(dex.parentMod).data as AnyObject)[table];
@@ -461,6 +461,7 @@ export function copyEngine(dex: ModdedDex, mod: string, tables: readonly string[
 			}
 			data[id] = { ...data[id] };
 			for (const key in entry) {
+				if (original && NOT_INHERITED.includes(key)) continue;
 				if (entry[key] !== original?.[key] && (!written || data[id][key] === parent[id]?.[key])) data[id][key] = entry[key];
 			}
 		}
@@ -610,6 +611,35 @@ function buildEngineDex(hash: string, engine: string, base: typeof Dex) {
 	return dex;
 }
 
+const LINKS = ['evos', 'otherFormes', 'formeOrder', 'cosmeticFormes'];
+
+function carried(data: DexLayer, from: ModdedDex, to: ModdedDex) {
+	const Pokedex: AnyObject = {};
+	const Learnsets: AnyObject = {};
+	const FormatsData: AnyObject = {};
+	for (const [id, entry] of Object.entries(data.Pokedex) as [string, AnyObject][]) {
+		const original: AnyObject | undefined = from.data.Pokedex[id];
+		const target: AnyObject | undefined = to.data.Pokedex[id];
+		Pokedex[id] = original && target ? {
+			...target,
+			...Object.fromEntries(Object.entries(entry)
+				.filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(original[key]))
+				.map(([key, value]) => [key, LINKS.includes(key) && target[key] ? [...new Set([...target[key], ...value])] : value])),
+		} : entry;
+		if (!original || !target) FormatsData[id] = data.FormatsData[id];
+	}
+	for (const [id, entry] of Object.entries(data.Learnsets)) {
+		const learnset: AnyObject = { ...to.data.Learnsets[id]?.learnset };
+		for (const [move, sources] of Object.entries(entry.learnset || {})) {
+			learnset[move] = [...new Set([...learnset[move] || [], ...sources.map(
+				source => `${to.gen}${'MTL'.includes(source.charAt(1)) ? source.slice(1) : 'M'}`
+			)])];
+		}
+		Learnsets[id] = { ...(to.data.Pokedex[id] ? to.data.Learnsets[id] : entry), learnset };
+	}
+	return { Pokedex, Learnsets, FormatsData };
+}
+
 export function buildDex(input: DexData, base = Dex, engine?: string): ModdedDex {
 	if ('engine' in input && input.engine) return buildEngineDex(input.hash, input.engine, base);
 	const data = 'mod' in input ? input : loadLayer(input.hash);
@@ -621,6 +651,9 @@ export function buildDex(input: DexData, base = Dex, engine?: string): ModdedDex
 	}
 	const parent = buildBase(data, base, engine || data.mod);
 	try {
+		const from = parent.gen === base.mod(data.mod).gen ? null : buildBase(data, base, data.mod);
+		const { Pokedex, Learnsets, FormatsData } = from ? carried(data, from, parent) : data;
+		if (from) releaseDex(from);
 		const species = new Set(data.species);
 		let world: Set<string> | null = null;
 		const removed = (table: 'Moves' | 'Abilities' | 'Items') => new Set(data.lists?.[table]?.removed || []);
@@ -632,9 +665,9 @@ export function buildDex(input: DexData, base = Dex, engine?: string): ModdedDex
 		dex.gen = parent.gen;
 		dex.dataCache = {
 			...parent.data,
-			Pokedex: linked({ ...parent.data.Pokedex, ...data.Pokedex }, data.evolutions),
-			Learnsets: { ...parent.data.Learnsets, ...data.Learnsets },
-			FormatsData: { ...parent.data.FormatsData, ...data.FormatsData },
+			Pokedex: linked({ ...parent.data.Pokedex, ...Pokedex }, from ? {} : data.evolutions),
+			Learnsets: { ...parent.data.Learnsets, ...Learnsets },
+			FormatsData: { ...parent.data.FormatsData, ...FormatsData },
 			TypeChart: { ...parent.data.TypeChart, ...data.TypeChart },
 			Scripts: {
 				...parent.data.Scripts,
@@ -688,7 +721,7 @@ export function buildDex(input: DexData, base = Dex, engine?: string): ModdedDex
 				},
 			},
 		};
-		if (data.effects) resolveEffects(parent, data.effects, dex.dataCache);
+		if (data.effects && (!from || /^gen\d$/.test(data.mod))) resolveEffects(parent, data.effects, dex.dataCache);
 		for (const table of ['Moves', 'Abilities', 'Items'] as const) {
 			const added = data.lists?.[table]?.added || [];
 			if (!added.length) continue;

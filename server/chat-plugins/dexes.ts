@@ -247,7 +247,7 @@ function sortedIds(loaded: Dexes.LoadedDex, table: Dexes.Table, layers: Dexes.Lo
 		changed(engine[table][id], base[table][id]);
 	const modified = ids.filter(id => base[table][id] && edited(id) && (changed(data[table][id], base[table][id]) ||
 		table === 'Pokedex' && (changed(data.Learnsets[id], base.Learnsets[id]) ||
-			loaded.entries.get(id)?.data.prevo !== undefined)));
+			loaded.entries.get(id as ID)?.data.prevo !== undefined)));
 	return { ids, custom, modified };
 }
 
@@ -521,6 +521,13 @@ export const commands: Chat.ChatCommands = {
 			const loaded = await Dexes.setOfficial(Dexes.getDex(dexName), toID(value) === 'on');
 			this.sendReply(`${loaded.row.name} is ${loaded.row.official ? 'now' : 'no longer'} official.`);
 		},
+		async server(target, room, user) {
+			this.checkCan('bypassall');
+			const [dexName, value] = Utils.splitFirst(target, ',').map(part => part.trim());
+			if (!value) return this.parse('/help dexes');
+			const loaded = await Dexes.setServer(Dexes.getDex(dexName), toID(value) === 'on');
+			this.sendReply(`${loaded.row.name}'s code ${loaded.row.server ? 'runs' : 'no longer runs'} on the server.`);
+		},
 		async unlimited(target, room, user) {
 			this.checkCan('bypassall');
 			const [dexName, value] = Utils.splitFirst(target, ',').map(part => part.trim());
@@ -531,6 +538,7 @@ export const commands: Chat.ChatCommands = {
 	},
 	dexeshelp: [
 		`/dexes official [dex], [on|off] - Official dexes, like a fangame's, have no limits: on their size, editors, description or sprites. Requires: ~`,
+		`/dexes server [dex], [on|off] - Runs a dex's code on the server, as a mod installed at the next build, instead of in players' browsers. Requires: ~`,
 		`/dexes unlimited [dex], [on|off] - Gives a dex official dexes' limits without making it official. Requires: ~`,
 	],
 };

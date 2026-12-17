@@ -8,6 +8,7 @@ import type { EffectEntry } from './effects';
 import { TIER_FIELDS, type SpeciesEntry } from './species';
 import type { Upload } from './sprites';
 import type { ModdedDex } from '../../sim/dex';
+import { modOf } from './mods';
 import {
 	baseOf, entriesOf, findDex, formatID, LOCKED_FORMAT, RANDBATS_GAME_TYPES, refOf, refTarget,
 	type DexRow, type Effects, type LoadedDex, type Randbats, type Table,
@@ -32,8 +33,8 @@ const spritePath = (upload: Upload) => `${Config.dexspritepath || 'dex-sprites'}
 const git = (folder: string, ...args: string[]) => ProcessManager.exec(['git', '-C', `${folder}/repo`, ...args]);
 
 export const folderOf = (row: DexRow) => `${root()}/${toID(row.name)}-${row.dexid.slice(1)}`;
-export const isHosted = (row: DexRow) => !row.official && FS(`${folderOf(row)}/repo/scripts.ts`).existsSync();
-export const isMod = (row: DexRow) => row.official && FS(`${folderOf(row)}/repo/scripts.ts`).existsSync();
+export const isHosted = (row: DexRow) => !row.server && FS(`${folderOf(row)}/repo/scripts.ts`).existsSync();
+export const isMod = (row: DexRow) => row.server && FS(`${folderOf(row)}/repo/scripts.ts`).existsSync();
 export const uploadID = (dexid: ID, path: string) => crypto.createHash('sha256').update(`${dexid}/${path}`).digest('hex').slice(0, 24);
 
 export function storeSprite(upload: Upload, bytes: Buffer) {
@@ -82,7 +83,7 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 	const base = baseOf(row);
 	const files = new Map<string, string>();
 	const shaped = FS(`${folder}/scripts.ts`).existsSync();
-	const installed = shaped && row.official && Dex.dexes[row.mod];
+	const installed = shaped && row.server && Dex.dexes[row.mod];
 	const engine = installed ? Dex.mod(row.mod).data as AnyObject : {};
 	const parent = installed ? Dex.mod(Dex.mod(row.mod).parentMod).data as AnyObject : {};
 	const below = installed ? [base.data, baseOf(row, row.mod).data] as AnyObject[] : shaped ? [base.data as AnyObject] : [];
@@ -98,7 +99,8 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 		}
 	};
 	files.set('dex.json', JSON.stringify({
-		name: row.name, mod: row.mod, parents: row.parents.map(refOf), description: row.description,
+		name: row.name, mod: shaped && row.server ? `gen${loaded.dex.gen}` : row.mod, parents: row.parents.map(refOf),
+		description: row.description,
 		species: row.species, removed: row.removed, effectlists: row.effectlists,
 	}, null, '\t') + '\n');
 	const images = new Map<string, Upload>();
@@ -183,7 +185,7 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 	}
 	if (Object.keys(settings).length) files.set('sprites.json', JSON.stringify(settings, null, '\t') + '\n');
 	for (const file of FS(folder).readdirSync()) {
-		if (file === '.git' || file === 'sprites' || file === 'mods' || files.has(file)) continue;
+		if (file === '.git' || file === 'sprites' || files.has(file)) continue;
 		if (!shaped || !file.endsWith('.ts')) FS(`${folder}/${file}`).unlinkIfExistsSync();
 	}
 	for (const [file, text] of files) {
@@ -372,9 +374,10 @@ export async function readDex(folder: string) {
 	const row: DexRow = {
 		...canonical(JSON.parse(FS(`${folder}/repo/dex.json`).readSync())),
 		dexid: `d${settings.number}` as ID, ownerid: settings.owner.id, ownername: settings.owner.name,
-		official: settings.official, unlimited: settings.unlimited, visibility: settings.visibility, password: settings.password,
-		created: settings.created, updated: Number(stdout) * 1000,
+		official: settings.official, server: settings.server, unlimited: settings.unlimited, visibility: settings.visibility,
+		password: settings.password, created: settings.created, updated: Number(stdout) * 1000,
 	};
+	if (isMod(row)) row.mod = modOf(`${folder}/repo`);
 	if (/[<>&"|\p{Cc}]/u.test(row.name)) {
 		throw new Error(`${folder}: the dex's name can't contain HTML, | or line breaks.`);
 	}
@@ -390,7 +393,7 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 	};
 	const shaped = FS(`${folder}/scripts.ts`).existsSync();
 	const below = (table: string) => (shaped && Dex.dexes[row.mod] ?
-		[baseOf(row).data, ...(row.official ? [baseOf(row, row.mod).data] : [])].map(data => (data as AnyObject)[table]) : []);
+		[baseOf(row).data, ...(row.server ? [baseOf(row, row.mod).data] : [])].map(data => (data as AnyObject)[table]) : []);
 	const tiers = read(folder, 'formats-data', shaped, below('FormatsData')) || {};
 	const learnsets = read(folder, 'learnsets', shaped, below('Learnsets')) || {};
 	const entries = new Map<ID, SpeciesEntry>();
@@ -524,8 +527,9 @@ export async function commit(changes: { before?: LoadedDex, after?: LoadedDex, m
 			}
 			FS(`${to}/settings.json`).safeWriteSync(JSON.stringify({
 				number: Number(after.row.dexid.slice(1)), owner: { id: after.row.ownerid, name: after.row.ownername },
-				editors: Object.fromEntries(after.editors), official: after.row.official, unlimited: after.row.unlimited,
-				visibility: after.row.visibility, password: after.row.password || null, created: after.row.created,
+				editors: Object.fromEntries(after.editors), official: after.row.official, server: after.row.server,
+				unlimited: after.row.unlimited, visibility: after.row.visibility, password: after.row.password || null,
+				created: after.row.created,
 			}, null, '\t') + '\n');
 		}
 	} catch (err) {
