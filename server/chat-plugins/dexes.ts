@@ -3,6 +3,7 @@ import { Utils } from '../../lib';
 import * as Dexes from '../dexes';
 import * as Credits from '../dexes/credits';
 import * as Git from '../dexes/git';
+import { HostedStream } from '../dexes/hosted';
 import { EFFECT_NAMES, GETTERS, engineChecks } from '../dexes/effects';
 import { fusedEngine, type EffectTable } from '../../sim/dex-custom';
 import { STATUSES, handlersOf, parseHandler } from '../../sim/dex-handlers';
@@ -497,6 +498,15 @@ function missingHTML(source: Dexes.LoadedDex, missing: string[]) {
 }
 
 export const commands: Chat.ChatCommands = {
+	hostbattle(target, room, user, connection) {
+		const stream = this.requireRoom().battle?.stream;
+		if (!(stream instanceof HostedStream)) throw new Chat.ErrorMessage(`This battle is not run by a player.`);
+		let chunks;
+		try {
+			chunks = JSON.parse(target);
+		} catch {}
+		stream.accept(connection, chunks);
+	},
 	dexes: {
 		async official(target, room, user) {
 			this.checkCan('bypassall');

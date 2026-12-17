@@ -16,6 +16,8 @@ import { Teams, type PokemonSet } from '../../sim/teams';
 import { Tags } from '../../data/tags';
 import * as sprites from './sprites';
 import * as Files from './files';
+import { HostedStream } from './hosted';
+import { modScripts } from './mods';
 import { Replays, replays } from '../replays';
 import {
 	copySpecies, linkEvolutions, MOVE_SOURCE_REGEX, resolveEntries, resolveSpecies, staticSpecies, TIER_FIELDS,
@@ -426,13 +428,14 @@ function reregister() {
 }
 
 export function laddered(loaded: LoadedDex, data: FormatData) {
-	return (loaded.row.official || loaded.row.unlimited) && loaded.row.visibility === 'public' && !data.debug;
+	return (loaded.row.official || loaded.row.unlimited) && loaded.row.visibility === 'public' && !data.debug &&
+		!Files.isHosted(loaded.row);
 }
 
 function formatData(loaded: LoadedDex, data: FormatData, formatid: ID): FormatData {
 	return {
 		...data, id: formatid, name: `[${loaded.row.name}] ${data.name}`,
-		searchShow: laddered(loaded, data), challengeShow: true, tournamentShow: true,
+		searchShow: laddered(loaded, data), challengeShow: true, tournamentShow: !Files.isHosted(loaded.row),
 	};
 }
 
@@ -1141,6 +1144,27 @@ export function formatRules(name: string) {
 	const rules = { rulesets: Utils.sortBy(rulesets, rule => rule.name), tags: Utils.sortBy(tags, tag => [tag.kind, tag.name]) };
 	formatRulesCache.set(formatid, { key, rules });
 	return rules;
+}
+
+export function hosted(formatid: string) {
+	const loaded = currentDexes().get(formatDexes.get(toID(formatid))!);
+	return !!loaded && Files.isHosted(loaded.row);
+}
+
+const hostFiles = new WeakMap<LoadedDex, string>();
+
+export function hostedStream(room: GameRoom, formatid: string, host?: User) {
+	if (!host || !hosted(formatid)) return null;
+	return new HostedStream(room, host.id, () => {
+		const loaded = currentDexes().get(formatDexes.get(toID(formatid))!);
+		if (!loaded) throw new Error(`Its dex was deleted.`);
+		if (loaded.row.parents.length) throw new Error(`A dex with its own scripts can't be based on other dexes yet.`);
+		if (!hostFiles.has(loaded)) hostFiles.set(loaded, JSON.stringify(modScripts(`${Files.folderOf(loaded.row)}/repo`)));
+		const text = hostFiles.get(loaded)!;
+		const mod = `mod${crypto.createHash('sha256').update(text).digest('hex').slice(0, 20)}`;
+		if (!FS(`${Config.dexdatapath}/${mod}.json`).existsSync()) FS(`${Config.dexdatapath}/${mod}.json`).writeSync(text);
+		return { hash: loaded.data.hash, engine: loaded.row.mod, mod };
+	});
 }
 
 export function battleData(formatid: string) {

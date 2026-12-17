@@ -25,7 +25,7 @@ module.exports = {resolve, join: resolve, dirname: file => resolve(file, '..'), 
 	},
 };`,
 	'node:util': `module.exports = {isDeepStrictEqual: (a, b) => JSON.stringify(a) === JSON.stringify(b)};`,
-	'lib': `module.exports = {Utils: require(${JSON.stringify(path.join(dist, 'lib/utils.js'))}).Utils};`,
+	'lib': `module.exports = {Utils: require(${JSON.stringify(path.join(dist, 'lib/utils.js'))}).Utils, Streams: require(${JSON.stringify(path.join(dist, 'lib/streams.js'))})};`,
 	'missing': `const error = new Error('Cannot find module'); error.code = 'MODULE_NOT_FOUND'; throw error;`,
 	'empty': `module.exports = {};`,
 };
@@ -62,7 +62,84 @@ globalThis.onmessage = function (event) {
 };
 `;
 
-function bundle(mod) {
+const HOST = `'use strict';
+const modules = require('sim-modules');
+const {resolve} = require('path');
+globalThis.require = function (id) {
+	const key = resolve(id);
+	if (modules[key]) return modules[key]();
+	const error = new Error('Cannot find module ' + id);
+	error.code = 'MODULE_NOT_FOUND';
+	throw error;
+};
+const {files} = require('fs');
+const {Dex} = require('${dist}/sim/dex');
+const {buildDex, buildFormat} = require('${dist}/sim/dex-custom');
+const {Sandbox} = require('${dist}/sim/dex-code');
+const {BattleStream} = require('${dist}/sim/battle-stream');
+const {TeamValidator} = require('${dist}/sim/team-validator');
+const {Teams} = require('${dist}/sim/teams');
+Sandbox.active = true;
+let stream = null;
+let format = null;
+function stop(message) {
+	stream = null;
+	postMessage({chunks: ['update\\n' + message.split('\\n').map(line => '|-message|' + line).join('\\n'), 'end\\n{}']});
+}
+function write(line) {
+	if (line.startsWith('>start ')) {
+		const options = JSON.parse(line.slice(7));
+		format = buildFormat(buildDex(options.dex), options.dex.format);
+		const battle = stream = new BattleStream();
+		(async () => {
+			for await (const chunk of battle) postMessage({chunks: [chunk]});
+		})().catch(err => {
+			if (stream === battle) stop('The battle crashed: ' + String(err && err.message));
+		});
+	} else if (line.startsWith('>player ')) {
+		const [, slot] = line.split(' ', 2);
+		const options = JSON.parse(line.slice(9 + slot.length));
+		if (format.team) {
+			options.team = '';
+		} else {
+			const team = Teams.unpack(options.team);
+			const problems = team ? TeamValidator.get(format).validateTeam(team) : ['The team could not be read.'];
+			if (problems) return stop(options.name + "'s team was rejected:\\n" + problems.join('\\n'));
+			options.team = Teams.pack(team);
+		}
+		line = '>player ' + slot + ' ' + JSON.stringify(options);
+	}
+	void stream.write(line);
+}
+globalThis.onmessage = function (event) {
+	const {setup, line} = event.data;
+	try {
+		if (setup) {
+			for (const id in setup.layers) {
+				files['dex-data/' + id + '.json'] = id === setup.hash ?
+					JSON.stringify({...JSON.parse(setup.layers[id]), mod: setup.mod}) : setup.layers[id];
+			}
+			for (const name in setup.scripts) {
+				let loaded = null;
+				modules['/data/mods/' + setup.mod + '/' + name] = () => {
+					if (!loaded) {
+						new Function('exports', setup.scripts[name])(loaded = {});
+						if (name === 'scripts') loaded.Scripts = {...loaded.Scripts, inherit: setup.engine, gen: Dex.mod(setup.engine).gen};
+					}
+					return loaded;
+				};
+			}
+			Dex.dexes[setup.mod] = new Dex.ModdedDex(setup.mod);
+		} else if (stream || line.startsWith('>start ')) {
+			write(line);
+		}
+	} catch (err) {
+		stop('The battle could not be run: ' + String(err && err.message));
+	}
+};
+`;
+
+function bundle(mod, host) {
 	const files = {};
 	for (const file of fs.readdirSync(path.join(dist, 'data'))) {
 		if (file.endsWith('.js')) files[`/data/${file.slice(0, -3)}`] = path.join(dist, 'data', file);
@@ -81,11 +158,11 @@ function bundle(mod) {
 	}
 	files['/config/formats'] = path.join(dist, 'config/formats.js');
 	const table = Object.entries(files).map(([key, file]) => {
-		const target = key.endsWith('/learnsets') ? `sim-learnsets:${file}` : file;
+		const target = key.endsWith('/learnsets') && !host ? `sim-learnsets:${file}` : file;
 		return `\t${JSON.stringify(key)}: () => require(${JSON.stringify(target)}),`;
 	});
 	return esbuild.build({
-		stdin: { contents: WORKER, resolveDir: dist, sourcefile: 'sim-bundle-worker.js' },
+		stdin: { contents: host ? HOST : WORKER, resolveDir: dist, sourcefile: 'sim-bundle-worker.js' },
 		write: false,
 		bundle: true,
 		minify: !process.env.SIM_BUNDLE_DEBUG,
@@ -128,13 +205,16 @@ function bundle(mod) {
 	fs.mkdirSync(outDir, { recursive: true });
 	const index = {};
 	for (const mod of mods) {
-		const { outputFiles: [output] } = await bundle(mod);
-		const name = `${mod}.${crypto.createHash('sha256').update(output.contents).digest('hex').slice(0, 20)}.js`;
-		if (!fs.existsSync(path.join(outDir, name))) {
-			fs.writeFileSync(path.join(outDir, name), output.contents);
-			fs.writeFileSync(path.join(outDir, `${name}.br`), zlib.brotliCompressSync(output.contents));
+		for (const host of [false, true]) {
+			const { outputFiles: [output] } = await bundle(mod, host);
+			const hash = crypto.createHash('sha256').update(output.contents).digest('hex').slice(0, 20);
+			const name = `${mod}.${host ? 'host.' : ''}${hash}.js`;
+			if (!fs.existsSync(path.join(outDir, name))) {
+				fs.writeFileSync(path.join(outDir, name), output.contents);
+				fs.writeFileSync(path.join(outDir, `${name}.br`), zlib.brotliCompressSync(output.contents));
+			}
+			index[host ? `host/${mod}` : mod] = name;
 		}
-		index[mod] = name;
 	}
 	fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify(index));
 	console.log(`Wrote ${Object.keys(index).length} sim bundles to ${outDir}`);

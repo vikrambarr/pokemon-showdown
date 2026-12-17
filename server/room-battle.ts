@@ -21,7 +21,7 @@ import type { RoomSettings } from './rooms';
 import type { BestOfGame } from './room-battle-bestof';
 import type { GameTimerSettings } from '../sim/dex-formats';
 import type { LadderRating } from './ladders';
-import { battleData } from './dexes';
+import { battleData, hostedStream } from './dexes';
 
 type ChannelIndex = 0 | 1 | 2 | 3 | 4;
 export type PlayerIndex = 1 | 2 | 3 | 4;
@@ -561,7 +561,7 @@ export class RoomBattle extends RoomGame<RoomBattlePlayer> {
 		this.ladder = typeof format.rated === 'string' ? toID(format.rated) : options.format;
 		this.playerCap = format.playerCount;
 
-		this.stream = PM.createStream();
+		this.stream = hostedStream(room, options.format, options.players[0]?.user) || PM.createStream();
 
 		let ratedMessage = options.ratedMessage || '';
 		if (this.rated) {

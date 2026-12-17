@@ -32,6 +32,7 @@ const spritePath = (upload: Upload) => `${Config.dexspritepath || 'dex-sprites'}
 const git = (folder: string, ...args: string[]) => ProcessManager.exec(['git', '-C', `${folder}/repo`, ...args]);
 
 export const folderOf = (row: DexRow) => `${root()}/${toID(row.name)}-${row.dexid.slice(1)}`;
+export const isHosted = (row: DexRow) => !row.official && FS(`${folderOf(row)}/repo/scripts.ts`).existsSync();
 export const isMod = (row: DexRow) => row.official && FS(`${folderOf(row)}/repo/scripts.ts`).existsSync();
 export const uploadID = (dexid: ID, path: string) => crypto.createHash('sha256').update(`${dexid}/${path}`).digest('hex').slice(0, 24);
 
@@ -80,10 +81,11 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 	const { row } = loaded;
 	const base = baseOf(row);
 	const files = new Map<string, string>();
-	const shaped = row.official && FS(`${folder}/scripts.ts`).existsSync();
-	const engine = shaped && Dex.dexes[row.mod] ? Dex.mod(row.mod).data as AnyObject : {};
-	const parent = shaped && Dex.dexes[row.mod] ? Dex.mod(Dex.mod(row.mod).parentMod).data as AnyObject : {};
-	const below = shaped && Dex.dexes[row.mod] ? [base.data, baseOf(row, row.mod).data] as AnyObject[] : [];
+	const shaped = FS(`${folder}/scripts.ts`).existsSync();
+	const installed = shaped && row.official && Dex.dexes[row.mod];
+	const engine = installed ? Dex.mod(row.mod).data as AnyObject : {};
+	const parent = installed ? Dex.mod(Dex.mod(row.mod).parentMod).data as AnyObject : {};
+	const below = installed ? [base.data, baseOf(row, row.mod).data] as AnyObject[] : shaped ? [base.data as AnyObject] : [];
 	const write = (file: string, name: string, value: AnyObject) => {
 		const raw = shaped && FS(`${folder}/${file}.ts`).readIfExistsSync();
 		if (raw) {
@@ -386,9 +388,9 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 		const [dexid] = typeof value === 'string' ? refTarget(value) : [null];
 		return value ? { dexid, dex: dexid || (typeof value === 'string' ? value : value.dex), name } : null;
 	};
-	const shaped = row.official && FS(`${folder}/scripts.ts`).existsSync();
+	const shaped = FS(`${folder}/scripts.ts`).existsSync();
 	const below = (table: string) => (shaped && Dex.dexes[row.mod] ?
-		[baseOf(row).data, baseOf(row, row.mod).data].map(data => (data as AnyObject)[table]) : []);
+		[baseOf(row).data, ...(row.official ? [baseOf(row, row.mod).data] : [])].map(data => (data as AnyObject)[table]) : []);
 	const tiers = read(folder, 'formats-data', shaped, below('FormatsData')) || {};
 	const learnsets = read(folder, 'learnsets', shaped, below('Learnsets')) || {};
 	const entries = new Map<ID, SpeciesEntry>();

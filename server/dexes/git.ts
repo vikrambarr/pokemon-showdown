@@ -16,6 +16,7 @@ const DEX_FILES = [
 	'typechart.ts', 'formats.ts', 'sprites.json', 'random-sets.json', 'random-doubles-sets.json',
 ];
 const MOD_FILE = /^(mods\/[a-z0-9]+\/)?[a-z0-9-]+\.ts$/;
+const ROOT_FILE = /^[a-z0-9-]+\.ts$/;
 const VERSION_FILE = 'version.txt';
 
 const root = () => Config.dexpath || 'dexes';
@@ -78,7 +79,7 @@ async function extract(folder: string, commit: string, official: boolean, env: A
 		const [info, path] = Utils.splitFirst(line, '\t');
 		const [mode, , , size] = info.split(/\s+/);
 		if (mode !== '100644' || !(DEX_FILES.includes(path) || /^sprites\/[a-z-]+\/[a-z0-9-]+\.(png|gif)$/.test(path) ||
-			(official && MOD_FILE.test(path)))) {
+			(official ? MOD_FILE : ROOT_FILE).test(path))) {
 			throw new Chat.ErrorMessage(`${path} is not a valid dex file.`);
 		}
 		if (Number(size) > MAX_FILE) throw new Chat.ErrorMessage(`${path} is over ${MAX_FILE / 1024 / 1024}MB.`);
@@ -246,7 +247,7 @@ async function upload(req: http.IncomingMessage, res: http.ServerResponse, loade
 		const index = { GIT_INDEX_FILE: `${os.tmpdir()}/dexzip-${crypto.randomBytes(8).toString('hex')}.index` };
 		for (const [path, data] of files) {
 			if (!DEX_FILES.includes(path) && !/^sprites\/[a-z-]+\/[a-z0-9-]+\.(png|gif)$/.test(path) &&
-				!(loaded.row.official && MOD_FILE.test(path))) {
+				!(loaded.row.official ? MOD_FILE : ROOT_FILE).test(path)) {
 				throw new Chat.ErrorMessage(`${path} is not a valid dex file.`);
 			}
 			const blob = (await git(folder, ['hash-object', '-w', '--stdin'], {}, data)).toString().trim();

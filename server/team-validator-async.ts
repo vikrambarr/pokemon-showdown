@@ -10,7 +10,7 @@
 import { TeamValidator } from '../sim/team-validator';
 import { buildDex, buildFormat, releaseDex, type DexData } from '../sim/dex-custom';
 import * as ConfigLoader from './config-loader';
-import { battleData } from './dexes';
+import { battleData, hosted } from './dexes';
 
 export const PM = new QueryProcessManager<{
 	formatid: string, options?: { removeNicknames?: boolean }, team: string, dex?: DexData,
@@ -62,6 +62,9 @@ export class TeamValidatorAsync {
 		if (this.format.customRules) formatid += '@@@' + this.format.customRules.join(',');
 		if (team.length > (25 * 1024 - 6)) { // don't even let it go to the child process
 			return Promise.resolve('0Your team is over 25KB. Please use a smaller team.');
+		}
+		if (hosted(this.format.id)) {
+			return Promise.resolve(!team || Teams.unpack(team) ? `1${team}` : `0Your team could not be read.`);
 		}
 		return PM.query({ formatid, options, team, dex: battleData(this.format.id) });
 	}
