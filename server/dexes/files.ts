@@ -168,7 +168,7 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 	}
 	if (Object.keys(settings).length) files.set('sprites.json', JSON.stringify(settings, null, '\t') + '\n');
 	for (const file of FS(folder).readdirSync()) {
-		if (file !== '.git' && file !== 'sprites' && !files.has(file)) FS(`${folder}/${file}`).unlinkIfExistsSync();
+		if (file !== '.git' && file !== 'sprites' && file !== 'mods' && !files.has(file)) FS(`${folder}/${file}`).unlinkIfExistsSync();
 	}
 	for (const [file, text] of files) {
 		if (FS(`${folder}/${file}`).readIfExistsSync() !== text) FS(`${folder}/${file}`).writeSync(text);
