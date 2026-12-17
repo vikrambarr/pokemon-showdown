@@ -12,7 +12,6 @@ import { countedAs } from './counts-as';
 import {
 	checkSlot, compileHandler, eventTargets, EVENT_SUFFIXES, handlersOf, parseHandler, render,
 } from './dex-handlers';
-import { applyCode, Sandbox, type DexCode } from './dex-code';
 
 export const EFFECT_TABLES = ['Moves', 'Abilities', 'Items', 'Conditions'] as const;
 export type EffectTable = typeof EFFECT_TABLES[number];
@@ -39,11 +38,9 @@ export interface DexLayer {
 	lists?: { [table in 'Moves' | 'Abilities' | 'Items']?: { added: string[], removed: string[] } };
 	sprites?: { [table: string]: { [id: string]: { [kind: string]: string } } };
 	format?: FormatData;
-	code?: DexCode;
-	sandboxCode?: DexCode;
 }
 
-export type DexData = DexLayer | { hash: string, format?: FormatData, engine?: string, sandbox?: boolean };
+export type DexData = DexLayer | { hash: string, format?: FormatData, engine?: string };
 
 const NOT_INHERITED = ['num', 'name', 'gen', 'isNonstandard'];
 const MERGED_TABLES = ['Pokedex', 'Learnsets', 'FormatsData', 'TypeChart', ...EFFECT_TABLES] as const;
@@ -615,7 +612,6 @@ function buildEngineDex(hash: string, engine: string, base: typeof Dex) {
 
 export function buildDex(input: DexData, base = Dex, engine?: string): ModdedDex {
 	if ('engine' in input && input.engine) return buildEngineDex(input.hash, input.engine, base);
-	if ('sandbox' in input && input.sandbox && !Sandbox.active) throw new Error(`This dex runs in the sandbox pool.`);
 	const data = 'mod' in input ? input : loadLayer(input.hash);
 	const id = `${engine || data.mod}dex${input.hash}`;
 	const cached = built.get(id);
@@ -693,8 +689,6 @@ export function buildDex(input: DexData, base = Dex, engine?: string): ModdedDex
 			},
 		};
 		if (data.effects) resolveEffects(parent, data.effects, dex.dataCache);
-		if (data.code) applyCode(dex, data.code);
-		if (data.sandboxCode && Sandbox.active) applyCode(dex, data.sandboxCode);
 		for (const table of ['Moves', 'Abilities', 'Items'] as const) {
 			const added = data.lists?.[table]?.added || [];
 			if (!added.length) continue;

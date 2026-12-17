@@ -1151,20 +1151,39 @@ export function hosted(formatid: string) {
 	return !!loaded && Files.isHosted(loaded.row);
 }
 
-const hostFiles = new WeakMap<LoadedDex, string>();
+const hostFiles = new WeakMap<LoadedDex, { text: string, mod: string, path: string }>();
+
+export function hostedFiles(loaded: LoadedDex) {
+	if (!hostFiles.has(loaded)) {
+		const text = JSON.stringify(modScripts(`${Files.folderOf(loaded.row)}/repo`));
+		const mod = `mod${crypto.createHash('sha256').update(text).digest('hex').slice(0, 20)}`;
+		hostFiles.set(loaded, { text, mod, path: `${Config.dexdatapath || 'dex-data'}/${mod}.json` });
+	}
+	const files = hostFiles.get(loaded)!;
+	if (!FS(files.path).existsSync()) FS(files.path).writeSync(files.text);
+	return files;
+}
+
+export function hostedMod(loaded: LoadedDex) {
+	try {
+		return Files.isHosted(loaded.row) ? hostedFiles(loaded).mod : '';
+	} catch {
+		return '';
+	}
+}
+
+export function hostedSetup(formatid: string) {
+	const loaded = currentDexes().get(formatDexes.get(toID(formatid))!);
+	if (!loaded) throw new Error(`Its dex was deleted.`);
+	if (ancestorsOf(loaded).some(layer => layer !== loaded && Files.isHosted(layer.row))) {
+		throw new Error(`A dex with its own scripts can't be based on another dex with its own scripts.`);
+	}
+	return { hash: loaded.data.hash, engine: loaded.row.mod, ...hostedFiles(loaded) };
+}
 
 export function hostedStream(room: GameRoom, formatid: string, host?: User) {
 	if (!host || !hosted(formatid)) return null;
-	return new HostedStream(room, host.id, () => {
-		const loaded = currentDexes().get(formatDexes.get(toID(formatid))!);
-		if (!loaded) throw new Error(`Its dex was deleted.`);
-		if (loaded.row.parents.length) throw new Error(`A dex with its own scripts can't be based on other dexes yet.`);
-		if (!hostFiles.has(loaded)) hostFiles.set(loaded, JSON.stringify(modScripts(`${Files.folderOf(loaded.row)}/repo`)));
-		const text = hostFiles.get(loaded)!;
-		const mod = `mod${crypto.createHash('sha256').update(text).digest('hex').slice(0, 20)}`;
-		if (!FS(`${Config.dexdatapath}/${mod}.json`).existsSync()) FS(`${Config.dexdatapath}/${mod}.json`).writeSync(text);
-		return { hash: loaded.data.hash, engine: loaded.row.mod, mod };
-	});
+	return new HostedStream(room, host.id, () => hostedSetup(formatid));
 }
 
 export function battleData(formatid: string) {
@@ -1348,6 +1367,7 @@ export async function prune(age = PRUNE_AGE) {
 		SELECT DISTINCT substring(log from '[|]dex[|]([0-9a-f]{20})') AS hash FROM replays WHERE log LIKE '%|dex|%'` : [];
 	const kept = new Set<string>([
 		...[...currentDexes().values()].map(loaded => loaded.data.hash),
+		...[...currentDexes().values()].map(loaded => hostFiles.get(loaded)?.mod),
 		...[...genDexes.values()].flatMap(loaded => (loaded.world ? [loaded.world.hash, ...Object.values(loaded.world.parts) as string[]] : [])),
 		...battles, ...replayed.map(replay => replay.hash),
 	].filter(hash => typeof hash === 'string'));

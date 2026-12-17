@@ -1,7 +1,6 @@
 import { Battle } from './battle';
 import { toID } from './dex';
 import { countsAs } from './counts-as';
-import { resetSteps } from './dex-code';
 import type { Format } from './dex-formats';
 import type { Pokemon } from './pokemon';
 
@@ -56,7 +55,6 @@ const STATS = ['atk', 'def', 'spa', 'spd', 'spe'] as const;
 
 function attempt<T>(fn: () => T): T | undefined {
 	try {
-		resetSteps();
 		return fn();
 	} catch {
 		return undefined;

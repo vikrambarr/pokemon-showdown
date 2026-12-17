@@ -43,16 +43,14 @@ globalThis.require = function (id) {
 const {files} = require('fs');
 const {Dex} = require('${dist}/sim/dex');
 const {buildDex, buildFormat} = require('${dist}/sim/dex-custom');
-const {Sandbox} = require('${dist}/sim/dex-code');
 const {tooltipValues} = require('${dist}/sim/dex-tooltips');
-Sandbox.active = true;
 const dexes = {};
 globalThis.onmessage = function (event) {
 	const {hash, layers, rules, query} = event.data;
 	for (const id in layers) files['dex-data/' + id + '.json'] = layers[id];
 	let result = {rqid: query ? query.rqid : 0};
 	try {
-		const dex = dexes[hash] || (dexes[hash] = buildDex({hash, sandbox: true}));
+		const dex = dexes[hash] || (dexes[hash] = buildDex({hash}));
 		const ruleset = (rules || []).filter(rule => Dex.formats.get(rule).exists);
 		if (query) result = tooltipValues(query, buildFormat(dex, {name: 'Tooltips', gameType: query.gameType, ruleset}));
 	} catch (e) {
@@ -75,16 +73,20 @@ globalThis.require = function (id) {
 const {files} = require('fs');
 const {Dex} = require('${dist}/sim/dex');
 const {buildDex, buildFormat} = require('${dist}/sim/dex-custom');
-const {Sandbox} = require('${dist}/sim/dex-code');
+const {tooltipValues} = require('${dist}/sim/dex-tooltips');
 const {BattleStream} = require('${dist}/sim/battle-stream');
 const {TeamValidator} = require('${dist}/sim/team-validator');
 const {Teams} = require('${dist}/sim/teams');
-Sandbox.active = true;
+let setup = null;
 let stream = null;
 let format = null;
 function stop(message) {
 	stream = null;
 	postMessage({chunks: ['update\\n' + message.split('\\n').map(line => '|-message|' + line).join('\\n'), 'end\\n{}']});
+}
+function problemsOf(checked, packed) {
+	const team = Teams.unpack(packed);
+	return team ? TeamValidator.get(checked).validateTeam(team) : ['The team could not be read.'];
 }
 function write(line) {
 	if (line.startsWith('>start ')) {
@@ -102,40 +104,72 @@ function write(line) {
 		if (format.team) {
 			options.team = '';
 		} else {
-			const team = Teams.unpack(options.team);
-			const problems = team ? TeamValidator.get(format).validateTeam(team) : ['The team could not be read.'];
+			const problems = problemsOf(format, options.team);
 			if (problems) return stop(options.name + "'s team was rejected:\\n" + problems.join('\\n'));
-			options.team = Teams.pack(team);
+			options.team = Teams.pack(Teams.unpack(options.team));
 		}
 		line = '>player ' + slot + ' ' + JSON.stringify(options);
 	}
 	void stream.write(line);
 }
+function install(next) {
+	setup = next;
+	for (const id in setup.layers) {
+		files['dex-data/' + id + '.json'] = id === setup.hash ?
+			JSON.stringify({...JSON.parse(setup.layers[id]), mod: setup.mod}) : setup.layers[id];
+	}
+	for (const name in setup.scripts) {
+		let loaded = null;
+		modules['/data/mods/' + setup.mod + '/' + name] = () => {
+			if (!loaded) {
+				new Function('exports', setup.scripts[name])(loaded = {});
+				if (name === 'scripts') loaded.Scripts = {...loaded.Scripts, inherit: setup.engine, gen: Dex.mod(setup.engine).gen};
+			}
+			return loaded;
+		};
+	}
+	Dex.dexes[setup.mod] = new Dex.ModdedDex(setup.mod);
+}
+function tables() {
+	const full = buildDex({hash: setup.hash}).data;
+	const base = buildDex({hash: setup.hash}, Dex, setup.engine).data;
+	const changed = {};
+	for (const table of ['Pokedex', 'Moves', 'Abilities', 'Items', 'TypeChart', 'Learnsets', 'FormatsData']) {
+		for (const id in full[table]) {
+			if (full[table][id] === base[table][id]) continue;
+			const text = JSON.stringify(full[table][id]);
+			if (text !== JSON.stringify(base[table][id])) (changed[table] || (changed[table] = {}))[id] = JSON.parse(text);
+		}
+	}
+	return changed;
+}
 globalThis.onmessage = function (event) {
-	const {setup, line} = event.data;
+	const data = event.data;
+	if (data.line !== undefined) {
+		try {
+			if (stream || data.line.startsWith('>start ')) write(data.line);
+		} catch (err) {
+			stop('The battle could not be run: ' + String(err && err.message));
+		}
+		return postMessage({done: true});
+	}
+	if (data.sync) return postMessage({synced: true});
+	let result = {rqid: data.query ? data.query.rqid : 0};
 	try {
-		if (setup) {
-			for (const id in setup.layers) {
-				files['dex-data/' + id + '.json'] = id === setup.hash ?
-					JSON.stringify({...JSON.parse(setup.layers[id]), mod: setup.mod}) : setup.layers[id];
-			}
-			for (const name in setup.scripts) {
-				let loaded = null;
-				modules['/data/mods/' + setup.mod + '/' + name] = () => {
-					if (!loaded) {
-						new Function('exports', setup.scripts[name])(loaded = {});
-						if (name === 'scripts') loaded.Scripts = {...loaded.Scripts, inherit: setup.engine, gen: Dex.mod(setup.engine).gen};
-					}
-					return loaded;
-				};
-			}
-			Dex.dexes[setup.mod] = new Dex.ModdedDex(setup.mod);
-		} else if (stream || line.startsWith('>start ')) {
-			write(line);
+		if (data.setup && (!setup || setup.mod !== data.setup.mod || setup.hash !== data.setup.hash)) install(data.setup);
+		if (data.tables) {
+			result = {tables: tables()};
+		} else if (data.validate) {
+			const checked = buildFormat(buildDex(data.validate.dex), data.validate.dex.format);
+			result = {problems: checked.team ? [] : problemsOf(checked, data.validate.team) || []};
+		} else if (data.query) {
+			const ruleset = (data.rules || []).filter(rule => Dex.formats.get(rule).exists);
+			result = tooltipValues(data.query, buildFormat(buildDex({hash: setup.hash}), {name: 'Tooltips', gameType: data.query.gameType, ruleset}));
 		}
 	} catch (err) {
-		stop('The battle could not be run: ' + String(err && err.message));
+		result.error = String(err && err.message);
 	}
+	postMessage(result);
 };
 `;
 
@@ -216,7 +250,13 @@ function bundle(mod, host) {
 			index[host ? `host/${mod}` : mod] = name;
 		}
 	}
+	const before = fs.existsSync(path.join(outDir, 'index.json')) ?
+		Object.values(JSON.parse(fs.readFileSync(path.join(outDir, 'index.json'), 'utf8'))) : [];
 	fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify(index));
+	const kept = new Set([...before, ...Object.values(index)].flatMap(name => [name, `${name}.br`, 'index.json']));
+	for (const file of fs.readdirSync(outDir)) {
+		if (!kept.has(file)) fs.unlinkSync(path.join(outDir, file));
+	}
 	console.log(`Wrote ${Object.keys(index).length} sim bundles to ${outDir}`);
 })().catch(e => {
 	console.error(e);

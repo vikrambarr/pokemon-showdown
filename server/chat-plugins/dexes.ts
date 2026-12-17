@@ -410,6 +410,7 @@ function summary(loaded: Dexes.LoadedDex) {
 		base: Dexes.baseName(loaded.row),
 		parents: loaded.row.parents,
 		official: loaded.row.official,
+		...(Dexes.hostedMod(loaded) ? { hosted: Dexes.hostedMod(loaded) } : {}),
 		owner: loaded.row.ownername,
 		editors: [...loaded.editors.values()],
 		visibility: loaded.row.visibility,
@@ -506,6 +507,11 @@ export const commands: Chat.ChatCommands = {
 			chunks = JSON.parse(target);
 		} catch {}
 		stream.accept(connection, chunks);
+	},
+	hostcheck(target, room, user, connection) {
+		const stream = this.requireRoom().battle?.stream;
+		if (!(stream instanceof HostedStream)) throw new Chat.ErrorMessage(`This battle is not run by a player.`);
+		stream.confirm(connection, target.trim());
 	},
 	dexes: {
 		async official(target, room, user) {
@@ -688,6 +694,14 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 		if (owner) open(user, owner);
 		if (draft && details) await Dexes.editable(user, details.dexid);
 		return details;
+	},
+	dexhost(target, user) {
+		const [formatid] = target.split(',');
+		if (!Dexes.hosted(formatid)) return null;
+		const owner = Dexes.findDex(Dexes.formatDetails(formatid)?.dexid || '');
+		if (owner) open(user, owner);
+		const { text, path, ...setup } = Dexes.hostedSetup(formatid);
+		return { ...setup, dex: Dexes.battleData(formatid) };
 	},
 	dexrules(target) {
 		return Dexes.formatRules(target);
