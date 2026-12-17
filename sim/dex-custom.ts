@@ -387,9 +387,15 @@ function copyPrevoMoves(dex: ModdedDex, engine?: ModdedDex) {
 		if (!Learnsets[id]?.learnset) continue;
 		for (let prevo = Pokedex[id].prevo; prevo; prevo = Pokedex[toID(prevo)]?.prevo) {
 			const prevoid = toID(prevo);
-			const own: AnyObject = engine?.data.Learnsets[prevoid]?.learnset || {};
+			const root = engine?.mod(`gen${engine.gen}`).data;
+			const known = (moveid: string) => {
+				for (let own = prevoid; root?.Pokedex[own]; own = toID(root.Pokedex[own].prevo)) {
+					if ((root.Learnsets[own]?.learnset as AnyObject)?.[moveid]) return true;
+				}
+				return false;
+			};
 			for (const [moveid, sources] of Object.entries(Learnsets[prevoid]?.learnset || {})) {
-				if (own[moveid] || (Learnsets[id].learnset as AnyObject)[moveid]) continue;
+				if (known(moveid) || (Learnsets[id].learnset as AnyObject)[moveid]) continue;
 				(dex.modData('Learnsets', id).learnset as AnyObject)[moveid] = sources;
 			}
 		}
@@ -450,14 +456,15 @@ export function copyEngine(dex: ModdedDex, mod: string, tables: readonly string[
 		for (const id in own[table]) {
 			const entry = own[table][id];
 			const original = base[table][id];
-			if (entry === original || data[id] !== parent[id]) continue;
-			if (!original || Object.keys(original).some(key => !(key in entry))) {
+			if (entry === original) continue;
+			const written = data[id] !== parent[id];
+			if (!written && (!original || Object.keys(original).some(key => !(key in entry)))) {
 				data[id] = entry;
 				continue;
 			}
 			data[id] = { ...data[id] };
 			for (const key in entry) {
-				if (entry[key] !== original[key]) data[id][key] = entry[key];
+				if (entry[key] !== original?.[key] && (!written || data[id][key] === parent[id]?.[key])) data[id][key] = entry[key];
 			}
 		}
 	}

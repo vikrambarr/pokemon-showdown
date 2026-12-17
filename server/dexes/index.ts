@@ -289,21 +289,21 @@ function parentLayers(row: DexRow) {
 	});
 }
 
-function baseKey(row: DexRow) {
-	return `${row.mod}:${row.parents.map(dexid => currentDexes().get(dexid)?.data.hash).join(',')}`;
+function baseKey(row: DexRow, mod = Files.isMod(row) ? Dex.mod(row.mod).parentMod : row.mod) {
+	return `${mod}:${row.parents.map(dexid => currentDexes().get(dexid)?.data.hash).join(',')}`;
 }
 
-export function baseOf(row: DexRow): ModdedDex {
+export function baseOf(row: DexRow, mod = Files.isMod(row) ? Dex.mod(row.mod).parentMod : row.mod): ModdedDex {
 	const parents = parentLayers(row);
-	if (!parents.length) return fusedEngine(Dex, row.mod);
-	if (parents.length === 1 && parents[0].row.mod === row.mod) return parents[0].dex;
-	const key = baseKey(row);
-	if (!bases.has(key)) bases.set(key, buildBase({ mod: row.mod, parents: parents.map(parent => parent.data.hash) }, Dex));
+	if (!parents.length) return fusedEngine(Dex, mod);
+	if (parents.length === 1 && parents[0].row.mod === mod) return parents[0].dex;
+	const key = baseKey(row, mod);
+	if (!bases.has(key)) bases.set(key, buildBase({ mod, parents: parents.map(parent => parent.data.hash) }, Dex));
 	return bases.get(key)!;
 }
 
 function pruneBases() {
-	const used = new Set([...currentDexes().values()].map(loaded => baseKey(loaded.row)));
+	const used = new Set([...currentDexes().values()].flatMap(loaded => [baseKey(loaded.row), baseKey(loaded.row, loaded.row.mod)]));
 	for (const [key, base] of bases) {
 		if (used.has(key)) continue;
 		releaseDex(base);

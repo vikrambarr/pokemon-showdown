@@ -32,6 +32,7 @@ const spritePath = (upload: Upload) => `${Config.dexspritepath || 'dex-sprites'}
 const git = (folder: string, ...args: string[]) => ProcessManager.exec(['git', '-C', `${folder}/repo`, ...args]);
 
 export const folderOf = (row: DexRow) => `${root()}/${toID(row.name)}-${row.dexid.slice(1)}`;
+export const isMod = (row: DexRow) => row.official && FS(`${folderOf(row)}/repo/scripts.ts`).existsSync();
 export const uploadID = (dexid: ID, path: string) => crypto.createHash('sha256').update(`${dexid}/${path}`).digest('hex').slice(0, 24);
 
 export function storeSprite(upload: Upload, bytes: Buffer) {
@@ -79,8 +80,20 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 	const { row } = loaded;
 	const base = baseOf(row);
 	const files = new Map<string, string>();
+	const shaped = row.official && FS(`${folder}/scripts.ts`).existsSync();
+	const engine = shaped && Dex.dexes[row.mod] ? Dex.mod(row.mod).data as AnyObject : {};
+	const parent = shaped && Dex.dexes[row.mod] ? Dex.mod(Dex.mod(row.mod).parentMod).data as AnyObject : {};
+	const below = shaped && Dex.dexes[row.mod] ? [base.data, baseOf(row, row.mod).data] as AnyObject[] : [];
 	const write = (file: string, name: string, value: AnyObject) => {
-		if (Object.keys(value).length) files.set(`${file}.ts`, `export const ${name} = ${js(value, '')};\n`);
+		const raw = shaped && FS(`${folder}/${file}.ts`).readIfExistsSync();
+		if (raw) {
+			files.set(`${file}.ts`, merge(
+				raw, value, `${row.name}'s ${file}.ts`, parent[name] || {}, (loaded.dex.data as AnyObject)[name],
+				name === 'TypeChart' ? [] : below.map(data => data[name]), engine[name] || {}
+			));
+		} else if (Object.keys(value).length) {
+			files.set(`${file}.ts`, `export const ${name} = ${js(value, '')};\n`);
+		}
 	};
 	files.set('dex.json', JSON.stringify({
 		name: row.name, mod: row.mod, parents: row.parents.map(refOf), description: row.description,
@@ -168,7 +181,8 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 	}
 	if (Object.keys(settings).length) files.set('sprites.json', JSON.stringify(settings, null, '\t') + '\n');
 	for (const file of FS(folder).readdirSync()) {
-		if (file !== '.git' && file !== 'sprites' && file !== 'mods' && !files.has(file)) FS(`${folder}/${file}`).unlinkIfExistsSync();
+		if (file === '.git' || file === 'sprites' || file === 'mods' || files.has(file)) continue;
+		if (!shaped || !file.endsWith('.ts')) FS(`${folder}/${file}`).unlinkIfExistsSync();
 	}
 	for (const [file, text] of files) {
 		if (FS(`${folder}/${file}`).readIfExistsSync() !== text) FS(`${folder}/${file}`).writeSync(text);
@@ -186,29 +200,153 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 	}
 }
 
-function read(folder: string, file: string) {
-	const src = FS(`${folder}/${file}.ts`).readIfExistsSync();
-	if (!src) return undefined;
-	const value = (node: AnyObject): any => {
-		if (node.type === 'Literal' && (['string', 'boolean'].includes(typeof node.value) ||
-			Number.isFinite(node.value) || node.value === null)) return node.value;
-		if (node.type === 'UnaryExpression' && node.operator === '-' && Number.isFinite(node.argument.value)) {
-			return -node.argument.value;
+const keyOf = (property: AnyObject): string => (
+	property.key.type === 'Identifier' ? property.key.name : `${property.key.value}`
+);
+
+function tableOf(raw: string, where: string, file?: string): [string, AnyObject] {
+	let src = raw;
+	let ast: AnyObject;
+	try {
+		ast = parse(src, { ecmaVersion: 'latest', sourceType: 'module' });
+	} catch {
+		src = (require('module') as AnyObject).stripTypeScriptTypes(raw);
+		ast = parse(src, { ecmaVersion: 'latest', sourceType: 'module' });
+	}
+	const found = ast.body.find((node: AnyObject) => node.type === 'ExportNamedDeclaration' &&
+		node.declaration?.declarations && (!file || toID(node.declaration.declarations[0].id.name) === toID(file)));
+	if (!found) throw new Error(`${where} has no table.`);
+	return [src, found.declaration.declarations[0].init];
+}
+
+function literal(src: string, node: AnyObject, where: string, lenient: boolean, bases: AnyObject[] = [], depth = 0): any {
+	if (node.type === 'Literal' && (['string', 'boolean'].includes(typeof node.value) ||
+		Number.isFinite(node.value) || node.value === null)) return node.value;
+	if (node.type === 'UnaryExpression' && node.operator === '-' && Number.isFinite(node.argument.value)) {
+		return -node.argument.value;
+	}
+	if (node.type === 'ArrayExpression') {
+		return node.elements.map((element: AnyObject) => literal(src, element, where, false));
+	}
+	if (node.type !== 'ObjectExpression') {
+		throw new Error(`${where}: ${node.type} at ${node.start} is not allowed.`);
+	}
+	const out: [string, any][] = [];
+	const inherits = node.properties.some((property: AnyObject) => property.type === 'Property' && keyOf(property) === 'inherit');
+	for (const property of node.properties) {
+		if (lenient && property.type !== 'Property') continue;
+		const key = keyOf(property);
+		if (UNSAFE.includes(key) || property.computed) {
+			if (lenient) continue;
+			throw new Error(`${where}: ${key} at ${property.start} is not allowed.`);
 		}
-		if (node.type === 'ArrayExpression') return node.elements.map(value);
-		if (node.type !== 'ObjectExpression') {
-			throw new Error(`${folder}/${file}.ts: ${node.type} at ${node.start} is not allowed.`);
+		if (key === 'inherit') continue;
+		if (property.method || /Function/.test(property.value.type)) {
+			const start = property.method ? property.start : property.value.start;
+			if (!lenient) out.push([key, { [CODE]: src.slice(start, property.end) }]);
+			continue;
 		}
-		return Object.fromEntries(node.properties.map((property: AnyObject) => {
-			const key = property.key.type === 'Identifier' ? property.key.name : `${property.key.value}`;
-			if (UNSAFE.includes(key) || property.computed) {
-				throw new Error(`${folder}/${file}.ts: ${key} at ${property.start} is not allowed.`);
+		try {
+			const value = literal(src, property.value, where, lenient, bases.map(base => base[key]).filter(isObject), depth + 1);
+			if (lenient && isObject(value) && !Object.keys(value).length && property.value.properties.some(
+				(part: AnyObject) => part.type !== 'Property' || keyOf(part) !== 'inherit'
+			)) continue;
+			out.push([key, value]);
+		} catch (e) {
+			if (!lenient) throw e;
+		}
+	}
+	if (depth > 1 && !inherits) {
+		for (const key of new Set(bases.flatMap(base => Object.keys(base).filter(part => typeof base[part] !== 'function')))) {
+			if (!node.properties.some((property: AnyObject) => property.type === 'Property' && keyOf(property) === key)) {
+				out.push([key, null]);
 			}
-			if (!property.method && !/Function/.test(property.value.type)) return [key, value(property.value)];
-			return [key, { [CODE]: src.slice(property.method ? property.start : property.value.start, property.end) }];
-		}));
-	};
-	return value((parse(src, { ecmaVersion: 'latest', sourceType: 'module' }) as AnyObject).body[0].declaration.declarations[0].init);
+		}
+	}
+	return Object.fromEntries(out);
+}
+
+function read(folder: string, file: string, lenient = false, bases: AnyObject[] = []) {
+	const raw = FS(`${folder}/${file}.ts`).readIfExistsSync();
+	if (!raw) return undefined;
+	const [src, init] = tableOf(raw, `${folder}/${file}.ts`, file);
+	return literal(src, init, `${folder}/${file}.ts`, lenient, bases);
+}
+
+const nested = (value: any) => (isObject(value) && Object.values(value).some(part => typeof part === 'function') ?
+	{ inherit: true, ...Object.fromEntries(Object.entries(value).filter(([, part]) => typeof part !== 'function')) } : value);
+
+function merge(
+	raw: string, entries: AnyObject, where: string, base: AnyObject, built: AnyObject, below: AnyObject[], engine: AnyObject
+) {
+	const [src, init] = tableOf(raw, where);
+	const edits: [number, number, string][] = [];
+	const text = (value: unknown) => JSON.stringify(canonical(value));
+	const ident = (key: string) => (/^([a-zA-Z_$][\w$]*|0|[1-9]\d*)$/.test(key) ? key : JSON.stringify(key));
+	const line = (key: string, value: unknown) => `${ident(key)}: ${js(value, '\t\t')}`;
+	const seen = new Set<string>();
+	for (const property of init.properties) {
+		if (property.type !== 'Property' || property.value.type !== 'ObjectExpression') continue;
+		const id = keyOf(property);
+		seen.add(id);
+		const current: AnyObject = literal(src, property.value, where, true, below.map(table => table[id]).filter(isObject), 1);
+		const fixed = (part: AnyObject): boolean => {
+			if (part.type !== 'Property' || part.method || /Function/.test(part.value.type)) return true;
+			if (part.value.type === 'ObjectExpression' && part.value.properties.some(fixed)) return true;
+			try {
+				literal(src, part.value, where, false);
+				return false;
+			} catch {
+				return true;
+			}
+		};
+		const wanted: AnyObject | undefined = entries[id] && { ...entries[id] };
+		if (!wanted) {
+			if (property.value.properties.some(fixed)) continue;
+			const end = src[property.end] === ',' ? property.end + 1 : property.end;
+			edits.push([src.lastIndexOf('\n', property.start) + 1, src[end] === '\n' ? end + 1 : end, '']);
+			continue;
+		}
+		const inherits = property.value.properties.some(
+			(part: AnyObject) => part.type === 'Property' && keyOf(part) === 'inherit'
+		);
+		if (!('name' in current) && wanted.name === engine[id]?.name) delete wanted.name;
+		if (current.num === 0 && !('num' in wanted)) wanted.num = 0;
+		if (text(current) === text(wanted)) continue;
+		const final = (key: string) => (inherits && built[id] && key in built[id] && typeof built[id][key] !== 'function' ?
+			nested(built[id][key]) : wanted[key]);
+		const lines: string[] = [];
+		for (const part of property.value.properties) {
+			const key = part.type === 'Property' ? keyOf(part) : '';
+			if (key === 'inherit' || fixed(part) || (key in wanted && text(current[key]) === text(wanted[key]))) {
+				if (key && fixed(part) && text(current[key]) !== text(wanted[key])) {
+					throw new Chat.ErrorMessage(`${id}'s ${key} is written in code, so it can only be changed in the dex's files.`);
+				}
+				lines.push(raw.slice(part.start, part.end));
+			} else if (key in wanted) {
+				lines.push(line(key, final(key)));
+			}
+			delete wanted[key];
+		}
+		for (const key of Object.keys(wanted)) lines.push(line(key, final(key)));
+		edits.push([property.value.start, property.value.end, `{\n${lines.map(each => `\t\t${each},\n`).join('')}\t}`]);
+	}
+	const added = Object.keys(entries).filter(id => !seen.has(id)).map(id => {
+		const { name, ...rest } = entries[id];
+		const own = base[id] ? {
+			inherit: true, ...Object.fromEntries(Object.entries(rest).map(([key, value]) => [
+				key, built[id] && key in built[id] && typeof built[id][key] !== 'function' ? nested(built[id][key]) : value,
+			])),
+		} : entries[id];
+		return `\t${ident(id)}: ${js(own, '\t')},\n`;
+	});
+	const last = src.lastIndexOf('\n', init.end - 1) + 1;
+	if (added.length) edits.push([last, last, added.join('')]);
+	let out = raw;
+	for (const [from, to, replacement] of edits.sort((x, y) => y[0] - x[0])) {
+		out = out.slice(0, from) + replacement + out.slice(to);
+	}
+	return out;
 }
 
 export function folders() {
@@ -248,10 +386,13 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 		const [dexid] = typeof value === 'string' ? refTarget(value) : [null];
 		return value ? { dexid, dex: dexid || (typeof value === 'string' ? value : value.dex), name } : null;
 	};
-	const tiers = read(folder, 'formats-data') || {};
-	const learnsets = read(folder, 'learnsets') || {};
+	const shaped = row.official && FS(`${folder}/scripts.ts`).existsSync();
+	const below = (table: string) => (shaped && Dex.dexes[row.mod] ?
+		[baseOf(row).data, baseOf(row, row.mod).data].map(data => (data as AnyObject)[table]) : []);
+	const tiers = read(folder, 'formats-data', shaped, below('FormatsData')) || {};
+	const learnsets = read(folder, 'learnsets', shaped, below('Learnsets')) || {};
 	const entries = new Map<ID, SpeciesEntry>();
-	for (const [id, { num, origin, from, inheritsFrom, ...data }] of Object.entries(read(folder, 'pokedex') || {}) as [ID, AnyObject][]) {
+	for (const [id, { num, origin, from, inheritsFrom, ...data }] of Object.entries(read(folder, 'pokedex', shaped, below('Pokedex')) || {}) as [ID, AnyObject][]) {
 		const { learnset, ...events } = learnsets[id] || {};
 		entries.set(id, {
 			speciesid: id, num: num || 0, inheritsfrom: inheritsFrom || null, data: canonical({ ...data, ...tiers[id], ...events }),
@@ -261,7 +402,7 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 	}
 	const effects = Object.fromEntries([...EFFECT_TABLES, 'TypeChart'].map(table => [table, new Map()])) as Effects;
 	for (const table of [...EFFECT_TABLES, 'TypeChart'] as (EffectTable | 'TypeChart')[]) {
-		for (const [id, { origin, from, inheritsFrom, events, ...fields }] of Object.entries(read(folder, FILES[table][0]) || {}) as [ID, AnyObject][]) {
+		for (const [id, { origin, from, inheritsFrom, events, ...fields }] of Object.entries(read(folder, FILES[table][0], shaped, table === 'TypeChart' ? [] : below(table)) || {}) as [ID, AnyObject][]) {
 			const code: { [path: string]: string } = {};
 			const strip = (object: AnyObject, path: string): AnyObject => Object.fromEntries(
 				Object.entries(object).flatMap(([key, value]) => {
@@ -275,6 +416,9 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 						[[key, rest]] : [];
 				})
 			);
+			if (shaped && table !== 'TypeChart' && !fields.name) {
+				fields.name = (Dex.dexes[row.mod]?.data as AnyObject)?.[table][id]?.name;
+			}
 			const data = canonical(strip(fields, ''));
 			const entry = {
 				effecttable: table, effectid: id, num: data.num || 0, inheritsfrom: inheritsFrom || null, data, code,

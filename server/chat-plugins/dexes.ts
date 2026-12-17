@@ -240,8 +240,10 @@ function sortedIds(loaded: Dexes.LoadedDex, table: Dexes.Table, layers: Dexes.Lo
 	const data = loaded.dex.data, base = comparedTo(loaded).data;
 	const ids = table === 'Pokedex' ? loaded.data.species as ID[] : shownIds(loaded, table, layers);
 	const custom = ids.filter(id => !base[table][id]);
-	const own = new Set<string>(Dexes.entriesOf(loaded, table).keys()), world = Dexes.baseOf(loaded.row).data;
-	const edited = (id: string) => table === 'Pokedex' || own.has(id) || changed(world[table][id], base[table][id]);
+	const own = new Set<string>(Dexes.entriesOf(loaded, table).keys());
+	const world = Dexes.baseOf(loaded.row).data, engine = fusedEngine(Dex, loaded.row.mod).data;
+	const edited = (id: string) => table === 'Pokedex' || own.has(id) || changed(world[table][id], base[table][id]) ||
+		changed(engine[table][id], base[table][id]);
 	const modified = ids.filter(id => base[table][id] && edited(id) && (changed(data[table][id], base[table][id]) ||
 		table === 'Pokedex' && (changed(data.Learnsets[id], base.Learnsets[id]) ||
 			loaded.entries.get(id)?.data.prevo !== undefined)));

@@ -15,7 +15,7 @@ const DEX_FILES = [
 	'dex.json', 'pokedex.ts', 'formats-data.ts', 'learnsets.ts', 'moves.ts', 'abilities.ts', 'items.ts', 'conditions.ts',
 	'typechart.ts', 'formats.ts', 'sprites.json', 'random-sets.json', 'random-doubles-sets.json',
 ];
-const MOD_FILE = /^mods\/[a-z0-9]+\/[a-z0-9-]+\.ts$/;
+const MOD_FILE = /^(mods\/[a-z0-9]+\/)?[a-z0-9-]+\.ts$/;
 const VERSION_FILE = 'version.txt';
 
 const root = () => Config.dexpath || 'dexes';
