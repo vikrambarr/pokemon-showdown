@@ -427,7 +427,7 @@ function reregister() {
 	registeredOn = Dex;
 }
 
-export function hostedLayers(loaded: LoadedDex) {
+function hostedLayers(loaded: LoadedDex) {
 	const found = new Set<LoadedDex>();
 	const order: LoadedDex[] = [];
 	const visit = (layer: LoadedDex) => {

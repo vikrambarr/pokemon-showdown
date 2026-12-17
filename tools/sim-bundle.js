@@ -30,7 +30,7 @@ module.exports = {resolve, join: resolve, dirname: file => resolve(file, '..'), 
 	'empty': `module.exports = {};`,
 };
 
-const WORKER = `'use strict';
+const SHARED = `'use strict';
 const modules = require('sim-modules');
 const {resolve} = require('path');
 globalThis.require = function (id) {
@@ -44,7 +44,9 @@ const {files} = require('fs');
 const {Dex} = require('${dist}/sim/dex');
 const {buildDex, buildFormat} = require('${dist}/sim/dex-custom');
 const {tooltipValues} = require('${dist}/sim/dex-tooltips');
-const dexes = {};
+`;
+
+const WORKER = `${SHARED}const dexes = {};
 globalThis.onmessage = function (event) {
 	const {hash, layers, rules, query} = event.data;
 	for (const id in layers) files['dex-data/' + id + '.json'] = layers[id];
@@ -60,21 +62,7 @@ globalThis.onmessage = function (event) {
 };
 `;
 
-const HOST = `'use strict';
-const modules = require('sim-modules');
-const {resolve} = require('path');
-globalThis.require = function (id) {
-	const key = resolve(id);
-	if (modules[key]) return modules[key]();
-	const error = new Error('Cannot find module ' + id);
-	error.code = 'MODULE_NOT_FOUND';
-	throw error;
-};
-const {files} = require('fs');
-const {Dex} = require('${dist}/sim/dex');
-const {buildDex, buildFormat} = require('${dist}/sim/dex-custom');
-const {tooltipValues} = require('${dist}/sim/dex-tooltips');
-const {BattleStream} = require('${dist}/sim/battle-stream');
+const HOST = `${SHARED}const {BattleStream} = require('${dist}/sim/battle-stream');
 const {TeamValidator} = require('${dist}/sim/team-validator');
 const {Teams} = require('${dist}/sim/teams');
 let setup = null;

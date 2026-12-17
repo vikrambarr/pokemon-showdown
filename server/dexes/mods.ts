@@ -18,7 +18,7 @@ const bodyOf = (text: string): any[] =>
 const entriesOf = (text: string) =>
 	bodyOf(text).flatMap(node => node.declaration?.declarations?.[0].init?.properties || []);
 
-export function linksOf(repo: string, file: string): string[] {
+function linksOf(repo: string, file: string): string[] {
 	if (!fs.existsSync(`${repo}/${file}`)) return [];
 	return [
 		...entriesOf(fs.readFileSync(`${repo}/${file}`, 'utf8'))
