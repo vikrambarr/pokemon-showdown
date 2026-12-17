@@ -10,12 +10,17 @@ const dexes = path.resolve(process.argv[2] || 'dexes');
 const mods = path.resolve(__dirname, '../data/mods');
 const exclude = path.resolve(__dirname, '../.git/info/exclude');
 const installed = new Set();
+const REQUIRED = {
+	'moves.ts': ['name', 'type', 'category', 'basePower', 'accuracy', 'pp', 'priority', 'flags', 'target'],
+	'abilities.ts': ['name'], 'items.ts': ['name'], 'conditions.ts': [],
+};
+const keyOf = part => part.key?.name || part.key?.value;
 const entriesOf = text => parse(stripTypeScriptTypes(text), { ecmaVersion: 'latest', sourceType: 'module' }).body
 	.flatMap(node => node.declaration?.declarations?.[0].init?.properties || []);
 const linksOf = (repo, file) => (fs.existsSync(`${repo}/${file}`) ? [
 	...entriesOf(fs.readFileSync(`${repo}/${file}`, 'utf8'))
-		.filter(entry => entry.value?.properties?.some(part => ['from', 'origin'].includes(part.key?.name)))
-		.map(entry => entry.key.name || entry.key.value),
+		.filter(entry => entry.value?.properties?.some(part => ['from', 'origin'].includes(keyOf(part))))
+		.map(keyOf),
 	...JSON.parse(fs.readFileSync(`${repo}/dex.json`, 'utf8')).parents.flatMap(parent => linksOf(`${dexes}/${parent}/repo`, file)),
 ] : []);
 
@@ -43,8 +48,23 @@ for (const dex of fs.readdirSync(dexes)) {
 			let text = fs.readFileSync(`${from}/${file}`, 'utf8');
 			if (from.endsWith('/repo')) {
 				const links = linksOf(from, file);
-				const linked = entriesOf(text).filter(entry => links.includes(entry.key?.name || entry.key?.value));
-				for (const entry of linked.reverse()) text = text.slice(0, entry.start) + text.slice(entry.end + 1);
+				for (const entry of entriesOf(text).reverse()) {
+					const parts = entry.value?.properties || [];
+					const partial = REQUIRED[file] && parts.every(part => part.type === 'Property' && !part.method &&
+						!/Function/.test(part.value.type) && keyOf(part) !== 'inherit') &&
+						REQUIRED[file].some(key => !parts.some(part => keyOf(part) === key));
+					if (links.includes(keyOf(entry)) || (entry.value?.type === 'ObjectExpression' && partial)) {
+						text = text.slice(0, entry.start) + text.slice(entry.end + 1);
+						continue;
+					}
+					for (const part of REQUIRED[file] ? [...parts].reverse() : []) {
+						if (keyOf(part) === 'countsAs') {
+							text = text.slice(0, part.start) + text.slice(part.end + 1);
+						} else if (part.value?.raw === 'null') {
+							text = text.slice(0, part.value.start) + 'undefined' + text.slice(part.value.end);
+						}
+					}
+				}
 			}
 			fs.writeFileSync(path.join(mods, mod, file), text);
 		}
