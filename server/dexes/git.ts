@@ -286,7 +286,8 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
 		return void res.writeHead(404).end();
 	}
 	const write = service === 'git-receive-pack' || (kind === 'zip' && req.method === 'POST');
-	const allowed = write ? !!user && (loaded.row.ownerid === user.account || loaded.editors.has(user.account)) :
+	const allowed = write ? !!user && (loaded.row.server ? !!Config.groups[Users.globalAuth.get(user.userid)]?.bypassall :
+		loaded.row.ownerid === user.account || loaded.editors.has(user.account)) :
 		Dexes.listed(loaded, user?.account || null);
 	if (!allowed) {
 		return void res.writeHead(user ? 403 : 401, user ? {} : { 'WWW-Authenticate': 'Basic realm="dexes"' }).end();
