@@ -118,17 +118,21 @@ function install(next) {
 		files['dex-data/' + id + '.json'] = id === setup.hash ?
 			JSON.stringify({...JSON.parse(setup.layers[id]), mod: setup.mod}) : setup.layers[id];
 	}
-	for (const name in setup.scripts) {
-		let loaded = null;
-		modules['/data/mods/' + setup.mod + '/' + name] = () => {
-			if (!loaded) {
-				new Function('exports', 'require', setup.scripts[name])(loaded = {}, globalThis.require);
-				if (name === 'scripts') loaded.Scripts = {...loaded.Scripts, inherit: setup.engine, gen: Dex.mod(setup.engine).gen};
-			}
-			return loaded;
-		};
-	}
-	Dex.dexes[setup.mod] = new Dex.ModdedDex(setup.mod);
+	setup.scripts.forEach((scripts, index) => {
+		const mod = setup.mod + (index || '');
+		const inherit = index + 1 < setup.scripts.length ? setup.mod + (index + 1) : setup.engine;
+		for (const name in scripts) {
+			let loaded = null;
+			modules['/data/mods/' + mod + '/' + name] = () => {
+				if (!loaded) {
+					new Function('exports', 'require', scripts[name])(loaded = {}, globalThis.require);
+					if (name === 'scripts') loaded.Scripts = {...loaded.Scripts, inherit, gen: Dex.mod(setup.engine).gen};
+				}
+				return loaded;
+			};
+		}
+		Dex.dexes[mod] = new Dex.ModdedDex(mod);
+	});
 }
 function tables() {
 	const full = buildDex({hash: setup.hash}).data;
@@ -189,6 +193,10 @@ function bundle(mod, host) {
 				if (fs.existsSync(path.join(dist, 'data/mods', dependency)) && !included.includes(dependency)) included.push(dependency);
 			}
 		}
+	}
+	for (const current of host ? fs.readdirSync(path.join(dist, 'data/mods')) : []) {
+		const file = path.join(dist, 'data/mods', current, 'random-teams.js');
+		if (fs.existsSync(file)) files[`/data/mods/${current}/random-teams`] = file;
 	}
 	files['/config/formats'] = path.join(dist, 'config/formats.js');
 	for (const name of host ? ['sim/dex-random', 'sim/dex', 'sim/prng', 'sim/teams', 'data/random-battles/gen9/teams'] : []) {

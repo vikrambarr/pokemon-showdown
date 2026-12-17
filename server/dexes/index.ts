@@ -427,15 +427,28 @@ function reregister() {
 	registeredOn = Dex;
 }
 
+export function hostedLayers(loaded: LoadedDex) {
+	const found = new Set<LoadedDex>();
+	const order: LoadedDex[] = [];
+	const visit = (layer: LoadedDex) => {
+		if (found.has(layer)) return;
+		found.add(layer);
+		for (const parent of parentsOf(layer)) visit(parent);
+		order.push(layer);
+	};
+	if (!loaded.row.official) visit(loaded);
+	return order.reverse().filter(layer => Files.isHosted(layer.row));
+}
+
 export function laddered(loaded: LoadedDex, data: FormatData) {
 	return (loaded.row.official || loaded.row.unlimited) && loaded.row.visibility === 'public' && !data.debug &&
-		!Files.isHosted(loaded.row);
+		!hostedLayers(loaded).length;
 }
 
 function formatData(loaded: LoadedDex, data: FormatData, formatid: ID): FormatData {
 	return {
 		...data, id: formatid, name: `[${loaded.row.name}] ${data.name}`,
-		searchShow: laddered(loaded, data), challengeShow: true, tournamentShow: !Files.isHosted(loaded.row),
+		searchShow: laddered(loaded, data), challengeShow: true, tournamentShow: !hostedLayers(loaded).length,
 	};
 }
 
@@ -1148,25 +1161,25 @@ export function formatRules(name: string) {
 
 export function hosted(formatid: string) {
 	const loaded = currentDexes().get(formatDexes.get(toID(formatid))!);
-	return !!loaded && Files.isHosted(loaded.row);
+	return !!loaded && hostedLayers(loaded).length > 0;
 }
 
-const hostFiles = new WeakMap<LoadedDex, { text: string, mod: string, path: string }>();
+const hostScripts = new WeakMap<LoadedDex, { [name: string]: string }>();
 
 export function hostedFiles(loaded: LoadedDex) {
-	if (!hostFiles.has(loaded)) {
-		const text = JSON.stringify(modScripts(`${Files.folderOf(loaded.row)}/repo`));
-		const mod = `mod${crypto.createHash('sha256').update(text).digest('hex').slice(0, 20)}`;
-		hostFiles.set(loaded, { text, mod, path: `${Config.dexdatapath || 'dex-data'}/${mod}.json` });
-	}
-	const files = hostFiles.get(loaded)!;
+	const text = JSON.stringify(hostedLayers(loaded).map(layer => {
+		if (!hostScripts.has(layer)) hostScripts.set(layer, modScripts(`${Files.folderOf(layer.row)}/repo`));
+		return hostScripts.get(layer)!;
+	}));
+	const mod = `mod${crypto.createHash('sha256').update(loaded.row.mod + text).digest('hex').slice(0, 20)}`;
+	const files = { text, mod, path: `${Config.dexdatapath || 'dex-data'}/${mod}.json` };
 	if (!FS(files.path).existsSync()) FS(files.path).writeSync(files.text);
 	return files;
 }
 
 export function hostedMod(loaded: LoadedDex) {
 	try {
-		return Files.isHosted(loaded.row) ? hostedFiles(loaded).mod : '';
+		return hostedLayers(loaded).length ? hostedFiles(loaded).mod : '';
 	} catch {
 		return '';
 	}
@@ -1175,9 +1188,6 @@ export function hostedMod(loaded: LoadedDex) {
 export function hostedSetup(formatid: string) {
 	const loaded = currentDexes().get(formatDexes.get(toID(formatid))!);
 	if (!loaded) throw new Error(`Its dex was deleted.`);
-	if (ancestorsOf(loaded).some(layer => layer !== loaded && Files.isHosted(layer.row))) {
-		throw new Error(`A dex with its own scripts can't be based on another dex with its own scripts.`);
-	}
 	const sets = (battleData(formatid)?.format as AnyObject)?.sets;
 	return { hash: loaded.data.hash, engine: loaded.row.mod, ...(sets ? { sets } : {}), ...hostedFiles(loaded) };
 }
@@ -1194,11 +1204,11 @@ export function battleData(formatid: string) {
 	for (const layer of ancestorsOf(loaded)) saveLayer(layer.data);
 	const mod = modOf(loaded, data.mod);
 	const sets = data.team === 'random' ? randbatsFile(loaded, data.gameType === 'doubles' ? 'doubles' : 'singles') : '';
-	const coded = sets && [loaded, ...ancestorsOf(loaded)].find(layer => (
-		(Files.isMod(layer.row) || (layer === loaded && Files.isHosted(layer.row))) &&
-		FS(`${Files.folderOf(layer.row)}/repo/random-teams.ts`).existsSync()
+	const layers = hostedLayers(loaded);
+	const coded = sets && ancestorsOf(loaded).find(layer => (
+		(Files.isMod(layer.row) || layers.includes(layer)) && FS(`${Files.folderOf(layer.row)}/repo/random-teams.ts`).existsSync()
 	));
-	const generator = coded && (coded.row.official ? coded.row.mod : hostedFiles(coded).mod);
+	const generator = coded && (coded.row.official ? coded.row.mod : `${hostedFiles(loaded).mod}${layers.indexOf(coded) || ''}`);
 	return {
 		hash: loaded.data.hash,
 		format: { ...formatData(loaded, data, toID(formatid)), ...(sets ? { sets } : {}), ...(generator ? { generator } : {}) },
@@ -1374,7 +1384,7 @@ export async function prune(age = PRUNE_AGE) {
 		SELECT DISTINCT substring(log from '[|]dex[|]([0-9a-f]{20})') AS hash FROM replays WHERE log LIKE '%|dex|%'` : [];
 	const kept = new Set<string>([
 		...[...currentDexes().values()].map(loaded => loaded.data.hash),
-		...[...currentDexes().values()].map(loaded => hostFiles.get(loaded)?.mod),
+		...[...currentDexes().values()].map(loaded => hostedMod(loaded)),
 		...[...genDexes.values()].flatMap(loaded => (loaded.world ? [loaded.world.hash, ...Object.values(loaded.world.parts) as string[]] : [])),
 		...battles, ...replayed.map(replay => replay.hash),
 	].filter(hash => typeof hash === 'string'));
