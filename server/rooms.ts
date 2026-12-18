@@ -1478,6 +1478,7 @@ export class GlobalRoomState {
 			return this.formatList;
 		}
 		this.formatList = `|formats${Ladders.formatsListPrefix || ''}`;
+		if (Config.vanillaformats === false) return this.formatList;
 		let section = '';
 		let prevSection = '';
 		let curColumn = 1;

@@ -597,6 +597,7 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 			data: account ? Dexes.dataUsed(account) : 0, dataLimit: Dexes.MAX_DATA_STORAGE,
 			sprites: account ? Dexes.spritesUsed(account) : 0, spriteLimit: Dexes.MAX_SPRITE_STORAGE,
 			create: !!account && canCreate(user),
+			tools: !Config.dextools || Users.globalAuth.atLeast(user, Config.dextools),
 		};
 	},
 	async dex(target, user) {
