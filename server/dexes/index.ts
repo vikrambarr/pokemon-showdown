@@ -415,6 +415,11 @@ export function load() {
 }
 
 function reregister() {
+	const validate = Dex.formats.validate;
+	Dex.formats.validate = function (name: string) {
+		const formatid = toID(name.split('@@@')[0]);
+		return validate.call(formatDexes.has(formatid) ? Dex.mod(Dex.formats.get(formatid).mod).formats : this, name);
+	};
 	const ordered = [...currentDexes().values()].sort((a, b) => depthOf(a) - depthOf(b));
 	for (const loaded of [...ordered].reverse()) {
 		releaseEngines(loaded);
@@ -506,13 +511,23 @@ export function register(loaded: LoadedDex) {
 	for (const [formatid, data] of loaded.formats) {
 		formatDexes.set(formatid, loaded.row.dexid);
 		if (loaded.stale.some(message => message.startsWith(`${data.name} is invalid: `))) continue;
-		Dex.formats.rulesetCache.set(formatid, buildFormat(formatDex(loaded, data), formatData(loaded, data, formatid)));
+		const format = buildFormat(formatDex(loaded, data), formatData(loaded, data, formatid));
+		Dex.formats.rulesetCache.set(formatid, format);
+		Dex.data.Rulesets[formatid] = { ...format, ruleTable: null };
+		Dex.mod(format.mod).data.Rulesets[formatid] = { ...format, ruleTable: null };
+		Dex.mod(format.mod).formats.rulesetCache.set(formatid, format);
 	}
 }
 
 function unregister(loaded: LoadedDex) {
 	for (const formatid of loaded.formats.keys()) {
+		const mod = Dex.formats.rulesetCache.get(formatid)?.mod;
+		if (mod) {
+			Dex.mod(mod).formats.rulesetCache.delete(formatid);
+			delete Dex.mod(mod).data.Rulesets[formatid];
+		}
 		Dex.formats.rulesetCache.delete(formatid);
+		delete Dex.data.Rulesets[formatid];
 		formatDexes.delete(formatid);
 	}
 	releaseEngines(loaded);
@@ -1161,7 +1176,7 @@ export function formatRules(name: string) {
 }
 
 export function hosted(formatid: string) {
-	const loaded = currentDexes().get(formatDexes.get(toID(formatid))!);
+	const loaded = currentDexes().get(formatDexes.get(toID(formatid.split('@@@')[0]))!);
 	return !!loaded && hostedLayers(loaded).length > 0;
 }
 
@@ -1189,7 +1204,7 @@ export function hostedMod(loaded: LoadedDex) {
 }
 
 export function hostedSetup(formatid: string) {
-	const loaded = currentDexes().get(formatDexes.get(toID(formatid))!);
+	const loaded = currentDexes().get(formatDexes.get(toID(formatid.split('@@@')[0]))!);
 	if (!loaded) throw new Error(`Its dex was deleted.`);
 	const sets = (battleData(formatid)?.format as AnyObject)?.sets;
 	return { hash: loaded.data.hash, engine: loaded.row.mod, ...(sets ? { sets } : {}), ...hostedFiles(loaded) };
@@ -1201,8 +1216,9 @@ export function hostedStream(room: GameRoom, formatid: string, host?: User) {
 }
 
 export function battleData(formatid: string) {
-	const loaded = currentDexes().get(formatDexes.get(toID(formatid))!);
-	const data = loaded?.formats.get(toID(formatid));
+	const loaded = currentDexes().get(formatDexes.get(toID(formatid.split('@@@')[0]))!);
+	const [id, customRules] = formatid.split('@@@');
+	const data = loaded?.formats.get(toID(id));
 	if (!loaded || !data) return undefined;
 	for (const layer of ancestorsOf(loaded)) saveLayer(layer.data);
 	const mod = modOf(loaded, data.mod);
@@ -1215,7 +1231,10 @@ export function battleData(formatid: string) {
 		(coded.row.server ? coded.row.mod : `${hostedFiles(loaded).mod}${layers.indexOf(coded) || ''}`);
 	return {
 		hash: loaded.data.hash,
-		format: { ...formatData(loaded, data, toID(formatid)), ...(sets ? { sets } : {}), ...(generator ? { generator } : {}) },
+		format: {
+			...formatData(loaded, data, toID(id)), ...(sets ? { sets } : {}), ...(generator ? { generator } : {}),
+			...(customRules ? { customRules: customRules.split(',') } : {}),
+		},
 		...(mod ? { engine: mod } : {}),
 	};
 }
@@ -1237,7 +1256,7 @@ function randbatsFile(loaded: LoadedDex, gameType: RandbatsGameType) {
 }
 
 export function hiddenFormat(formatid: string) {
-	return currentDexes().get(formatDexes.get(toID(formatid))!)?.row.visibility === 'private';
+	return currentDexes().get(formatDexes.get(toID(formatid.split('@@@')[0]))!)?.row.visibility === 'private';
 }
 
 function saveLayer(data: { hash: string, sets?: PokemonSet[] }) {
@@ -1364,7 +1383,7 @@ export function clientData(loaded: LoadedDex) {
 }
 
 export function saveSnapshot(formatid: string) {
-	return saveSnapshots(currentDexes().get(formatDexes.get(toID(formatid))!));
+	return saveSnapshots(currentDexes().get(formatDexes.get(toID(formatid.split('@@@')[0]))!));
 }
 
 async function saveSnapshots(used?: LoadedDex) {

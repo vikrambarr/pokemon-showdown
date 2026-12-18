@@ -42,6 +42,8 @@ export interface DexLayer {
 
 export type DexData = DexLayer | { hash: string, format?: FormatData, engine?: string };
 
+Object.assign(Dex.data.Rulesets, PokeathlonRulesets);
+
 const NOT_INHERITED = ['num', 'name', 'gen', 'isNonstandard'];
 const MERGED_TABLES = ['Pokedex', 'Learnsets', 'FormatsData', 'TypeChart', ...EFFECT_TABLES] as const;
 export const UNSAFE = ['__proto__', 'constructor', 'prototype'];

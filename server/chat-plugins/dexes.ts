@@ -23,6 +23,11 @@ function checkEnabled(user: User) {
 	}
 }
 
+function canCreate(user: User) {
+	return Config.dexes !== undefined && Config.dexes !== false &&
+		Users.globalAuth.atLeast(user, Config.dexcreate ?? Config.dexes);
+}
+
 function parseJSON(target: string) {
 	try {
 		const value = JSON.parse(target);
@@ -591,6 +596,7 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 		return {
 			data: account ? Dexes.dataUsed(account) : 0, dataLimit: Dexes.MAX_DATA_STORAGE,
 			sprites: account ? Dexes.spritesUsed(account) : 0, spriteLimit: Dexes.MAX_SPRITE_STORAGE,
+			create: !!account && canCreate(user),
 		};
 	},
 	async dex(target, user) {
@@ -637,6 +643,7 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 	},
 	async dexcreate(target, user) {
 		checkEnabled(user);
+		if (!canCreate(user)) throw new Chat.ErrorMessage(`You do not have permission to make dexes.`);
 		const input = parseJSON(target);
 		await checkBase(user, `${input.base || 'gen9'}`);
 		const loaded = await Dexes.transaction(user, async () => {
@@ -704,7 +711,7 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 		return details;
 	},
 	dexhost(target, user) {
-		const [formatid] = target.split(',');
+		const formatid = target.replace(/,[^,]*$/, '');
 		if (!Dexes.hosted(formatid)) return null;
 		const owner = Dexes.findDex(Dexes.formatDetails(formatid)?.dexid || '');
 		if (owner) open(user, owner);

@@ -66,7 +66,7 @@ export class TeamValidatorAsync {
 		if (hosted(this.format.id)) {
 			return Promise.resolve(!team || Teams.unpack(team) ? `1${team}` : `0Your team could not be read.`);
 		}
-		return PM.query({ formatid, options, team, dex: battleData(this.format.id) });
+		return PM.query({ formatid, options, team, dex: battleData(formatid) });
 	}
 
 	static get(this: void, format: string) {

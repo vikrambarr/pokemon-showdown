@@ -716,6 +716,22 @@ export const Rulesets: import('../sim/dex-formats').ModdedFormatDataTable = {
 			return value;
 		},
 	},
+	candynamax: {
+		effectType: 'Rule',
+		name: 'Can Dynamax',
+		desc: "Allows for Dynamax to be used.",
+		onBegin() {
+			for (const side of this.sides) {
+				const canDynamaxNow = side.canDynamaxNow;
+				side.dynamaxUsed = false;
+				side.canDynamaxNow = function () {
+					const battle = Object.create(this.battle, { gen: { value: 8 } });
+					return canDynamaxNow.call(Object.create(this, { battle: { value: battle } }));
+				};
+			}
+		},
+	},
+
 	runeclause: {
 		effectType: 'ValidatorRule',
 		name: 'Rune Clause',
