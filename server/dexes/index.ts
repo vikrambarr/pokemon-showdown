@@ -1484,10 +1484,11 @@ export function shown(loaded: LoadedDex, account: string | null) {
 export function search(text: string, account: string | null) {
 	const query = toID(text);
 	if (!query) return [];
-	return [...currentDexes().values()].filter(loaded => listed(loaded, account) && (
-		[loaded.row.name, loaded.row.ownername, ...loaded.editors.values()].some(name => toID(name).includes(query)) ||
-		[...loaded.formats.values()].some(data => toID(data.name).includes(query))
-	)).slice(0, MAX_SEARCH_RESULTS);
+	const match = (loaded: LoadedDex) => toID(loaded.row.name).includes(query) ? 1 :
+		[loaded.row.ownername, ...loaded.editors.values()].some(name => toID(name).includes(query)) ? 2 :
+		[...loaded.formats.values()].some(data => toID(data.name).includes(query)) ? 3 : 0;
+	const found = [...currentDexes().values()].filter(loaded => listed(loaded, account) && match(loaded));
+	return Utils.sortBy(found, loaded => [!loaded.row.official, match(loaded)]).slice(0, MAX_SEARCH_RESULTS);
 }
 
 export function iconOf(layers: LoadedDex[], speciesid: ID) {
