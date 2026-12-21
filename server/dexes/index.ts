@@ -1012,6 +1012,7 @@ async function saveWorlds() {
 			savedSnapshots.add(hash);
 		}
 	}
+	await dataFile('gens').safeWrite(await compress(JSON.stringify(worlds()), BROTLI));
 }
 
 function formatOwner(formatid: ID) {
@@ -1193,10 +1194,10 @@ export function hostedFiles(loaded: LoadedDex) {
 	if (cached?.layers.length !== layers.length || layers.some((layer, i) => layer !== cached.layers[i])) {
 		const text = JSON.stringify(layers.map(layer => modScripts(Files.folderOf(layer.row))));
 		const mod = `mod${crypto.createHash('sha256').update(loaded.row.mod + text).digest('hex').slice(0, 20)}`;
-		hostFiles.set(loaded, { layers, files: { text, mod, path: `${Config.dexdatapath || 'dexes/built/data'}/${mod}.json` } });
+		hostFiles.set(loaded, { layers, files: { text, mod, path: dataFile(mod).path } });
 	}
 	const { files } = hostFiles.get(loaded)!;
-	if (!FS(files.path).existsSync()) FS(files.path).writeSync(files.text);
+	saveData(files.mod, () => JSON.parse(files.text));
 	return files;
 }
 
@@ -1225,7 +1226,7 @@ export function battleData(formatid: string) {
 	const [id, customRules] = formatid.split('@@@');
 	const data = loaded?.formats.get(toID(id));
 	if (!loaded || !data) return undefined;
-	for (const layer of ancestorsOf(loaded)) saveLayer(layer.data);
+	for (const layer of ancestorsOf(loaded)) saveData(layer.data.hash, () => fileData(layer));
 	const mod = modOf(loaded, data.mod);
 	const sets = data.team === 'random' ? randbatsFile(loaded, data.gameType === 'doubles' ? 'doubles' : 'singles') : '';
 	const layers = hostedLayers(loaded);
@@ -1256,7 +1257,7 @@ export function resolvedRandbats(loaded: LoadedDex, gameType: RandbatsGameType):
 function randbatsFile(loaded: LoadedDex, gameType: RandbatsGameType) {
 	const sets = [...resolvedRandbats(loaded, gameType).values()].flat();
 	const hash = crypto.createHash('sha256').update(JSON.stringify(sets)).digest('hex').slice(0, 20);
-	saveLayer({ hash, sets });
+	saveData(hash, () => ({ hash, sets }));
 	return hash;
 }
 
@@ -1264,11 +1265,15 @@ export function hiddenFormat(formatid: string) {
 	return currentDexes().get(formatDexes.get(toID(formatid.split('@@@')[0]))!)?.row.visibility === 'private';
 }
 
-function saveLayer(data: { hash: string, sets?: PokemonSet[] }) {
-	const path = FS(`${Config.dexdatapath || 'dexes/built/data'}/${data.hash}.json`);
+const BROTLI = { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } };
+
+const dataFile = (hash: string) => FS(`${Config.dexdatapath || 'dexes/built/data'}/${hash}.json.br`);
+
+function saveData(hash: string, data: () => AnyObject) {
+	const path = dataFile(hash);
 	if (path.existsSync()) return;
 	path.parentDir().mkdirpSync();
-	path.writeSync(JSON.stringify(data));
+	path.safeWriteSync(zlib.brotliCompressSync(JSON.stringify(data()), BROTLI));
 }
 
 export function gameOf(mod: string) {
@@ -1290,6 +1295,28 @@ function engineData(mod: string) {
 	return tables;
 }
 
+const engineCodes = new Map<string, { [mod: string]: { [file: string]: string } }>();
+
+function engineCode(mod: string) {
+	const code: { [mod: string]: { [file: string]: string } } = {};
+	const visit = (id: string) => {
+		if (code[id] || Dex.dexes[id].isBase || /^gen[1-9]$/.test(id)) return;
+		code[id] = {};
+		for (const file of FS(Dex.dexes[id].dataDir).readdirSync()) {
+			if (!file.endsWith('.js')) continue;
+			const text = code[id][file.slice(0, -3)] = FS(`${Dex.dexes[id].dataDir}/${file}`).readSync();
+			for (const [, name] of text.matchAll(/"(?:\.\.\/)?([a-z0-9]+)["/]/g)) {
+				if (Dex.dexes[name]) visit(name);
+			}
+		}
+	};
+	if (!engineCodes.has(mod)) {
+		visit(Dex.mod(mod).currentMod);
+		engineCodes.set(mod, code);
+	}
+	return engineCodes.get(mod)!;
+}
+
 const engineDigests = new WeakMap<ModdedDex, string>();
 
 function engineDigest(mod: string) {
@@ -1298,7 +1325,7 @@ function engineDigest(mod: string) {
 		const text = dex.loadTextData();
 		engineDigests.set(dex, crypto.createHash('sha256').update(JSON.stringify([
 			CLIENT_DATA_VERSION, engineData(mod), ...EFFECT_TABLES.map(table => dex.data[table]),
-			text.Moves, text.Abilities, text.Items,
+			text.Moves, text.Abilities, text.Items, engineCode(mod),
 		])).digest('hex'));
 	}
 	return engineDigests.get(dex)!;
@@ -1387,6 +1414,29 @@ export function clientData(loaded: LoadedDex) {
 	return carried;
 }
 
+export function fileData(loaded: LoadedDex): AnyObject {
+	const view: AnyObject = clientData(loaded);
+	const { hash, sprites: kept, digest, ...layer } = loaded.data;
+	const sim = Object.fromEntries([
+		...['evolutions', 'TypeChart'].filter(key => view[key] && !(key in layer)).map(key => [key, {}]),
+		...Object.entries(layer).filter(([key, value]) => value !== view[key]),
+	]);
+	const [, ...ancestors] = ancestorsOf(loaded);
+	const known = new Set(ancestors.flatMap(parent => Object.keys(engineCode(parent.row.mod))));
+	const crossed = ancestors.some(parent => parent.dex.gen !== loaded.dex.gen);
+	const own = new Set(ancestorsOf(loaded).filter(layer => layer.row.server).map(layer => layer.row.mod));
+	const inherited = new Set<string>();
+	for (let dex = Dex.mod(loaded.row.mod); !dex.isBase; dex = Dex.mod(dex.parentMod)) inherited.add(dex.currentMod);
+	const code = Object.fromEntries(Object.entries(engineCode(loaded.row.mod)).filter(([mod]) => crossed || !known.has(mod)).map(([mod, files]) => [
+		mod, Object.fromEntries(Object.entries(files).filter(([file]) => (
+			!['learnsets', 'pokedex', 'formats-data'].includes(file) || (
+				own.has(loaded.row.mod) ? crossed && own.has(mod) && file !== 'learnsets' : inherited.has(mod)
+			)
+		))),
+	]));
+	return { ...view, sim, ...(Object.keys(code).length ? { code } : {}) };
+}
+
 export function saveSnapshot(formatid: string) {
 	return saveSnapshots(currentDexes().get(formatDexes.get(toID(formatid.split('@@@')[0]))!));
 }
@@ -1394,7 +1444,7 @@ export function saveSnapshot(formatid: string) {
 async function saveSnapshots(used?: LoadedDex) {
 	for (const loaded of used ? ancestorsOf(used) : []) {
 		if (savedSnapshots.has(loaded.world?.hash || loaded.data.hash)) continue;
-		const data = clientData(loaded);
+		const data = fileData(loaded);
 		await writeSnapshot(data.hash, data);
 		savedSnapshots.add(data.hash);
 	}
@@ -1404,12 +1454,12 @@ const writingSnapshots = new Set<string>();
 const compress = promisify<string, zlib.BrotliOptions, Buffer>(zlib.brotliCompress);
 
 async function writeSnapshot(hash: string, data: AnyObject) {
-	const path = FS(`${Config.dexsnapshotpath || 'dexes/built/snapshots'}/${hash}.json.br`);
+	const path = dataFile(hash);
 	if (path.existsSync() || writingSnapshots.has(path.path)) return;
 	writingSnapshots.add(path.path);
 	try {
 		await path.parentDir().mkdirp();
-		await path.safeWrite(await compress(JSON.stringify(data), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }));
+		await path.safeWrite(await compress(JSON.stringify(data), BROTLI));
 	} finally {
 		writingSnapshots.delete(path.path);
 	}
@@ -1417,7 +1467,7 @@ async function writeSnapshot(hash: string, data: AnyObject) {
 
 export async function prune(age = PRUNE_AGE) {
 	const before = Date.now() - age;
-	const folders = [Config.dexsnapshotpath || 'dexes/built/snapshots', Config.dexdatapath || 'dexes/built/data'];
+	const folder = Config.dexdatapath || 'dexes/built/data';
 	const battles = [...Rooms.rooms.values()].map(room => (
 		room.battle && room.log.log.find(line => line.startsWith('|dex|'))?.slice(5)
 	));
@@ -1427,29 +1477,23 @@ export async function prune(age = PRUNE_AGE) {
 		...[...currentDexes().values()].map(loaded => loaded.data.hash),
 		...[...currentDexes().values()].map(loaded => hostedMod(loaded)),
 		...[...genDexes.values()].flatMap(loaded => (loaded.world ? [loaded.world.hash, ...Object.values(loaded.world.parts) as string[]] : [])),
-		...battles, ...replayed.map(replay => replay.hash),
+		'gens', ...battles, ...replayed.map(replay => replay.hash),
 	].filter(hash => typeof hash === 'string'));
 	const old: [string, string][] = [];
-	for (const folder of folders) {
-		for (const file of await FS(folder).readdirIfExists()) {
-			const hash = file.slice(0, file.indexOf('.'));
-			const stat = await fs.promises.stat(`${folder}/${file}`).catch(() => null);
-			if (!stat || stat.mtimeMs > before) kept.add(hash);
-			else old.push([hash, `${folder}/${file}`]);
-		}
+	for (const file of await FS(folder).readdirIfExists()) {
+		const hash = file.slice(0, file.indexOf('.'));
+		const stat = await fs.promises.stat(`${folder}/${file}`).catch(() => null);
+		if (!stat || stat.mtimeMs > before) kept.add(hash);
+		else old.push([hash, `${folder}/${file}`]);
 	}
 	const shas = new Set([...currentDexes().values()].flatMap(loaded => [...loaded.uploads.values()].map(image => image.sha)));
 	for (const hash of kept) {
-		for (const folder of folders) {
-			const path = FS(`${folder}/${hash}.json.br`);
-			const text = path.existsSync() ? zlib.brotliDecompressSync(path.readBufferSync()).toString() :
-				await FS(`${folder}/${hash}.json`).readIfExists();
-			const data = JSON.parse(text || '{}');
-			for (const part of [...data.parents || [], ...Object.values(data.parts || {}), data.world]) {
-				if (typeof part === 'string') kept.add(part);
-			}
-			for (const image of Object.values<AnyObject>(data.images || {})) shas.add(image.file.slice(0, image.file.indexOf('.')));
+		const path = dataFile(hash);
+		const data = path.existsSync() ? JSON.parse(zlib.brotliDecompressSync(path.readBufferSync()).toString()) : {};
+		for (const part of [...data.parents || [], ...data.sim?.parents || [], ...Object.values(data.parts || {}), data.world]) {
+			if (typeof part === 'string') kept.add(part);
 		}
+		for (const image of Object.values<AnyObject>(data.images || {})) shas.add(image.file.slice(0, image.file.indexOf('.')));
 	}
 	const deleted = old.filter(([hash]) => !kept.has(hash));
 	for (const [hash, path] of deleted) {

@@ -1,4 +1,5 @@
 import * as crypto from 'crypto';
+import * as zlib from 'zlib';
 import { FS, Streams, Utils } from '../../lib';
 import { PRNG } from '../../sim/prng';
 
@@ -174,7 +175,7 @@ export class HostedStream extends Streams.ObjectReadWriteStream<string> {
 		guest.sendTo(this.room.roomid, `|hostcheck|${JSON.stringify(check)}`);
 	}
 	publish() {
-		if (!FS(this.frozen!.path).existsSync()) FS(this.frozen!.path).writeSync(this.frozen!.text);
+		if (!FS(this.frozen!.path).existsSync()) FS(this.frozen!.path).writeSync(zlib.brotliCompressSync(this.frozen!.text));
 	}
 	begin(connection: Connection) {
 		if (!this.frozen) {

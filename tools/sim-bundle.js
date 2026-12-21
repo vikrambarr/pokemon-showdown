@@ -3,17 +3,16 @@
 const path = require('path');
 const fs = require('fs');
 const zlib = require('zlib');
-const crypto = require('crypto');
 const esbuild = require('esbuild');
 
 const dist = path.resolve(__dirname, '../dist');
-const outDir = path.resolve(process.argv[2] || 'simbundle');
-const mods = process.argv.length > 3 ? process.argv.slice(3) :
-	['gen9', ...fs.readdirSync(path.join(dist, 'data/mods')).filter(mod => fs.existsSync(path.join(dist, 'data/mods', mod, 'scripts.js')))];
+const outDir = path.resolve(process.argv[2] || 'dexes/built/sim');
+const mods = fs.readdirSync(path.join(dist, 'data/mods'));
+const gens = mods.filter(mod => /^gen[1-8]$/.test(mod));
 
 const STUBS = {
 	'fs': `const files = {};
-module.exports = {files, readdirSync: () => ${JSON.stringify(fs.readdirSync(path.join(dist, 'data/mods')))}, existsSync: () => false,
+module.exports = {files, readdirSync: () => ${JSON.stringify(mods)}, existsSync: () => false,
 	readFileSync: file => { if (Object.prototype.hasOwnProperty.call(files, file)) return files[file]; const error = new Error('ENOENT'); error.code = 'ENOENT'; throw error; }};`,
 	'path': `function resolve(...parts) { let out = []; for (const part of parts) { if (part.startsWith('/')) out = []; for (const segment of part.split('/')) { if (segment === '..') out.pop(); else if (segment && segment !== '.') out.push(segment); } } return '/' + out.join('/'); }
 module.exports = {resolve, join: resolve, dirname: file => resolve(file, '..'), basename: file => file.split('/').pop(), sep: '/'};`,
@@ -24,14 +23,15 @@ module.exports = {resolve, join: resolve, dirname: file => resolve(file, '..'), 
 		return new Function(...Object.keys(scope), 'return function (' + (params || []).join(', ') + ') {\\n' + code + '\\n};')(...Object.values(scope));
 	},
 };`,
+	'zlib': `module.exports = {brotliDecompressSync: text => text};`,
 	'node:util': `module.exports = {isDeepStrictEqual: (a, b) => JSON.stringify(a) === JSON.stringify(b)};`,
 	'lib': `module.exports = {Utils: require(${JSON.stringify(path.join(dist, 'lib/utils.js'))}).Utils, Streams: require(${JSON.stringify(path.join(dist, 'lib/streams.js'))})};`,
 	'missing': `const error = new Error('Cannot find module'); error.code = 'MODULE_NOT_FOUND'; throw error;`,
 	'empty': `module.exports = {};`,
 };
 
-const SHARED = `'use strict';
-const modules = require('sim-modules');
+const WORKER = `'use strict';
+const modules = globalThis.simModules = {...require('sim-modules'), ...globalThis.simModules};
 const {resolve} = require('path');
 globalThis.require = function (id) {
 	const key = resolve(id);
@@ -44,25 +44,7 @@ const {files} = require('fs');
 const {Dex} = require('${dist}/sim/dex');
 const {buildDex, buildFormat} = require('${dist}/sim/dex-custom');
 const {tooltipValues} = require('${dist}/sim/dex-tooltips');
-`;
-
-const WORKER = `${SHARED}const dexes = {};
-globalThis.onmessage = function (event) {
-	const {hash, layers, rules, query} = event.data;
-	for (const id in layers) files['dexes/built/data/' + id + '.json'] = layers[id];
-	let result = {rqid: query ? query.rqid : 0};
-	try {
-		const dex = dexes[hash] || (dexes[hash] = buildDex({hash}));
-		const ruleset = (rules || []).filter(rule => Dex.formats.get(rule).exists);
-		if (query) result = tooltipValues(query, buildFormat(dex, {name: 'Tooltips', gameType: query.gameType, ruleset}));
-	} catch (e) {
-		result.error = String(e && e.message);
-	}
-	postMessage(result);
-};
-`;
-
-const HOST = `${SHARED}const {BattleStream} = require('${dist}/sim/battle-stream');
+const {BattleStream} = require('${dist}/sim/battle-stream');
 const {TeamValidator} = require('${dist}/sim/team-validator');
 const {Teams} = require('${dist}/sim/teams');
 let setup = null;
@@ -100,26 +82,35 @@ function write(line) {
 	}
 	void stream.write(line);
 }
+function define(mod, code) {
+	for (const name in code) {
+		const key = '/data/mods/' + mod + '/' + name;
+		if (modules[key]) continue;
+		let loaded = null;
+		modules[key] = () => {
+			if (!loaded) {
+				loaded = {exports: {}};
+				new Function('module', 'exports', 'require', code[name])(loaded, loaded.exports, id => globalThis.require(resolve('/data/mods/' + mod, id)));
+			}
+			return loaded.exports;
+		};
+	}
+	if (!Dex.dexes[mod]) Dex.dexes[mod] = new Dex.ModdedDex(mod);
+}
 function install(next) {
 	setup = next;
 	for (const id in setup.layers) {
-		files['dexes/built/data/' + id + '.json'] = id === setup.hash ?
+		const {code} = JSON.parse(setup.layers[id]);
+		for (const mod in code) define(mod, code[mod]);
+		files['dexes/built/data/' + id + '.json.br'] = setup.mod && id === setup.hash ?
 			JSON.stringify({...JSON.parse(setup.layers[id]), mod: setup.mod}) : setup.layers[id];
 	}
-	setup.scripts.forEach((scripts, index) => {
-		const mod = setup.mod + (index || '');
+	(setup.scripts || []).forEach((scripts, index) => {
 		const inherit = index + 1 < setup.scripts.length ? setup.mod + (index + 1) : setup.engine;
-		for (const name in scripts) {
-			let loaded = null;
-			modules['/data/mods/' + mod + '/' + name] = () => {
-				if (!loaded) {
-					new Function('exports', 'require', scripts[name])(loaded = {}, globalThis.require);
-					if (name === 'scripts') loaded.Scripts = {...loaded.Scripts, inherit, gen: Dex.mod(setup.engine).gen};
-				}
-				return loaded;
-			};
-		}
-		Dex.dexes[mod] = new Dex.ModdedDex(mod);
+		define(setup.mod + (index || ''), {
+			...scripts,
+			scripts: scripts.scripts + '\\nexports.Scripts = {...exports.Scripts, inherit: ' + JSON.stringify(inherit) + ', gen: ' + Dex.mod(setup.engine).gen + '};',
+		});
 	});
 }
 function tables() {
@@ -149,6 +140,7 @@ globalThis.onmessage = function (event) {
 	let result = {rqid: data.query ? data.query.rqid : 0};
 	try {
 		if (data.setup && (!setup || setup.mod !== data.setup.mod || setup.hash !== data.setup.hash)) install(data.setup);
+		if (data.setup) buildDex({hash: setup.hash});
 		if (data.tables) {
 			result = {tables: tables()};
 		} else if (data.validate) {
@@ -165,37 +157,26 @@ globalThis.onmessage = function (event) {
 };
 `;
 
-function bundle(mod, host) {
-	const files = {};
-	for (const file of fs.readdirSync(path.join(dist, 'data'))) {
-		if (file.endsWith('.js')) files[`/data/${file.slice(0, -3)}`] = path.join(dist, 'data', file);
+const DATA = {};
+const EXTRA = {};
+for (const [folder, dir] of [['/data', 'data'], ...gens.map(mod => [`/data/mods/${mod}`, `data/mods/${mod}`]), ['/sim', 'sim']]) {
+	for (const file of fs.readdirSync(path.join(dist, dir))) {
+		if (!file.endsWith('.js')) continue;
+		const name = file.slice(0, -3);
+		(['learnsets', 'random-teams', 'dex-random'].includes(name) ? EXTRA : DATA)[`${folder}/${name}`] = path.join(dist, dir, file);
 	}
-	const included = mod === 'gen9' ? [] : [mod];
-	for (const current of included) {
-		const dir = path.join(dist, 'data/mods', current);
-		for (const file of fs.readdirSync(dir)) {
-			if (!file.endsWith('.js')) continue;
-			files[`/data/mods/${current}/${file.slice(0, -3)}`] = path.join(dir, file);
-			for (const match of fs.readFileSync(path.join(dir, file), 'utf8').matchAll(/require\("\.\.\/([a-z0-9]+)\/|^ {2}inherit: "([a-z0-9]+)"|\.mod\("([a-z0-9]+)"\)/gm)) {
-				const dependency = match[1] || match[2] || match[3];
-				if (fs.existsSync(path.join(dist, 'data/mods', dependency)) && !included.includes(dependency)) included.push(dependency);
-			}
-		}
-	}
-	for (const current of host ? fs.readdirSync(path.join(dist, 'data/mods')) : []) {
-		const file = path.join(dist, 'data/mods', current, 'random-teams.js');
-		if (fs.existsSync(file)) files[`/data/mods/${current}/random-teams`] = file;
-	}
-	files['/config/formats'] = path.join(dist, 'config/formats.js');
-	for (const name of host ? ['sim/dex-random', 'sim/dex', 'sim/prng', 'sim/teams', 'data/random-battles/gen9/teams'] : []) {
-		files[`/${name}`] = path.join(dist, `${name}.js`);
-	}
-	const table = Object.entries(files).map(([key, file]) => {
-		const target = key.endsWith('/learnsets') && !host ? `sim-learnsets:${file}` : file;
-		return `\t${JSON.stringify(key)}: () => require(${JSON.stringify(target)}),`;
-	});
+}
+DATA['/config/formats'] = path.join(dist, 'config/formats.js');
+EXTRA['/data/random-battles/gen9/teams'] = path.join(dist, 'data/random-battles/gen9/teams.js');
+
+const table = files => `{\n${Object.entries(files).map(([key, file]) => `\t${JSON.stringify(key)}: () => require(${JSON.stringify(file)}),`).join('\n')}\n}`;
+const LEARNSETS = `() => ({Learnsets: ${JSON.stringify(Object.fromEntries(
+	Object.keys(require(path.join(dist, 'data/learnsets.js')).Learnsets).map(id => [id, {}])
+))}})`;
+
+function bundle(host) {
 	return esbuild.build({
-		stdin: { contents: host ? HOST : WORKER, resolveDir: dist, sourcefile: 'sim-bundle-worker.js' },
+		stdin: { contents: host ? `globalThis.simModules = ${table(EXTRA)};` : WORKER, resolveDir: dist, sourcefile: host ? 'host.js' : 'sim.js' },
 		write: false,
 		bundle: true,
 		minify: !process.env.SIM_BUNDLE_DEBUG,
@@ -207,7 +188,14 @@ function bundle(mod, host) {
 			name: 'sim',
 			setup(build) {
 				build.onResolve({ filter: /^sim-modules$/ }, () => ({ path: 'modules', namespace: 'sim' }));
-				build.onResolve({ filter: /^sim-learnsets:/ }, args => ({ path: args.path.slice(14), namespace: 'sim-learnsets' }));
+				build.onResolve({ filter: host ? /^\.\.?\// : /\/dex-random$/ }, args => {
+					const file = `/${path.relative(dist, path.resolve(args.resolveDir, args.path))}`;
+					const name = [file, `${file}/index`].find(key => (host ? DATA : EXTRA)[key]);
+					return name ? { path: name, namespace: 'shared' } : undefined;
+				});
+				build.onLoad({ filter: /.*/, namespace: 'shared' }, args => ({
+					contents: `module.exports = globalThis.simModules[${JSON.stringify(args.path)}]();`,
+				}));
 				build.onResolve({ filter: /^(fs|path|vm|node:util|node:crypto|crypto|child_process|os|zlib|net|http|https|url)$/ },
 					args => ({ path: args.path, namespace: 'sim' }));
 				build.onResolve({ filter: /^(\.\.\/)+lib$/ }, () => ({ path: 'lib', namespace: 'sim' }));
@@ -219,13 +207,8 @@ function bundle(mod, host) {
 					return fs.existsSync(file) ? { path: file } : { path: 'missing', namespace: 'sim' };
 				});
 				build.onLoad({ filter: /.*/, namespace: 'sim' }, args => ({
-					contents: args.path === 'modules' ? `module.exports = {\n${table.join('\n')}\n};` : STUBS[args.path] || STUBS.empty,
+					contents: args.path === 'modules' ? `module.exports = ${table(DATA).slice(0, -1)}\t"/data/learnsets": ${LEARNSETS},\n};` : STUBS[args.path] || STUBS.empty,
 					resolveDir: dist,
-				}));
-				build.onLoad({ filter: /.*/, namespace: 'sim-learnsets' }, args => ({
-					contents: `exports.Learnsets = ${JSON.stringify(Object.fromEntries(
-						Object.keys(require(args.path).Learnsets).map(id => [id, {}])
-					))};`,
 				}));
 				build.onLoad({ filter: /\/data\/mods\/.*\.js$/ }, args => ({
 					contents: fs.readFileSync(args.path, 'utf8').replace(/require\("\.\.\/" \+ /g, 'globalThis.require("/data/mods/" + '),
@@ -238,27 +221,11 @@ function bundle(mod, host) {
 
 (async () => {
 	fs.mkdirSync(outDir, { recursive: true });
-	const index = {};
-	for (const mod of mods) {
-		for (const host of [false, true]) {
-			const { outputFiles: [output] } = await bundle(mod, host);
-			const hash = crypto.createHash('sha256').update(output.contents).digest('hex').slice(0, 20);
-			const name = `${mod}.${host ? 'host.' : ''}${hash}.js`;
-			if (!fs.existsSync(path.join(outDir, name))) {
-				fs.writeFileSync(path.join(outDir, name), output.contents);
-				fs.writeFileSync(path.join(outDir, `${name}.br`), zlib.brotliCompressSync(output.contents));
-			}
-			index[host ? `host/${mod}` : mod] = name;
-		}
+	for (const host of [false, true]) {
+		const { outputFiles: [output] } = await bundle(host);
+		fs.writeFileSync(path.join(outDir, `${host ? 'host' : 'sim'}.js.br`), zlib.brotliCompressSync(output.contents));
 	}
-	const before = fs.existsSync(path.join(outDir, 'index.json')) ?
-		Object.values(JSON.parse(fs.readFileSync(path.join(outDir, 'index.json'), 'utf8'))) : [];
-	fs.writeFileSync(path.join(outDir, 'index.json'), JSON.stringify(index));
-	const kept = new Set([...before, ...Object.values(index)].flatMap(name => [name, `${name}.br`, 'index.json']));
-	for (const file of fs.readdirSync(outDir)) {
-		if (!kept.has(file)) fs.unlinkSync(path.join(outDir, file));
-	}
-	console.log(`Wrote ${Object.keys(index).length} sim bundles to ${outDir}`);
+	console.log(`Wrote the sim to ${outDir}`);
 })().catch(e => {
 	console.error(e);
 	process.exit(1);

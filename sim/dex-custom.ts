@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as zlib from 'zlib';
 import { Dex, toID, type DexTable, type ModdedDex } from './dex';
 import type { TypeData } from './dex-data';
 import type { Format, FormatData } from './dex-formats';
@@ -272,8 +273,9 @@ export function loadLayer(hash: string): DexLayer {
 	for (const entry of built.values()) {
 		if (entry.data?.hash === hash) return entry.data;
 	}
-	const path = `${(global as any).Config?.dexdatapath || 'dexes/built/data'}/${hash}.json`;
-	return JSON.parse(fs.readFileSync(path, 'utf8'));
+	const path = `${(global as any).Config?.dexdatapath || 'dexes/built/data'}/${hash}.json.br`;
+	const data = JSON.parse(zlib.brotliDecompressSync(fs.readFileSync(path)).toString());
+	return { ...data, ...data.sim };
 }
 
 function linked(Pokedex: DexTable<SpeciesData>, evolutions: DexLayer['evolutions'] = {}) {
