@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'async_hooks';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as zlib from 'zlib';
+import { promisify } from 'util';
 import { FS, Utils } from '../../lib';
 import {
 	baseEffect, buildBase, buildDex, buildFormat, canStack, EFFECT_TABLES, fusedEngine, isBuiltDex, isObject, releaseDex,
@@ -287,7 +288,7 @@ export function ancestorsOf(loaded: LoadedDex) {
 function parentLayers(row: DexRow) {
 	return row.parents.map(dexid => {
 		const parent = currentDexes().get(dexid);
-		if (!parent) throw new Chat.ErrorMessage(`${row.name}'s world has a dex that is not loaded.`);
+		if (!parent) throw new Chat.ErrorMessage(`${row.name} is based on a dex that is not loaded.`);
 		return parent;
 	});
 }
@@ -315,10 +316,14 @@ function pruneBases() {
 }
 
 export function baseName(row: DexRow) {
-	if (!row.parents.length) return row.mod;
+	if (!row.parents.length) {
+		const mod = Files.isMod(row) ? Dex.mod(row.mod).parentMod : row.mod;
+		if (isWorld(mod)) return `Gen ${mod.slice(3)}`;
+		return [...currentDexes().values()].find(other => Files.isMod(other.row) && other.row.mod === mod)?.row.name || mod;
+	}
 	const parents = row.parents.map(dexid => currentDexes().get(dexid));
 	const names = parents.map((parent, i) => parent?.row.name || row.parents[i]).join(' + ');
-	return parents.every(parent => parent?.row.mod === row.mod) ? names : `${names} (on ${row.mod})`;
+	return Files.isMod(row) || parents.every(parent => parent?.row.mod === row.mod) ? names : `${names} (on ${row.mod})`;
 }
 
 function depthOf(loaded: LoadedDex): number {
@@ -879,7 +884,7 @@ async function readDex(dexid: ID): Promise<Stored | null> {
 	for (const parent of row.parents) {
 		if (!currentDexes().has(parent)) await refresh(parent);
 	}
-	return { row, editors, ...await Files.loadDex(row, `${Files.folderOf(row)}/repo`, async source => {
+	return { row, editors, ...await Files.loadDex(row, Files.folderOf(row), async source => {
 		if (!currentDexes().has(source) && !refreshing.has(source)) await refresh(source);
 	}) };
 }
@@ -1186,9 +1191,9 @@ export function hostedFiles(loaded: LoadedDex) {
 	const layers = hostedLayers(loaded);
 	const cached = hostFiles.get(loaded);
 	if (cached?.layers.length !== layers.length || layers.some((layer, i) => layer !== cached.layers[i])) {
-		const text = JSON.stringify(layers.map(layer => modScripts(`${Files.folderOf(layer.row)}/repo`)));
+		const text = JSON.stringify(layers.map(layer => modScripts(Files.folderOf(layer.row))));
 		const mod = `mod${crypto.createHash('sha256').update(loaded.row.mod + text).digest('hex').slice(0, 20)}`;
-		hostFiles.set(loaded, { layers, files: { text, mod, path: `${Config.dexdatapath || 'dex-data'}/${mod}.json` } });
+		hostFiles.set(loaded, { layers, files: { text, mod, path: `${Config.dexdatapath || 'dexes/built/data'}/${mod}.json` } });
 	}
 	const { files } = hostFiles.get(loaded)!;
 	if (!FS(files.path).existsSync()) FS(files.path).writeSync(files.text);
@@ -1225,7 +1230,7 @@ export function battleData(formatid: string) {
 	const sets = data.team === 'random' ? randbatsFile(loaded, data.gameType === 'doubles' ? 'doubles' : 'singles') : '';
 	const layers = hostedLayers(loaded);
 	const coded = sets && ancestorsOf(loaded).find(layer => (
-		(Files.isMod(layer.row) || layers.includes(layer)) && FS(`${Files.folderOf(layer.row)}/repo/random-teams.ts`).existsSync()
+		(Files.isMod(layer.row) || layers.includes(layer)) && FS(`${Files.folderOf(layer.row)}/random-teams.ts`).existsSync()
 	));
 	const generator = coded &&
 		(coded.row.server ? coded.row.mod : `${hostedFiles(loaded).mod}${layers.indexOf(coded) || ''}`);
@@ -1260,7 +1265,7 @@ export function hiddenFormat(formatid: string) {
 }
 
 function saveLayer(data: { hash: string, sets?: PokemonSet[] }) {
-	const path = FS(`${Config.dexdatapath || 'dex-data'}/${data.hash}.json`);
+	const path = FS(`${Config.dexdatapath || 'dexes/built/data'}/${data.hash}.json`);
 	if (path.existsSync()) return;
 	path.parentDir().mkdirpSync();
 	path.writeSync(JSON.stringify(data));
@@ -1396,19 +1401,15 @@ async function saveSnapshots(used?: LoadedDex) {
 }
 
 const writingSnapshots = new Set<string>();
+const compress = promisify<string, zlib.BrotliOptions, Buffer>(zlib.brotliCompress);
 
 async function writeSnapshot(hash: string, data: AnyObject) {
-	const path = FS(`${Config.dexsnapshotpath || 'dex-snapshots'}/${hash}.json`);
+	const path = FS(`${Config.dexsnapshotpath || 'dexes/built/snapshots'}/${hash}.json.br`);
 	if (path.existsSync() || writingSnapshots.has(path.path)) return;
 	writingSnapshots.add(path.path);
 	try {
 		await path.parentDir().mkdirp();
-		const text = JSON.stringify(data);
-		await path.write(text);
-		zlib.brotliCompress(text, (err, compressed) => {
-			if (err) return Monitor.crashlog(err, 'Compressing a dex snapshot');
-			void FS(`${path.path}.br`).safeWrite(compressed).catch(e => Monitor.crashlog(e, 'Compressing a dex snapshot'));
-		});
+		await path.safeWrite(await compress(JSON.stringify(data), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }));
 	} finally {
 		writingSnapshots.delete(path.path);
 	}
@@ -1416,7 +1417,7 @@ async function writeSnapshot(hash: string, data: AnyObject) {
 
 export async function prune(age = PRUNE_AGE) {
 	const before = Date.now() - age;
-	const folders = [Config.dexsnapshotpath || 'dex-snapshots', Config.dexdatapath || 'dex-data'];
+	const folders = [Config.dexsnapshotpath || 'dexes/built/snapshots', Config.dexdatapath || 'dexes/built/data'];
 	const battles = [...Rooms.rooms.values()].map(room => (
 		room.battle && room.log.log.find(line => line.startsWith('|dex|'))?.slice(5)
 	));
@@ -1440,7 +1441,10 @@ export async function prune(age = PRUNE_AGE) {
 	const shas = new Set([...currentDexes().values()].flatMap(loaded => [...loaded.uploads.values()].map(image => image.sha)));
 	for (const hash of kept) {
 		for (const folder of folders) {
-			const data = JSON.parse(await FS(`${folder}/${hash}.json`).readIfExists() || '{}');
+			const path = FS(`${folder}/${hash}.json.br`);
+			const text = path.existsSync() ? zlib.brotliDecompressSync(path.readBufferSync()).toString() :
+				await FS(`${folder}/${hash}.json`).readIfExists();
+			const data = JSON.parse(text || '{}');
 			for (const part of [...data.parents || [], ...Object.values(data.parts || {}), data.world]) {
 				if (typeof part === 'string') kept.add(part);
 			}
@@ -1599,14 +1603,14 @@ function resolveBase(on: string, mod?: string, height = 0) {
 	const base = Dex.dexes[modid];
 	if (!base || isBuiltDex(modid)) {
 		throw new Chat.ErrorMessage(mod ? `"${mod}" is not a valid mod.` :
-			`"${on}" is not a valid world.`);
+			`"${on}" is not a dex or generation.`);
 	}
 	const otherGen = parents.find(parent => parent.dex.gen !== base.includeData().gen);
 	if (otherGen) throw new Chat.ErrorMessage(`${otherGen.row.name} is a different generation from ${modid}.`);
 	if (new Set(parents).size < parents.length) throw new Chat.ErrorMessage(`That has the same dex twice.`);
-	if (parents.length > MAX_PARENTS) throw new Chat.ErrorMessage(`A world can join at most ${MAX_PARENTS} dexes.`);
+	if (parents.length > MAX_PARENTS) throw new Chat.ErrorMessage(`A dex can be based on at most ${MAX_PARENTS} dexes.`);
 	if (parents.some(parent => depthOf(parent) + 1 + height >= MAX_DEPTH)) {
-		throw new Chat.ErrorMessage(`Worlds can only be nested ${MAX_DEPTH} deep.`);
+		throw new Chat.ErrorMessage(`Copies of copies can only go ${MAX_DEPTH} deep.`);
 	}
 	const species = parents.length ? [] : gameSpecies(base);
 	return { parents, modid, base, species };
@@ -1663,20 +1667,20 @@ export const setName = mutation(async (loaded: LoadedDex, name: string) => {
 export const setBase = mutation(async (loaded: LoadedDex, on: string, mod?: string) => {
 	const { parents, modid, base, species } = resolveBase(on, mod, heightOf(loaded));
 	if (parents.some(parent => ancestorsOf(parent).includes(loaded))) {
-		throw new Chat.ErrorMessage(`A dex can't be in its own world, or in the world of a dex in its world.`);
+		throw new Chat.ErrorMessage(`A dex can't be based on itself, or on a dex that is based on it.`);
 	}
 	const children = childrenOf(loaded);
 	if (children.length && base.includeData().gen !== loaded.dex.gen) {
-		throw new Chat.ErrorMessage(`${Chat.count(children, 'dexes are', 'dex is')} set in ${loaded.row.name}, so it has to stay Gen ${loaded.dex.gen}.`);
+		throw new Chat.ErrorMessage(`${Chat.count(children, 'dexes are', 'dex is')} based on ${loaded.row.name}, so it has to stay Gen ${loaded.dex.gen}.`);
 	}
 	const row = { ...loaded.row, mod: modid, parents: parents.map(parent => parent.row.dexid), species, removed: [] };
 	if (reaches(row.parents, row.dexid)) {
-		throw new Chat.ErrorMessage(`That would loop: a dex in that world follows ${loaded.row.name}, or a dex set in it.`);
+		throw new Chat.ErrorMessage(`That would loop: that dex follows ${loaded.row.name}, or a dex based on it.`);
 	}
 	const stale: string[] = [];
 	check(compile(row, loaded.entries, loaded.effects, stale));
 	Object.assign(stage(loaded.row.dexid).row, { mod: modid, parents: row.parents, species, removed: [] });
-	note(loaded.row.dexid, `set world to ${baseName(row)}`);
+	note(loaded.row.dexid, `base on ${baseName(row)}`);
 	return { loaded: await save(loaded), stale };
 });
 
@@ -1857,7 +1861,7 @@ export const deleteDex = mutation(async (loaded: LoadedDex) => {
 	const dexid = loaded.row.dexid;
 	const children = childrenOf(loaded);
 	if (children.length) {
-		throw new Chat.ErrorMessage(`${Chat.count(children, 'dexes are', 'dex is')} set in ${loaded.row.name}, so it can't be deleted.`);
+		throw new Chat.ErrorMessage(`${Chat.count(children, 'dexes are', 'dex is')} based on ${loaded.row.name}, so it can't be deleted.`);
 	}
 	pinFollowers(loaded, undefined, undefined, true);
 	mutations.getStore()!.stored.set(dexid, null);
@@ -2583,7 +2587,7 @@ async function copyInto(target: LoadedDex, keys: Fork[], frozen = false) {
 		copied.push([table, entry]);
 	}
 	if (reaches(followed, target.row.dexid)) {
-		throw new Chat.ErrorMessage(`${target.row.name} can't follow that: it comes from a dex set in ${target.row.name}, or that follows it.`);
+		throw new Chat.ErrorMessage(`${target.row.name} can't follow that: it comes from a dex based on ${target.row.name}, or that follows it.`);
 	}
 	const stale: string[] = [];
 	check(compile({ ...target.row, species: [...species] }, entries, effects, stale));
@@ -2696,7 +2700,7 @@ export function effectEditor(loaded: LoadedDex, table: EffectTable, name: string
 	const built = handlersOf(loaded.dex.data[table][id]).map(([path, fn]): [string, string] => [path, dedent(fn.toString())]);
 	let own: ReturnType<typeof ownHandlers> = null;
 	for (const layer of Files.isMod(loaded.row) ? [loaded] : hostedLayers(loaded).reverse()) {
-		const found = ownHandlers(`${Files.folderOf(layer.row)}/repo`, `${table.toLowerCase()}.ts`, id);
+		const found = ownHandlers(Files.folderOf(layer.row), `${table.toLowerCase()}.ts`, id);
 		if (!found) continue;
 		const below: [string, string][] = found.inherit && own ? own.handlers.filter(([path]) => !found.handlers.some(([other]) => other === path)) : [];
 		own = { handlers: [...below, ...found.handlers], inherit: found.inherit && (!own || own.inherit) };

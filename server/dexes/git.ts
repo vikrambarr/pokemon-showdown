@@ -18,8 +18,9 @@ const DEX_FILES = [
 const ROOT_FILE = /^[a-z0-9-]+\.ts$/;
 const VERSION_FILE = 'version.txt';
 
-const root = () => Config.dexpath || 'dexes';
-const tokens = () => FS(`${root()}/tokens.json`);
+const root = () => Config.dexpath || 'dexes/source';
+const tokens = () => FS(`${root()}/../tokens.json`);
+const hooks = () => `${root()}/../built/hooks`;
 const hash = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 const pending = new Map<string, (body: string, env: AnyObject) => Promise<string | null>>();
 const tickets = new Map<string, { userid: ID, account: string, expires: number }>();
@@ -27,7 +28,7 @@ let port = 0;
 
 function git(folder: string, args: string[], env: AnyObject = {}, input?: Buffer) {
 	return new Promise<Buffer>((resolve, reject) => {
-		const child = execFile('git', ['-C', `${folder}/repo`, ...args], {
+		const child = execFile('git', ['-C', folder, '--git-dir=.git', ...args], {
 			env: { ...process.env, ...env }, encoding: 'buffer', maxBuffer: MAX_PUSH * 2,
 		}, (err, stdout, stderr) => (err ? reject(new Error(stderr.toString() || err.message)) : resolve(stdout)));
 		child.stdin!.end(input);
@@ -105,13 +106,13 @@ function backend(
 ) {
 	const url = new URL(req.url!, 'http://localhost');
 	const config = {
-		'core.hooksPath': `${root()}/.hooks`, 'receive.denyCurrentBranch': 'updateInstead', 'receive.denyNonFastForwards': 'true',
+		'core.hooksPath': hooks(), 'receive.denyCurrentBranch': 'updateInstead', 'receive.denyNonFastForwards': 'true',
 		'receive.denyDeletes': 'true', 'receive.fsckObjects': 'true', 'receive.maxInputSize': `${MAX_PUSH}`,
 		'http.receivepack': env.REMOTE_USER ? 'true' : 'false', 'uploadpack.allowFilter': 'true',
 	};
 	const child = spawn('git', ['http-backend'], {
 		env: {
-			...process.env, ...env, GIT_PROJECT_ROOT: folder, PATH_INFO: `/repo/${path}`, GIT_HTTP_EXPORT_ALL: '1',
+			...process.env, ...env, GIT_PROJECT_ROOT: root(), PATH_INFO: `${folder.slice(root().length)}/${path}`, GIT_HTTP_EXPORT_ALL: '1',
 			REQUEST_METHOD: req.method!, QUERY_STRING: url.search.slice(1), CONTENT_TYPE: req.headers['content-type'] || '',
 			HTTP_CONTENT_ENCODING: req.headers['content-encoding'] || '', GIT_PROTOCOL: [req.headers['git-protocol'] || ''].join(),
 			GIT_CONFIG_COUNT: `${Object.keys(config).length}`,
@@ -306,12 +307,12 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
 }
 
 export function listen(listenPort: number) {
-	FS(`${root()}/.hooks`).mkdirpSync();
-	FS(`${root()}/.hooks/pre-receive`).writeSync(
+	FS(hooks()).mkdirpSync();
+	FS(`${hooks()}/pre-receive`).writeSync(
 		`#!/bin/sh\nexec curl -sS --fail-with-body --data-binary @- -H "X-Objects: $GIT_OBJECT_DIRECTORY" ` +
 		`-H "X-Alternates: $GIT_ALTERNATE_OBJECT_DIRECTORIES" "$DEX_CHECK"\n`
 	);
-	fs.chmodSync(`${root()}/.hooks/pre-receive`, 0o755);
+	fs.chmodSync(`${hooks()}/pre-receive`, 0o755);
 	const server = http.createServer((req, res) => {
 		handle(req, res).catch(err => {
 			Monitor.crashlog(err, 'A dex git request');

@@ -213,7 +213,7 @@ export function validateEntry(
 		if (official) throw new Chat.ErrorMessage(`${official.name} already exists, so it can't inherit from anything.`);
 		const base = input.inheritsFrom === null ? null : dex.species.get(input.inheritsFrom);
 		if (base && !source && (!base.exists || !dex.data.Pokedex[base.id]?.baseStats)) {
-			throw new Chat.ErrorMessage(`The Pokemon "${input.inheritsFrom}" does not exist in the dex's world.`);
+			throw new Chat.ErrorMessage(`The Pokemon "${input.inheritsFrom}" does not exist in what the dex is based on.`);
 		}
 		inheritsfrom = source ? source.inheritsfrom : base ? base.id : null;
 	}

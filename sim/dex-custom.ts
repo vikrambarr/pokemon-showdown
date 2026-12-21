@@ -272,7 +272,7 @@ export function loadLayer(hash: string): DexLayer {
 	for (const entry of built.values()) {
 		if (entry.data?.hash === hash) return entry.data;
 	}
-	const path = `${(global as any).Config?.dexdatapath || 'dex-data'}/${hash}.json`;
+	const path = `${(global as any).Config?.dexdatapath || 'dexes/built/data'}/${hash}.json`;
 	return JSON.parse(fs.readFileSync(path, 'utf8'));
 }
 

@@ -53,7 +53,7 @@ export interface Upload {
 
 const MAX_SPRITE_BYTES = 512 * 1024;
 
-const spritePath = (sha: string, format: string) => `${Config.dexspritepath || 'dex-sprites'}/${sha}.${format}`;
+const spritePath = (sha: string, format: string) => `${Config.dexspritepath || 'dexes/built/sprites'}/${sha}.${format}`;
 
 export function toKind(input: string) {
 	const kind = input.trim().toLowerCase().replace(/[\s_]+/g, '-');
@@ -128,7 +128,7 @@ export async function upload(
 }
 
 export async function prune(before: number, used: Set<string>) {
-	const folder = Config.dexspritepath || 'dex-sprites';
+	const folder = Config.dexspritepath || 'dexes/built/sprites';
 	for (const file of await FS(folder).readdirIfExists()) {
 		if (used.has(file.slice(0, file.indexOf('.'))) || (await fs.promises.stat(`${folder}/${file}`)).mtimeMs > before) continue;
 		await FS(`${folder}/${file}`).unlinkIfExists();

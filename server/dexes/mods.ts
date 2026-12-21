@@ -25,7 +25,7 @@ function linksOf(repo: string, file: string): string[] {
 			.filter(entry => entry.value?.properties?.some((part: any) => ['from', 'origin'].includes(keyOf(part))))
 			.map(keyOf),
 		...JSON.parse(fs.readFileSync(`${repo}/dex.json`, 'utf8')).parents
-			.flatMap((parent: string) => linksOf(`${repo}/../../${parent}/repo`, file)),
+			.flatMap((parent: string) => linksOf(`${repo}/../${parent}`, file)),
 	];
 }
 

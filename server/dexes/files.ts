@@ -28,13 +28,13 @@ export const canonical = (value: any): any => (Array.isArray(value) ? value.map(
 		Buffer.byteLength(a) - Buffer.byteLength(b) || Buffer.compare(Buffer.from(a), Buffer.from(b))
 	)).map(key => [key, canonical(value[key])])) : value);
 
-const root = () => Config.dexpath || 'dexes';
-const spritePath = (upload: Upload) => `${Config.dexspritepath || 'dex-sprites'}/${upload.sha}.${upload.format}`;
-const git = (folder: string, ...args: string[]) => ProcessManager.exec(['git', '-C', `${folder}/repo`, ...args]);
+const root = () => Config.dexpath || 'dexes/source';
+const spritePath = (upload: Upload) => `${Config.dexspritepath || 'dexes/built/sprites'}/${upload.sha}.${upload.format}`;
+const git = (folder: string, ...args: string[]) => ProcessManager.exec(['git', '-C', folder, '--git-dir=.git', ...args]);
 
 export const folderOf = (row: DexRow) => `${root()}/${toID(row.name)}-${row.dexid.slice(1)}`;
-export const isHosted = (row: DexRow) => !row.server && FS(`${folderOf(row)}/repo/scripts.ts`).existsSync();
-export const isMod = (row: DexRow) => row.server && FS(`${folderOf(row)}/repo/scripts.ts`).existsSync();
+export const isHosted = (row: DexRow) => !row.server && FS(`${folderOf(row)}/scripts.ts`).existsSync();
+export const isMod = (row: DexRow) => row.server && FS(`${folderOf(row)}/scripts.ts`).existsSync();
 export const uploadID = (dexid: ID, path: string) => crypto.createHash('sha256').update(`${dexid}/${path}`).digest('hex').slice(0, 24);
 
 export function storeSprite(upload: Upload, bytes: Buffer) {
@@ -185,7 +185,7 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 	}
 	if (Object.keys(settings).length) files.set('sprites.json', JSON.stringify(settings, null, '\t') + '\n');
 	for (const file of FS(folder).readdirSync()) {
-		if (file === '.git' || file === 'sprites' || files.has(file)) continue;
+		if (['.git', 'settings.json', 'sprites'].includes(file) || files.has(file)) continue;
 		if (!shaped || !file.endsWith('.ts')) FS(`${folder}/${file}`).unlinkIfExistsSync();
 	}
 	for (const [file, text] of files) {
@@ -362,7 +362,13 @@ export function folders() {
 	return found;
 }
 
+function ignoreSettings(folder: string) {
+	FS(`${folder}/.git/info`).mkdirpSync();
+	FS(`${folder}/.git/info/exclude`).writeSync('/settings.json\n');
+}
+
 export async function readDex(folder: string) {
+	ignoreSettings(folder);
 	const changes = (await git(folder, 'status', '--porcelain')).stdout;
 	if (changes) {
 		Monitor.warn(`Discarding unsaved changes in ${folder}:\n${changes}`);
@@ -372,12 +378,12 @@ export async function readDex(folder: string) {
 	const settings = JSON.parse(FS(`${folder}/settings.json`).readSync());
 	const { stdout } = await git(folder, 'log', '-1', '--format=%ct');
 	const row: DexRow = {
-		...canonical(JSON.parse(FS(`${folder}/repo/dex.json`).readSync())),
+		...canonical(JSON.parse(FS(`${folder}/dex.json`).readSync())),
 		dexid: `d${settings.number}` as ID, ownerid: settings.owner.id, ownername: settings.owner.name,
 		official: settings.official, server: settings.server, unlimited: settings.unlimited, visibility: settings.visibility,
 		password: settings.password, created: settings.created, updated: Number(stdout) * 1000,
 	};
-	if (isMod(row)) row.mod = modOf(`${folder}/repo`);
+	if (isMod(row)) row.mod = modOf(folder);
 	if (/[<>&"|\p{Cc}]/u.test(row.name)) {
 		throw new Error(`${folder}: the dex's name can't contain HTML, | or line breaks.`);
 	}
@@ -491,7 +497,7 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 }
 
 export function nextNumber() {
-	const path = FS(`${root()}/next-id`);
+	const path = FS(`${root()}/../next-id`);
 	const num = Number(path.readIfExistsSync()) || 1;
 	path.parentDir().mkdirpSync();
 	path.safeWriteSync(`${num + 1}\n`);
@@ -516,11 +522,12 @@ export async function commit(changes: { before?: LoadedDex, after?: LoadedDex, m
 					if (to !== from) FS(to).renameSync(from);
 				});
 			} else {
-				FS(`${to}/repo`).mkdirpSync();
+				FS(to).mkdirpSync();
 				undo.push(() => FS(to).rmdir(true));
 				await git(to, 'init', '-q');
 			}
-			await exportDex(after, `${to}/repo`, before);
+			await exportDex(after, to, before);
+			ignoreSettings(to);
 			await git(to, 'add', '-A');
 			if ((await git(to, 'status', '--porcelain')).stdout) {
 				await git(to, '-c', 'user.name=Pokemon Showdown', '-c', 'user.email=server', 'commit', '-q', `--author=${author}`, '-m', message);

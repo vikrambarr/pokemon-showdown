@@ -49,7 +49,7 @@ const {tooltipValues} = require('${dist}/sim/dex-tooltips');
 const WORKER = `${SHARED}const dexes = {};
 globalThis.onmessage = function (event) {
 	const {hash, layers, rules, query} = event.data;
-	for (const id in layers) files['dex-data/' + id + '.json'] = layers[id];
+	for (const id in layers) files['dexes/built/data/' + id + '.json'] = layers[id];
 	let result = {rqid: query ? query.rqid : 0};
 	try {
 		const dex = dexes[hash] || (dexes[hash] = buildDex({hash}));
@@ -103,7 +103,7 @@ function write(line) {
 function install(next) {
 	setup = next;
 	for (const id in setup.layers) {
-		files['dex-data/' + id + '.json'] = id === setup.hash ?
+		files['dexes/built/data/' + id + '.json'] = id === setup.hash ?
 			JSON.stringify({...JSON.parse(setup.layers[id]), mod: setup.mod}) : setup.layers[id];
 	}
 	setup.scripts.forEach((scripts, index) => {
