@@ -43,7 +43,7 @@ globalThis.require = function (id) {
 const {files} = require('fs');
 const {Dex} = require('${dist}/sim/dex');
 const {buildDex, buildFormat} = require('${dist}/sim/dex-custom');
-const {tooltipValues} = require('${dist}/sim/dex-tooltips');
+const {tooltipFormat, tooltipValues} = require('${dist}/sim/dex-tooltips');
 const {BattleStream} = require('${dist}/sim/battle-stream');
 const {TeamValidator} = require('${dist}/sim/team-validator');
 const {Teams} = require('${dist}/sim/teams');
@@ -147,8 +147,8 @@ globalThis.onmessage = function (event) {
 			const checked = buildFormat(buildDex(data.validate.dex), data.validate.dex.format);
 			result = {problems: checked.team ? [] : problemsOf(checked, data.validate.team) || []};
 		} else if (data.query) {
-			const ruleset = (data.rules || []).filter(rule => Dex.formats.get(rule).exists);
-			result = tooltipValues(data.query, buildFormat(buildDex({hash: setup.hash}), {name: 'Tooltips', gameType: data.query.gameType, ruleset}));
+			const format = tooltipFormat(buildDex({hash: setup.hash}), data.query.gameType, data.rules || []);
+			result = tooltipValues(data.query, format);
 		}
 	} catch (err) {
 		result.error = String(err && err.message);

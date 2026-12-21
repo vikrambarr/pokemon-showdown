@@ -1,7 +1,8 @@
 import { Battle } from './battle';
-import { toID } from './dex';
+import { Dex, toID, type ModdedDex } from './dex';
+import { buildFormat } from './dex-custom';
 import { countsAs } from './counts-as';
-import type { Format } from './dex-formats';
+import type { Format, FormatData } from './dex-formats';
 import type { Pokemon } from './pokemon';
 
 export interface TooltipMon {
@@ -197,6 +198,13 @@ function moveValues(
 		if (effectiveness !== undefined) (values.effectiveness ||= {})[identOf(target)] = effectiveness;
 	}
 	return values;
+}
+
+export function tooltipFormat(dex: ModdedDex, gameType: GameType, rules: string[]) {
+	const formatData = { name: 'Tooltips', gameType } as FormatData;
+	const ruleTable = dex.formats.getRuleTable(buildFormat(dex, formatData));
+	const ruleset = rules.filter(rule => Dex.formats.get(rule).exists && !ruleTable.has(toID(rule)));
+	return buildFormat(dex, { ...formatData, ruleset });
 }
 
 export function tooltipValues(q: TooltipQuery, format: Format): TooltipResult {
