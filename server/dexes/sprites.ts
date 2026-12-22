@@ -26,12 +26,7 @@ const SPRITE_KINDS: { [kind: string]: { width: number, height: number, max: numb
 };
 
 const USER_KINDS = ['front', 'back', 'front-shiny', 'back-shiny', 'icon', 'item', 'type'];
-const USER_SETTINGS = ['artist'];
-
 const SPRITE_SETTINGS: { [key: string]: [(value: any) => boolean, string] } = {
-	artist: [
-		value => typeof value === 'string' && !!value.trim() && value.trim().length <= 100, 'text up to 100 characters',
-	],
 	y: [value => Number.isInteger(value) && Math.abs(value) <= 96, 'a whole number from -96 to 96'],
 	gen: [value => Number.isInteger(value) && value >= 1 && value <= 5, 'a generation from 1 to 5'],
 };
@@ -42,7 +37,6 @@ export interface Upload {
 	kind: string;
 	dexid: ID;
 	path: string;
-	artist: string | null;
 	display: AnyObject;
 	credits?: { account?: string, name: string }[];
 	format: string;
@@ -70,22 +64,15 @@ export function checkKind(kind: string, official: boolean) {
 }
 
 export function toSettings(input: AnyObject, official = false) {
-	const display: AnyObject = {};
-	let artist: string | null = null;
-	const allowed = official ? Object.keys(SPRITE_SETTINGS) : USER_SETTINGS;
 	for (const key of Object.keys(input)) {
-		if (!Object.hasOwn(SPRITE_SETTINGS, key) || !allowed.includes(key)) {
-			throw new Chat.ErrorMessage(`"${key}" is not a valid sprite setting. Valid settings: ${allowed.join(', ')}.`);
+		if (!official) throw new Chat.ErrorMessage(`Only official dexes can have sprite settings.`);
+		if (!Object.hasOwn(SPRITE_SETTINGS, key)) {
+			throw new Chat.ErrorMessage(`"${key}" is not a valid sprite setting. Valid settings: ${Object.keys(SPRITE_SETTINGS).join(', ')}.`);
 		}
 		const [check, description] = SPRITE_SETTINGS[key];
 		if (!check(input[key])) throw new Chat.ErrorMessage(`"${key}" must be ${description}.`);
-		if (key === 'artist') {
-			artist = input[key].trim();
-		} else {
-			display[key] = input[key];
-		}
 	}
-	return { artist, display };
+	return { ...input };
 }
 
 export function decode(kind: string, input: string, official = false) {
@@ -121,8 +108,8 @@ export async function upload(
 ): Promise<Upload> {
 	await writeFile(image.sha, image.format, image.data);
 	return canonical({
-		uploadid: uploadID(dexid, path), sha: image.sha, kind, dexid, path, artist: kind === 'type' ? null : settings.artist,
-		display: settings.display, ...(!settings.artist && kind !== 'type' ? { credits: [{ account, name }] } : {}),
+		uploadid: uploadID(dexid, path), sha: image.sha, kind, dexid, path,
+		display: settings, ...(kind !== 'type' ? { credits: [{ account, name }] } : {}),
 		format: image.format, width: image.width, height: image.height, bytes: image.data.length,
 	});
 }

@@ -22,7 +22,7 @@ function linksOf(repo: string, file: string): string[] {
 	if (!fs.existsSync(`${repo}/${file}`)) return [];
 	return [
 		...entriesOf(fs.readFileSync(`${repo}/${file}`, 'utf8'))
-			.filter(entry => entry.value?.properties?.some((part: any) => ['from', 'origin'].includes(keyOf(part))))
+			.filter(entry => entry.value?.properties?.some((part: any) => keyOf(part) === 'from'))
 			.map(keyOf),
 		...JSON.parse(fs.readFileSync(`${repo}/dex.json`, 'utf8')).parents
 			.flatMap((parent: string) => linksOf(`${repo}/../${parent}`, file)),

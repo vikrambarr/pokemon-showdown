@@ -34,6 +34,7 @@ import { composeType, resolveTypes, validateType, type TypeEntry } from './types
 export type Effects = { [table in EffectTable]: Map<ID, EffectEntry> } & { TypeChart: Map<ID, TypeEntry> };
 export type Table = 'Pokedex' | EffectTable | 'TypeChart';
 export type Visibility = 'public' | 'private';
+export type Level = 'normal' | 'unlimited' | 'official';
 export type RandbatsGameType = 'singles' | 'doubles';
 export type Randbats = { [gameType in RandbatsGameType]: Map<ID, PokemonSet[]> };
 type Entry = SpeciesEntry | EffectEntry | TypeEntry;
@@ -47,9 +48,8 @@ export interface DexRow {
 	species: ID[];
 	removed: ID[];
 	parents: ID[];
-	official: boolean;
+	level: Level;
 	server: boolean;
-	unlimited: boolean;
 	visibility: Visibility;
 	password?: string | null;
 	description: string;
@@ -77,7 +77,7 @@ export interface LoadedDex {
 	data: Layer;
 	dex: ModdedDex;
 	randbats: Randbats;
-	world?: AnyObject;
+	genTables?: AnyObject;
 }
 
 type Stored = Pick<LoadedDex, 'row' | 'editors' | 'entries' | 'formats' | 'effects' | 'uploads' | 'randbats'>;
@@ -92,6 +92,7 @@ export const MAX_DESCRIPTION = 512;
 export const MAX_RANDBATS_SETS = 200;
 export const RANDBATS_GAME_TYPES: RandbatsGameType[] = ['singles', 'doubles'];
 export const VISIBILITIES = ['public', 'private'];
+export const LEVELS = ['normal', 'unlimited', 'official'];
 const MAX_SEARCH_RESULTS = 50;
 const MAX_POPULAR_FORMATS = 200;
 const POPULAR_DAYS = 14;
@@ -99,7 +100,7 @@ const POPULAR_CACHE_TIME = 60 * 60 * 1000;
 
 const GAME_TYPES = ['singles', 'doubles', 'triples', 'multi', 'freeforall'];
 const FORMAT_LISTS = ['ruleset', 'banlist', 'unbanlist', 'restricted'];
-const FORMAT_FLAGS = ['bestOfDefault', 'teraPreviewDefault', 'itemClauseDefault', 'debug'];
+export const FORMAT_FLAGS = ['bestOfDefault', 'teraPreviewDefault', 'itemClauseDefault', 'debug'];
 const TIER_VIEWS = ['singles', 'natdex', 'doubles', 'vgc', 'lc', 'dexorder'];
 const TIER_TAGS: { [view: string]: string[] } = {
 	singles: ['ag', 'uber', 'ou', 'uubl', 'uu', 'rubl', 'ru', 'nubl', 'nu', 'publ', 'pu', 'zubl', 'zu', 'nfe'],
@@ -128,7 +129,7 @@ function currentDexes() {
 	return mutations.getStore()?.dexes || dexes;
 }
 
-export const formatID = (row: DexRow, name: string) => `${toID(row.name)}${toID(name)}${row.official ? '' : row.dexid}` as ID;
+export const formatID = (row: DexRow, name: string) => `${toID(row.name)}${toID(name)}${row.level === 'official' ? '' : row.dexid}` as ID;
 const tableName = (table: Table) => (
 	table === 'Pokedex' ? 'Pokemon' : table === 'TypeChart' ? 'type' : EFFECT_NAMES[table]
 );
@@ -174,7 +175,7 @@ export function originalOf(entry: SpeciesEntry): Original | null {
 	return original && { species: original.species, learnset: original.learnset, tiers: original.tiers };
 }
 
-function originalEffect(table: Table, entry: Entry): Entry | null {
+export function originalEffect(table: Table, entry: Entry): Entry | null {
 	const original = originalData(table, entry);
 	return original && { ...entry, ...original } as Entry;
 }
@@ -318,7 +319,7 @@ function pruneBases() {
 export function baseName(row: DexRow) {
 	if (!row.parents.length) {
 		const mod = Files.isMod(row) ? Dex.mod(row.mod).parentMod : row.mod;
-		if (isWorld(mod)) return `Gen ${mod.slice(3)}`;
+		if (isGen(mod)) return `Gen ${mod.slice(3)}`;
 		return [...currentDexes().values()].find(other => Files.isMod(other.row) && other.row.mod === mod)?.row.name || mod;
 	}
 	const parents = row.parents.map(dexid => currentDexes().get(dexid));
@@ -389,7 +390,7 @@ function checkStorage(row: DexRow, used: number) {
 
 function ownedDexes(account: string) {
 	return [...currentDexes().values()].filter(loaded => (
-		loaded.row.ownerid === account && !loaded.row.official && !loaded.row.unlimited
+		loaded.row.ownerid === account && loaded.row.level === 'normal'
 	));
 }
 
@@ -412,7 +413,7 @@ export function load() {
 		setInterval(() => {
 			if (registeredOn !== Dex) reregister();
 		}, 5 * 1000).unref();
-		await saveWorlds();
+		await saveGens();
 		const pruning = () => void prune().catch(err => Monitor.crashlog(err, 'Pruning dex snapshots'));
 		setInterval(pruning, PRUNE_AGE).unref();
 		pruning();
@@ -452,7 +453,7 @@ function hostedLayers(loaded: LoadedDex) {
 }
 
 export function laddered(loaded: LoadedDex, data: FormatData) {
-	return (loaded.row.official || loaded.row.unlimited) && loaded.row.visibility === 'public' && !data.debug &&
+	return loaded.row.level !== 'normal' && loaded.row.visibility === 'public' && !data.debug &&
 		!hostedLayers(loaded).length;
 }
 
@@ -543,7 +544,7 @@ const noEffects = (): Effects => ({
 	Moves: new Map(), Abilities: new Map(), Items: new Map(), Conditions: new Map(), TypeChart: new Map(),
 });
 
-function effectiveEffects(effects: Effects, gone: (entry: Entry) => void = () => {}) {
+export function effectiveEffects(effects: Effects, gone: (entry: Entry) => void = () => {}) {
 	const shown = noEffects();
 	for (const table of TABLES.slice(1) as (EffectTable | 'TypeChart')[]) {
 		for (const [id, entry] of effects[table]) {
@@ -644,7 +645,7 @@ function compile(
 				onDrive: data.onDrive, zMoveType: data.zMoveType,
 			}).filter(([, type]) => missingType(type));
 			const found = [
-				...problemsOf(base, table, data, row.official), toID(data.name ?? id) !== id && `name does not match its ID.`,
+				...problemsOf(base, table, data, row.level === 'official'), toID(data.name ?? id) !== id && `name does not match its ID.`,
 				data.name !== (base.data[table] as AnyObject)[id]?.name && /[,[\]{}@]/.test(data.name) &&
 				`name can't contain , [ ] { } @.`,
 				...typed.map(([field, type]) => `${field} is ${type}, which does not exist in this dex.`),
@@ -700,7 +701,7 @@ function compile(
 			const shape = [
 				...problemsOf(base, 'Pokedex', {
 					...resolved.Learnsets[id], ...resolved.FormatsData[id], ...species, learnset: null,
-				}, row.official),
+				}, row.level === 'official'),
 				toID(species.name) !== id && `name does not match its ID.`,
 				species.name !== base.data.Pokedex[id]?.name && /[,[\]{}@]/.test(species.name) && `name can't contain , [ ] { } @.`,
 				species.requiredAbility && !species.battleOnly && `requiredAbility requires battleOnly.`,
@@ -734,8 +735,8 @@ function compile(
 	const species = parents.length ? [...new Set([
 		...parents.flatMap(parent => parent.species).filter(id => !row.removed.includes(id as ID)), ...row.species, ...custom,
 	])] : [...row.species, ...custom];
-	const world = new Set<string>([...gameSpecies(Dex.mod(row.mod)), ...parents.flatMap(parent => parent.species)]);
-	const evolutions = linkEvolutions(base, resolved.Pokedex, species, world, listed);
+	const available = new Set<string>([...gameSpecies(Dex.mod(row.mod)), ...parents.flatMap(parent => parent.species)]);
+	const evolutions = linkEvolutions(base, resolved.Pokedex, species, available, listed);
 	const lists: NonNullable<DexLayer['lists']> = {};
 	for (const table of LIST_TABLES) {
 		const inherited = parents.map(parent => parent.lists?.[table] || { added: [], removed: [] });
@@ -763,7 +764,7 @@ function compile(
 				if (image) {
 					files[image.uploadid] = {
 						file: `${image.sha}.${image.format}`, width: image.width, height: image.height,
-						...(image.artist ? { artist: image.artist } : {}), ...image.display, pixelated: true,
+						...image.display, pixelated: true,
 					};
 				}
 			}
@@ -791,7 +792,7 @@ function compile(
 	const hash = crypto.createHash('sha256').update(JSON.stringify(content)).digest('hex').slice(0, 20);
 	const data = { hash, ...content };
 	const old = currentDexes().get(row.dexid);
-	if (limit && !row.official && !row.unlimited && mutations.getStore()) {
+	if (limit && row.level === 'normal' && mutations.getStore()) {
 		const size = layerSize(data, base) + (old ? formatsSize(old) + randbatsSize(old.randbats) : 0);
 		if (!old || size > dataSize(old)) checkStorage(row, dataUsed(row.ownerid, row.dexid) + size);
 	}
@@ -936,7 +937,7 @@ async function reload(dexid: ID, cascade = false) {
 	if (loaded) {
 		currentDexes().set(dexid, loaded);
 		if (!active) register(loaded);
-		if (loaded.row.official) {
+		if (loaded.row.level === 'official') {
 			if (active) active.snapshots.push(loaded);
 			else void saveSnapshots(loaded).catch(err => Monitor.crashlog(err, 'A dex snapshot'));
 		}
@@ -950,18 +951,18 @@ async function reload(dexid: ID, cascade = false) {
 export function findDex(name: string) {
 	const [, num] = /-(\d+)$/.exec(name.trim()) || [];
 	const id = num ? `d${num}` as ID : toID(name);
-	return currentDexes().get(id) || [...currentDexes().values()].find(loaded => loaded.row.official && toID(loaded.row.name) === id);
+	return currentDexes().get(id) || [...currentDexes().values()].find(loaded => loaded.row.level === 'official' && toID(loaded.row.name) === id);
 }
 
 const genDexes = new Map<ID, LoadedDex>();
 
 export function viewDex(name: string) {
 	const id = toID(name);
-	if (!isWorld(id)) return findDex(name);
+	if (!isGen(id)) return findDex(name);
 	if (!genDexes.has(id)) {
 		const row: DexRow = {
 			dexid: id, ownerid: '', ownername: '', name: `Gen ${id.slice(3)}`, mod: id,
-			species: gameSpecies(Dex.mod(id)), removed: [], parents: [], official: true, server: false, unlimited: false,
+			species: gameSpecies(Dex.mod(id)), removed: [], parents: [], level: 'official', server: false,
 			visibility: 'public', description: '', effectlists: {}, created: 0, updated: 0,
 		};
 		const formats = new Map(Dex.formats.all().filter(format => format.effectType === 'Format' && format.id.startsWith(id)).map(format => [format.id, {
@@ -970,19 +971,19 @@ export function viewDex(name: string) {
 			unbanlist: format.unbanlist, restricted: format.restricted,
 		} as FormatData]));
 		const loaded: LoadedDex = make(row, new Map(), new Map(), formats, noEffects(), new Map(), noRandbats());
-		const tables = worldTables(id);
+		const tables = readGenTables(id);
 		if (tables) {
 			const next = id === 'gen9' ? null : viewDex(`gen${Number(id.slice(3)) + 1}`)!;
-			const world = { ...tables, ...(next?.world ? { world: next.world.hash, worldid: next.row.dexid } : {}) };
-			const hash = crypto.createHash('sha256').update(loaded.data.hash + JSON.stringify(world)).digest('hex').slice(0, 20);
-			loaded.world = { hash, ...world };
+			const view = { ...tables, ...(next?.genTables ? { next: next.genTables.hash, nextid: next.row.dexid } : {}) };
+			const hash = crypto.createHash('sha256').update(loaded.data.hash + JSON.stringify(view)).digest('hex').slice(0, 20);
+			loaded.genTables = { hash, ...view };
 		}
 		genDexes.set(id, loaded);
 	}
 	return genDexes.get(id);
 }
 
-function worldTables(id: ID) {
+function readGenTables(id: ID) {
 	try {
 		return JSON.parse(FS(`${Config.dextablespath || '../../play.pokemonshowdown.com/data/tables'}/${id}.json`).readSync());
 	} catch {
@@ -990,29 +991,29 @@ function worldTables(id: ID) {
 	}
 }
 
-export function worlds() {
+export function gens() {
 	const hashes: { [dexid: string]: string } = {};
 	for (let gen = 9; gen >= 1; gen--) {
 		const loaded = viewDex(`gen${gen}`)!;
-		if (loaded.world) hashes[loaded.row.dexid] = loaded.world.hash;
+		if (loaded.genTables) hashes[loaded.row.dexid] = loaded.genTables.hash;
 	}
 	return hashes;
 }
 
-async function saveWorlds() {
+async function saveGens() {
 	for (let gen = 9; gen >= 1; gen--) {
 		const loaded = viewDex(`gen${gen}`)!;
-		if (!loaded.world) continue;
+		if (!loaded.genTables) continue;
 		await saveSnapshots(loaded);
-		for (const hash of new Set<string>(Object.values(loaded.world.parts))) {
+		for (const hash of new Set<string>(Object.values(loaded.genTables.parts))) {
 			if (savedSnapshots.has(hash)) continue;
-			const data = worldTables(hash as ID);
+			const data = readGenTables(hash as ID);
 			if (!data) continue;
 			await writeSnapshot(hash, data);
 			savedSnapshots.add(hash);
 		}
 	}
-	await dataFile('gens').safeWrite(await compress(JSON.stringify(worlds()), BROTLI));
+	await dataFile('gens').safeWrite(await compress(JSON.stringify(gens()), BROTLI));
 }
 
 function formatOwner(formatid: ID) {
@@ -1057,7 +1058,7 @@ export function formatDetails(formatid: string, draft?: AnyObject) {
 		}, '' as ID))).valueRules : null;
 	} catch {}
 	const inDex = new Set(loaded.data.species);
-	const world = baseOf(loaded.row);
+	const based = baseOf(loaded.row);
 	const legal: { [kind: string]: ID[] } = { pokemon: [], move: [], ability: [], item: [] };
 	const banned: { [kind: string]: ID[] } = { pokemon: [], move: [], ability: [], item: [] };
 	const outright: ID[] = [];
@@ -1076,7 +1077,7 @@ export function formatDetails(formatid: string, draft?: AnyObject) {
 	} as unknown as PokemonSet;
 	for (const species of dex.species.all()) {
 		if (!species.exists || species.isCosmeticForme || unbuildableForme(species)) continue;
-		if (!genDexes.has(loaded.row.dexid) && !inDex.has(species.id) && world.data.Pokedex[species.id]) continue;
+		if (!genDexes.has(loaded.row.dexid) && !inDex.has(species.id) && based.data.Pokedex[species.id]) continue;
 		set.name = set.species = species.name;
 		if (!validator.checkSpecies(set, species, species, {})) {
 			legal.pokemon.push(species.id);
@@ -1124,6 +1125,7 @@ export function formatDetails(formatid: string, draft?: AnyObject) {
 		gameType: data.gameType || 'singles', team: data.team || null, ruleset: data.ruleset || [],
 		banlist: data.banlist || [], unbanlist: data.unbanlist || [], restricted: data.restricted || [],
 		tiers: (data as AnyObject).tiers || {}, tierview: (data as AnyObject).tierview || '',
+		...Object.fromEntries(FORMAT_FLAGS.map(flag => [flag, !!data[flag as keyof FormatData]])),
 		tiercolumns: Object.keys(TIER_TAGS).filter(view => TIER_TAGS[view].some(tag => ['-', '+', '*'].some(type => ruleTable.has(`${type}tag:${tag}`)))),
 		rules: [...ruleTable.keys()].filter(rule => !/^[-+*!]/.test(rule) && !rule.includes(':')),
 		sources: Object.fromEntries([...ruleTable].filter(([rule, source]) => source && !/^[-+*!]/.test(rule) && !rule.includes(':'))),
@@ -1385,7 +1387,7 @@ export function clientData(loaded: LoadedDex) {
 	const typeSprites = Object.fromEntries(used('TypeChart').filter(([, key]) => key === 'type').map(([id, , uploadid]) => [id, uploadid]));
 	const { origins, missingSprites: missing } = loaded.data;
 	const view = {
-		...loaded.world, hash: loaded.world?.hash || hash,
+		...loaded.genTables, hash: loaded.genTables?.hash || hash,
 		dexid, name, mod, ...(parents ? { parents } : {}), species,
 		Pokedex, Learnsets, FormatsData, ...(evolutions ? { evolutions } : {}),
 		sprites: speciesSprites, ...effects, ...(TypeChart ? { TypeChart } : {}),
@@ -1443,7 +1445,7 @@ export function saveSnapshot(formatid: string) {
 
 async function saveSnapshots(used?: LoadedDex) {
 	for (const loaded of used ? ancestorsOf(used) : []) {
-		if (savedSnapshots.has(loaded.world?.hash || loaded.data.hash)) continue;
+		if (savedSnapshots.has(loaded.genTables?.hash || loaded.data.hash)) continue;
 		const data = fileData(loaded);
 		await writeSnapshot(data.hash, data);
 		savedSnapshots.add(data.hash);
@@ -1476,7 +1478,7 @@ export async function prune(age = PRUNE_AGE) {
 	const kept = new Set<string>([
 		...[...currentDexes().values()].map(loaded => loaded.data.hash),
 		...[...currentDexes().values()].map(loaded => hostedMod(loaded)),
-		...[...genDexes.values()].flatMap(loaded => (loaded.world ? [loaded.world.hash, ...Object.values(loaded.world.parts) as string[]] : [])),
+		...[...genDexes.values()].flatMap(loaded => (loaded.genTables ? [loaded.genTables.hash, ...Object.values(loaded.genTables.parts) as string[]] : [])),
 		'gens', ...battles, ...replayed.map(replay => replay.hash),
 	].filter(hash => typeof hash === 'string'));
 	const old: [string, string][] = [];
@@ -1490,7 +1492,7 @@ export async function prune(age = PRUNE_AGE) {
 	for (const hash of kept) {
 		const path = dataFile(hash);
 		const data = path.existsSync() ? JSON.parse(zlib.brotliDecompressSync(path.readBufferSync()).toString()) : {};
-		for (const part of [...data.parents || [], ...data.sim?.parents || [], ...Object.values(data.parts || {}), data.world]) {
+		for (const part of [...data.parents || [], ...data.sim?.parents || [], ...Object.values(data.parts || {}), data.next]) {
 			if (typeof part === 'string') kept.add(part);
 		}
 		for (const image of Object.values<AnyObject>(data.images || {})) shas.add(image.file.slice(0, image.file.indexOf('.')));
@@ -1526,7 +1528,7 @@ export function listed(loaded: LoadedDex, account: string | null) {
 }
 
 export function shown(loaded: LoadedDex, account: string | null) {
-	return loaded.row.official || (!!account && (loaded.row.ownerid === account || loaded.editors.has(account)));
+	return loaded.row.level === 'official' || (!!account && (loaded.row.ownerid === account || loaded.editors.has(account)));
 }
 
 export function search(text: string, account: string | null) {
@@ -1536,7 +1538,7 @@ export function search(text: string, account: string | null) {
 		[loaded.row.ownername, ...loaded.editors.values()].some(name => toID(name).includes(query)) ? 2 :
 		[...loaded.formats.values()].some(data => toID(data.name).includes(query)) ? 3 : 0;
 	const found = [...currentDexes().values()].filter(loaded => listed(loaded, account) && match(loaded));
-	return Utils.sortBy(found, loaded => [!loaded.row.official, match(loaded)]).slice(0, MAX_SEARCH_RESULTS);
+	return Utils.sortBy(found, loaded => [loaded.row.level !== 'official', match(loaded)]).slice(0, MAX_SEARCH_RESULTS);
 }
 
 export function iconOf(layers: LoadedDex[], speciesid: ID) {
@@ -1623,7 +1625,7 @@ export async function editable(user: User, name: string, ownerOnly = false) {
 function checkName(input: string, loaded?: LoadedDex) {
 	const name = validateName(input, 'dex');
 	if (toID(name).length > 20) throw new Chat.ErrorMessage(`Dex names must be at most 20 letters and numbers long.`);
-	const other = [...currentDexes().values()].find(each => each.row.official && toID(each.row.name) === toID(name));
+	const other = [...currentDexes().values()].find(each => each.row.level === 'official' && toID(each.row.name) === toID(name));
 	if (other && other !== loaded) throw new Chat.ErrorMessage(`An official dex named ${other.row.name} already exists.`);
 	if (Dex.dexes[toID(name)]) throw new Chat.ErrorMessage(`"${name}" is already the name of a mod.`);
 	if (/^gen\d/.test(toID(name))) throw new Chat.ErrorMessage(`Dex names can't start with a generation.`);
@@ -1660,7 +1662,7 @@ function resolveBase(on: string, mod?: string, height = 0) {
 	return { parents, modid, base, species };
 }
 
-function isWorld(id: string) {
+function isGen(id: string) {
 	return /^gen[1-9]$/.test(id);
 }
 
@@ -1668,7 +1670,7 @@ function gameSpecies(base: ModdedDex) {
 	return base.includeData().species.all().filter(entry => entry.exists && entry.gen <= base.gen).map(entry => entry.id);
 }
 
-export function worldSpecies(loaded: LoadedDex) {
+export function availableSpecies(loaded: LoadedDex) {
 	const parents = parentsOf(loaded);
 	return parents.length ? [...new Set(parents.flatMap(parent => parent.data.species))] : gameSpecies(Dex.mod(loaded.row.mod));
 }
@@ -1682,7 +1684,7 @@ export const createDex = mutation(async (user: User, name: string, on: string, m
 	mutations.getStore()!.stored.set(dexid, {
 		row: {
 			dexid, ownerid: account, ownername: user.name, name, mod: modid, species, removed: [],
-			parents: parents.map(parent => parent.row.dexid), official: false, server: false, unlimited: false,
+			parents: parents.map(parent => parent.row.dexid), level: 'normal', server: false,
 			visibility: 'public', description: '', effectlists: {}, created: now, updated: now,
 		},
 		editors: new Map(), entries: new Map(), formats: new Map(), effects: noEffects(), uploads: new Map(), randbats: noRandbats(),
@@ -1737,7 +1739,7 @@ export const pushDex = mutation(async (
 	await receive(folder => mutations.run(active, async () => {
 		const { description, species, removed, effectlists } = JSON.parse(FS(`${folder}/dex.json`).readSync());
 		const row = { ...loaded.row, description, species, removed, effectlists };
-		const unlimited = row.official || row.unlimited;
+		const unlimited = row.level !== 'normal';
 		if (typeof description !== 'string' || (!unlimited && description.length > MAX_DESCRIPTION) || !isObject(effectlists) ||
 			![species, removed].every(list => Array.isArray(list) && list.every(id => typeof id === 'string'))) {
 			throw new Chat.ErrorMessage(`dex.json has an invalid description, species, removed or effectlists.`);
@@ -1770,7 +1772,7 @@ export const pushDex = mutation(async (
 			if (loaded.uploads.get(upload.uploadid)?.sha === upload.sha) continue;
 			sprites.checkKind(upload.kind, unlimited);
 			sprites.decode(upload.kind, FS(`${folder}/sprites/${upload.path}`).readBufferSync().toString('base64'), unlimited);
-			sprites.toSettings({ ...upload.display, ...(upload.artist ? { artist: upload.artist } : {}) }, unlimited);
+			sprites.toSettings(upload.display, unlimited);
 			added += upload.bytes;
 		}
 		if (added && !unlimited && spritesUsed(row.ownerid, added) > MAX_SPRITE_STORAGE) {
@@ -1858,7 +1860,7 @@ export const pushDex = mutation(async (
 });
 
 export const setDescription = mutation(async (loaded: LoadedDex, description: string) => {
-	if (!loaded.row.official && !loaded.row.unlimited && description.length > MAX_DESCRIPTION) {
+	if (loaded.row.level === 'normal' && description.length > MAX_DESCRIPTION) {
 		throw new Chat.ErrorMessage(`The description is too long. It cannot exceed ${MAX_DESCRIPTION} characters.`);
 	}
 	stage(loaded.row.dexid).row.description = description.trim();
@@ -1876,7 +1878,7 @@ export const setEditor = mutation(async (loaded: LoadedDex, name: string, add: b
 		stage(loaded.row.dexid).editors.delete(account);
 		return save(loaded);
 	}
-	if (!loaded.row.official && !loaded.row.unlimited && !loaded.editors.has(account) &&
+	if (loaded.row.level === 'normal' && !loaded.editors.has(account) &&
 		loaded.editors.size >= MAX_EDITORS) {
 		throw new Chat.ErrorMessage(`A dex can have at most ${MAX_EDITORS} editors.`);
 	}
@@ -1884,20 +1886,19 @@ export const setEditor = mutation(async (loaded: LoadedDex, name: string, add: b
 	return save(loaded);
 });
 
-export const setOfficial = mutation(async (loaded: LoadedDex, official: boolean) => {
-	if (official) checkName(loaded.row.name, loaded);
-	checkFormats(loaded, { ...loaded.row, official }, [...loaded.formats.values()].map(data => data.name));
-	stage(loaded.row.dexid).row.official = official;
+export const setLevel = mutation(async (loaded: LoadedDex, level: string) => {
+	if (!LEVELS.includes(level)) {
+		throw new Chat.ErrorMessage(`"${level}" is not a valid level. Valid levels: ${LEVELS.join(', ')}.`);
+	}
+	const row = { ...loaded.row, level: level as Level };
+	if (level === 'official') checkName(loaded.row.name, loaded);
+	checkFormats(loaded, row, [...loaded.formats.values()].map(data => data.name));
+	stage(loaded.row.dexid).row.level = row.level;
 	return save(loaded);
 });
 
 export const setServer = mutation(async (loaded: LoadedDex, server: boolean) => {
 	stage(loaded.row.dexid).row.server = server;
-	return save(loaded);
-});
-
-export const setUnlimited = mutation(async (loaded: LoadedDex, unlimited: boolean) => {
-	stage(loaded.row.dexid).row.unlimited = unlimited;
 	return save(loaded);
 });
 
@@ -1973,7 +1974,7 @@ async function save(loaded: LoadedDex) {
 
 export function findSpecies(loaded: LoadedDex, names: string[]) {
 	const base = baseOf(loaded.row);
-	const shown = new Set([...worldSpecies(loaded), ...loaded.data.species]);
+	const shown = new Set([...availableSpecies(loaded), ...loaded.data.species]);
 	const ids = new Set<ID>();
 	for (const name of names) {
 		const species = base.species.get(name);
@@ -2171,14 +2172,14 @@ export const deletePokemon = mutation(async (loaded: LoadedDex, names: string[])
 function sourceOf(from: string) {
 	const gen = /^gen([1-9])$/.exec(toID(from));
 	const source = toID(from) && !gen ? getDex(from) : null;
-	if (source && !source.row.official) throw new Chat.ErrorMessage(`Things can only be added from the main games and official dexes.`);
+	if (source && source.row.level !== 'official') throw new Chat.ErrorMessage(`Things can only be added from the main games and official dexes.`);
 	return { gen: gen ? Number(gen[1]) : 0, source };
 }
 
 function sourceSpecies(loaded: LoadedDex, from: string) {
 	const { gen, source } = sourceOf(from);
 	if (source) return source.data.species as ID[];
-	return gen ? gameSpecies(Dex.mod(`gen${gen}`)) : worldSpecies(loaded);
+	return gen ? gameSpecies(Dex.mod(`gen${gen}`)) : availableSpecies(loaded);
 }
 
 function effectListed(loaded: LoadedDex, table: ListTable, id: ID) {
@@ -2403,7 +2404,7 @@ export const setSprite = mutation(async (
 ) => {
 	const slot = spriteSlot(loaded, name, kind);
 	const id = toID(slot.name);
-	const unlimited = loaded.row.official || loaded.row.unlimited;
+	const unlimited = loaded.row.level !== 'normal';
 	if (image !== null) sprites.checkKind(kind, unlimited);
 	const decoded = image === null ? null : sprites.decode(kind, image, unlimited);
 	const options = sprites.toSettings(settings, unlimited);
@@ -2453,7 +2454,7 @@ export const putEffects = mutation(async (loaded: LoadedDex, table: EffectTable,
 		const from = effects[table].get(toID(input.inheritsFrom));
 		const source = from && effectiveOf(table, from) as EffectEntry || undefined;
 		const entry = named(input, () => validateEffect(
-			input, table, base, effects[table], lookup, loaded.row.official || loaded.row.unlimited, original, source
+			input, table, base, effects[table], lookup, loaded.row.level !== 'normal', original, source
 		));
 		if (!base.data[table][entry.effectid]) {
 			entry.num ||= newNum(table, effects[table].values());
@@ -2538,8 +2539,8 @@ export function dependencies(
 ) {
 	const layers = ancestorsOf(source);
 	const owner = layers.find(layer => entriesOf(layer, table).has(id));
-	const world = baseOf(target.row);
-	const engine = !owner && !isBase(world, table, id) ? engineOf(source, table, id) : null;
+	const based = baseOf(target.row);
+	const engine = !owner && !isBase(based, table, id) ? engineOf(source, table, id) : null;
 	if (!owner && !engine) {
 		throw new Chat.ErrorMessage(`${source.row.name} has no custom or edited ${tableName(table)} called "${id}".`);
 	}
@@ -2551,10 +2552,10 @@ export function dependencies(
 		const ref = toID(value);
 		if (typeof value !== 'string' || !ref) return;
 		for (const other of tables) {
-			if ((other === table && ref === id) || isBase(world, other, ref) || found.has(`${other}:${ref}`)) continue;
+			if ((other === table && ref === id) || isBase(based, other, ref) || found.has(`${other}:${ref}`)) continue;
 			const layer: LoadedDex | undefined = layers.find(each => entriesOf(each, other).has(ref));
 			const dep = layer && entriesOf(layer, other).get(ref)!;
-			const inherited = dep?.inheritsfrom && (dep.inheritsfrom.includes(':') || isBase(world, other, dep.inheritsfrom));
+			const inherited = dep?.inheritsfrom && (dep.inheritsfrom.includes(':') || isBase(based, other, dep.inheritsfrom));
 			if (dep && !isBase(baseOf(layer.row), other, ref) && (!dep.inheritsfrom || inherited)) {
 				dependencies(source, other, ref, target, found, missing);
 			} else if (!dep && other === 'Conditions' && engineOf(source, other, ref)) {
@@ -2765,7 +2766,7 @@ export function effectEditor(loaded: LoadedDex, table: EffectTable, name: string
 	}
 	return {
 		...described,
-		edited: loaded.effects[table].has(id), editable: loaded.row.official || loaded.row.unlimited ? null : EDITABLE[table],
+		edited: loaded.effects[table].has(id), editable: loaded.row.level !== 'normal' ? null : EDITABLE[table],
 		data: { ...effect, ...describeText(base, table, edit, id) },
 		original: original ? {
 			...JSON.parse(JSON.stringify(original)), ...describeText(base, table, { data: {}, inherit: edit.inherit }, id),
@@ -2946,7 +2947,7 @@ export const putRandbats = mutation(async (loaded: LoadedDex, gameType: string, 
 		}
 	}
 	const size = randbatsSize({ ...randbats, [type]: own });
-	if (!loaded.row.official && !loaded.row.unlimited && size > randbatsSize(randbats)) {
+	if (loaded.row.level === 'normal' && size > randbatsSize(randbats)) {
 		checkStorage(loaded.row, dataUsed(loaded.row.ownerid) - randbatsSize(randbats) + size);
 	}
 	stage(loaded.row.dexid).randbats[type] = own;
@@ -2963,12 +2964,12 @@ export const putFormat = mutation(async (loaded: LoadedDex, input: AnyObject) =>
 		throw new Chat.ErrorMessage(`The ${LOCKED_FORMAT} format can't be changed.`);
 	}
 	const old = oldid && loaded.formats.get(oldid);
-	if (!loaded.row.official && toID(`${loaded.row.name}${input.name}`).length > 40) {
+	if (loaded.row.level !== 'official' && toID(`${loaded.row.name}${input.name}`).length > 40) {
 		throw new Chat.ErrorMessage(`The dex and format names together must be at most 40 letters and numbers long.`);
 	}
 	const data = validateFormat(loaded, input, old || undefined);
 	const added = Buffer.byteLength(JSON.stringify(data)) - (old ? Buffer.byteLength(JSON.stringify(old)) : 0);
-	if (!loaded.row.official && !loaded.row.unlimited && added > 0) {
+	if (loaded.row.level === 'normal' && added > 0) {
 		checkStorage(loaded.row, dataUsed(loaded.row.ownerid) + added);
 	}
 	const formatid = formatID(loaded.row, data.name);

@@ -285,7 +285,7 @@ function linked(Pokedex: DexTable<SpeciesData>, evolutions: DexLayer['evolutions
 	return Pokedex;
 }
 
-function worldPokedex(data: DexLayer, base: typeof Dex) {
+function inheritedPokedex(data: DexLayer, base: typeof Dex) {
 	const ids = new Set(Object.keys(base.mod(data.mod).data.Pokedex));
 	const visit = (layer: DexLayer) => {
 		for (const id in layer.Pokedex) ids.add(id);
@@ -659,7 +659,7 @@ export function buildDex(input: DexData, base = Dex, engine?: string): ModdedDex
 		const { Pokedex, Learnsets, FormatsData } = from ? carried(data, from, parent) : data;
 		if (from) releaseDex(from);
 		const species = new Set(data.species);
-		let world: Set<string> | null = null;
+		let inherited: Set<string> | null = null;
 		const removed = (table: 'Moves' | 'Abilities' | 'Items') => new Set(data.lists?.[table]?.removed || []);
 		const removedMoves = removed('Moves');
 		const removedAbilities = removed('Abilities');
@@ -690,10 +690,10 @@ export function buildDex(input: DexData, base = Dex, engine?: string): ModdedDex
 					onValidateSet(set) {
 						const { outOfBattleSpecies, tierSpecies } = this.getValidationSpecies(set);
 						const fusion = this.ruleTable.has('fusionsmod') && set.fusion ? [this.dex.species.get(set.fusion)] : [];
-						world ||= worldPokedex(data, base);
+						inherited ||= inheritedPokedex(data, base);
 						for (const forme of [outOfBattleSpecies, tierSpecies, ...fusion]) {
 							const formeid = forme.isCosmeticForme ? toID(forme.baseSpecies) : forme.id;
-							if (!species.has(formeid) && world.has(formeid)) {
+							if (!species.has(formeid) && inherited.has(formeid)) {
 								return [`${forme.name} does not exist in this dex.`];
 							}
 						}

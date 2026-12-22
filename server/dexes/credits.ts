@@ -61,7 +61,7 @@ export async function creditsOf(uploadids: string[]) {
 	const found = await profiles(uploads.flatMap(accountsOf));
 	for (const upload of uploads) {
 		if (!upload.credits) {
-			result[upload.uploadid] = upload.artist ? [{ name: upload.artist }] : [];
+			result[upload.uploadid] = [];
 			continue;
 		}
 		result[upload.uploadid] = upload.credits.map(credit => {

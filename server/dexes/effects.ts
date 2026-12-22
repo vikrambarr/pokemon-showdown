@@ -1,11 +1,11 @@
 import { parse } from 'acorn';
-import { FS } from '../../lib';
+import { FS, Utils } from '../../lib';
 import { Dex, type ModdedDex } from '../../sim/dex';
 import {
 	baseEffect, effectSlots, inheritedEffect, isObject, REPLACED, UNSAFE, type EffectEdit, type EffectTable,
 } from '../../sim/dex-custom';
 import {
-	classify, checkSlot, eventTargets, find, parseHandler, render, STAT_EVENT, type Handler, type Slot,
+	classify, checkSlot, EVENT_SUFFIXES, eventTargets, find, handlersOf, parseHandler, render, STAT_EVENT, type Handler, type Slot,
 } from '../../sim/dex-handlers';
 import { validateName, type Origin } from './species';
 
@@ -388,11 +388,14 @@ function textOf(handler: Handler, edits: { [index: string]: [string | number, st
 		const found = handler.slots[index];
 		src = src.slice(0, found.start) + render(found, edits[index][1]) + src.slice(found.end);
 	}
-	return src.replace(/^(?: {2})+/gm, spaces => '\t'.repeat(spaces.length / 2));
+	return indented(src);
 }
+
+const indented = (src: string) => src.replace(/^(?: {2})+/gm, spaces => '\t'.repeat(spaces.length / 2));
 
 function textEdits(fn: unknown, src: string, data: AnyObject) {
 	const original = typeof fn === 'function' ? parseHandler(fn, data) : null;
+	if (typeof fn === 'function' && !original && indented(fn.toString()) === src) return {};
 	const edited = find(src, data);
 	if (!original || edited?.slots.length !== original.slots.length) return `can't be read.`;
 	const edits: { [index: string]: [string | number, string | number] } = {};
@@ -424,6 +427,92 @@ function editOf(
 
 const lastKey = (path: string) => path.slice(path.lastIndexOf('.') + 1);
 const held = (table: EffectTable, path: string) => table !== 'Moves' || path.startsWith('condition.');
+
+const HANDLER_NAME = /^(?!function\b)[\w$]+(?=\s*\()/;
+const ownerOf = (path: string) => path.slice(0, path.lastIndexOf('.') + 1);
+
+function setPath(object: AnyObject, path: string, value: unknown) {
+	const keys = path.split('.');
+	const last = keys.pop()!;
+	for (const key of keys) object = object[key] ||= {};
+	object[last] = value;
+}
+
+function deletePath(object: AnyObject, path: string) {
+	const [key, ...rest] = path.split('.');
+	if (!isObject(object[key]) || !rest.length) {
+		delete object[key];
+		return;
+	}
+	deletePath(object[key], rest.join('.'));
+	if (!Object.keys(object[key]).length) delete object[key];
+}
+
+export function writeEvents(dex: ModdedDex, entry: EffectEntry, original?: EffectEntry) {
+	const { base } = baseEffect(dex, entry.effecttable, entry.effectid, editOf(original || entry));
+	const data = Utils.deepClone(entry.data);
+	const code = { ...entry.code };
+	const fields: AnyObject = {};
+	const moves = Object.entries(entry.events).filter(([path]) => typeof getPath(base, path) === 'function');
+	for (const [path] of moves) {
+		for (const suffix of ['', ...EVENT_SUFFIXES]) {
+			if (getPath(base, path + suffix) !== undefined) fields[path + suffix] = null;
+			deletePath(data, path + suffix);
+		}
+		delete code[path];
+	}
+	for (const [path, event] of moves) {
+		const target = ownerOf(path) + event;
+		const text = entry.code[path] || indented(`${getPath(base, path) as AnyObject}`);
+		code[target] = text.replace(HANDLER_NAME, event);
+		delete fields[target];
+		for (const suffix of EVENT_SUFFIXES) {
+			const value = getPath(entry.data, path + suffix) ?? getPath(base, path + suffix);
+			if (value !== getPath(base, target + suffix)) fields[target + suffix] = value ?? null;
+			else delete fields[target + suffix];
+		}
+	}
+	for (const path in fields) setPath(data, path, fields[path]);
+	return { data, code };
+}
+
+export function readEvents(dex: ModdedDex, entry: EffectEntry, data: AnyObject, original?: EffectEntry) {
+	const { base } = baseEffect(dex, entry.effecttable, entry.effectid, editOf(original || entry));
+	if (!base) return;
+	const handlers = handlersOf(base);
+	const written = { data: Utils.deepClone(entry.data), code: { ...entry.code } };
+	const textFor = (path: string, fn: Function) => {
+		const [name] = HANDLER_NAME.exec(fn.toString()) || [];
+		return name ? written.code[path].replace(HANDLER_NAME, name) : written.code[path];
+	};
+	const moves: [string, string, string][] = [];
+	for (const target in written.code) {
+		const current = getPath(base, target);
+		if (typeof current === 'function' && typeof textEdits(current, textFor(target, current), data) !== 'string') continue;
+		const found = handlers.find(([path, fn]) => (
+			ownerOf(path) === ownerOf(target) && !moves.some(([other]) => other === path) &&
+			(getPath(written.data, path) === null || Object.hasOwn(written.code, path)) &&
+			eventTargets(lastKey(path), fn, held(entry.effecttable, path)).includes(lastKey(target)) &&
+			typeof textEdits(fn, textFor(target, fn), data) !== 'string'
+		));
+		if (found) moves.push([found[0], target, textFor(target, found[1])]);
+	}
+	for (const [path, target] of moves) {
+		delete entry.code[target];
+		for (const each of [path, target]) {
+			for (const suffix of ['', ...EVENT_SUFFIXES]) deletePath(entry.data, each + suffix);
+		}
+	}
+	for (const [path, target, text] of moves) {
+		entry.events[path] = lastKey(target);
+		entry.code[path] = text;
+		for (const suffix of EVENT_SUFFIXES) {
+			const own = getPath(written.data, target + suffix);
+			const value = own === undefined ? getPath(base, target + suffix) : own;
+			if (value !== getPath(base, path + suffix)) setPath(entry.data, path + suffix, value ?? null);
+		}
+	}
+}
 
 export function resolveEdits(dex: ModdedDex, entry: EffectEntry, data: AnyObject, stale: string[]) {
 	const { base } = baseEffect(dex, entry.effecttable, entry.effectid, editOf(entry));
@@ -473,6 +562,10 @@ export function staticEffect(dex: ModdedDex, entry: EffectEntry, data: AnyObject
 		const fn = getPath(base, path);
 		const handler = typeof fn === 'function' ? parseHandler(fn, data) : null;
 		if (handler && edits[path] && !Object.hasOwn(code, path)) code[path] = textOf(handler, edits[path]);
+	}
+	for (const path in own.events) {
+		const fn = getPath(base, path);
+		if (typeof fn === 'function' && !Object.hasOwn(code, path)) code[path] = indented(fn.toString());
 	}
 	return { ...own, code };
 }
@@ -572,6 +665,15 @@ function checkEffect(
 	for (const { path, handler } of catalogue) {
 		if (handler && from?.slots?.[path] && !Object.hasOwn(entry.code, path)) entry.code[path] = textOf(handler, from.slots[path]);
 	}
+	for (const { path, fn, handler } of catalogue) {
+		const followed = shown.slots?.[path] || {};
+		if (entry.events[path]) {
+			entry.code[path] ||= handler ? textOf(handler, followed) : indented(fn.toString());
+		} else if (input.events?.[path] !== undefined && Object.hasOwn(entry.code, path) &&
+			JSON.stringify(textEdits(fn, entry.code[path], data)) === JSON.stringify(followed)) {
+			delete entry.code[path];
+		}
+	}
 	const inheritedid = inheritedEffect(dex, table, inheritsfrom).baseid;
 	const own = (found: Slot) => found.kind === 'ref' && [effectid, inheritedid].includes(toID(found.value));
 	const setSlot = (path: string, index: number, value: unknown) => {
@@ -593,7 +695,7 @@ function checkEffect(
 				throw new Chat.ErrorMessage(`"${path}:${index}": ${e.message}`);
 			}
 		}
-		if (JSON.stringify(edits) === JSON.stringify(followed)) {
+		if (!entry.events[path] && JSON.stringify(edits) === JSON.stringify(followed)) {
 			delete entry.code[path];
 		} else {
 			entry.code[path] = textOf(found!.handler!, edits);

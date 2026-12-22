@@ -392,7 +392,7 @@ export function resolveEntries(dex: ModdedDex, entries: Iterable<SpeciesEntry>, 
 }
 
 export function linkEvolutions(
-	dex: ModdedDex, Pokedex: AnyObject, species: string[], world: Set<string>, entries: Map<ID, SpeciesEntry>
+	dex: ModdedDex, Pokedex: AnyObject, species: string[], available: Set<string>, entries: Map<ID, SpeciesEntry>
 ) {
 	const get = (id: string): AnyObject | undefined => Pokedex[id] || dex.data.Pokedex[id];
 	const idOf = (name: unknown) => {
@@ -401,7 +401,7 @@ export function linkEvolutions(
 	};
 	const listed = new Set(species);
 	const all = new Set([...Object.keys(dex.data.Pokedex), ...Object.keys(Pokedex)]);
-	const inDex = new Set([...all].filter(id => listed.has(id) || !world.has(id)));
+	const inDex = new Set([...all].filter(id => listed.has(id) || !available.has(id)));
 	const listing = new Map<string, string[]>();
 	for (const id of [...all].sort()) {
 		for (const evo of get(id)!.evos || []) {

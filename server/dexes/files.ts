@@ -3,14 +3,16 @@ import { parse } from 'acorn';
 import { FS, ProcessManager } from '../../lib';
 import { EFFECT_TABLES, isObject, UNSAFE, type EffectTable } from '../../sim/dex-custom';
 import type { FormatData } from '../../sim/dex-formats';
+import { EVENT_SUFFIXES, PREFIX_EVENT, STAT_EVENT } from '../../sim/dex-handlers';
 import type { PokemonSet } from '../../sim/teams';
-import type { EffectEntry } from './effects';
+import { lookupTables, readEvents, writeEvents, type EffectEntry } from './effects';
 import { TIER_FIELDS, type SpeciesEntry } from './species';
 import type { Upload } from './sprites';
+import type { TypeEntry } from './types';
 import type { ModdedDex } from '../../sim/dex';
 import { modOf } from './mods';
 import {
-	baseOf, entriesOf, findDex, formatID, LOCKED_FORMAT, RANDBATS_GAME_TYPES, refOf, refTarget,
+	baseOf, effectiveEffects, entriesOf, findDex, formatID, LOCKED_FORMAT, originalEffect, originalOf, RANDBATS_GAME_TYPES, refOf, refTarget,
 	type DexRow, type Effects, type LoadedDex, type Randbats, type Table,
 } from './index';
 
@@ -78,6 +80,27 @@ function js(value: any, indent: string): string {
 	}: ${js(value[key], `${indent}\t`)}`},\n`).join('')}${indent}}`;
 }
 
+function placeCode(own: AnyObject, code: { [path: string]: string }) {
+	for (const [path, text] of Object.entries(code)) {
+		const keys = path.split('.');
+		const last = keys.pop()!;
+		let target = own;
+		for (const key of keys) {
+			if (target[key] !== undefined && !isObject(target[key])) throw new Error(`${own.name}: ${path} can't be written.`);
+			target = target[key] = { ...target[key] };
+		}
+		target[last] = { [CODE]: codeOf(last, text) };
+	}
+	return own;
+}
+
+function fieldsOf(base: ModdedDex, table: Table, entry: SpeciesEntry | EffectEntry | TypeEntry) {
+	const effect = entry as EffectEntry;
+	return Object.keys(effect.events || {}).length ?
+		writeEvents(base, effect, originalEffect(table, effect) as EffectEntry || undefined) :
+		{ data: effect.data, code: effect.code || {} };
+}
+
 export async function exportDex(loaded: LoadedDex, folder: string, before?: LoadedDex) {
 	const { row } = loaded;
 	const base = baseOf(row);
@@ -87,12 +110,13 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 	const engine = installed ? Dex.mod(row.mod).data as AnyObject : {};
 	const parent = installed ? Dex.mod(Dex.mod(row.mod).parentMod).data as AnyObject : {};
 	const below = installed ? [base.data, baseOf(row, row.mod).data] as AnyObject[] : shaped ? [base.data as AnyObject] : [];
-	const write = (file: string, name: string, value: AnyObject) => {
-		const raw = shaped && FS(`${folder}/${file}.ts`).readIfExistsSync();
+	const write = (file: string, name: string, value: AnyObject, previous: AnyObject = {}) => {
+		const raw = shaped && (FS(`${folder}/${file}.ts`).readIfExistsSync() ||
+			(installed && Object.keys(value).length ? `export const ${name} = {\n};\n` : ''));
 		if (raw) {
 			files.set(`${file}.ts`, merge(
 				raw, value, `${row.name}'s ${file}.ts`, parent[name] || {}, (loaded.dex.data as AnyObject)[name],
-				name === 'TypeChart' ? [] : below.map(data => data[name]), engine[name] || {}
+				name === 'TypeChart' ? [] : below.map(data => data[name]), engine[name] || {}, previous
 			));
 		} else if (Object.keys(value).length) {
 			files.set(`${file}.ts`, `export const ${name} = ${js(value, '')};\n`);
@@ -112,11 +136,11 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 		const rank = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
 		const entries: AnyObject = {};
 		for (const [id, entry] of [...entriesOf(loaded, table)].sort(([a], [b]) => a.localeCompare(b))) {
-			const code = (entry as EffectEntry).code || {};
-			if (['from', 'origin', 'inheritsFrom', 'events'].some(field => field in entry.data)) {
+			const { data: fields, code } = fieldsOf(base, table, entry);
+			if (['from', 'static', 'inheritsFrom'].some(field => field in entry.data)) {
 				throw new Error(`${row.name}'s ${table} entry ${id} can't be written as files.`);
 			}
-			const data: AnyObject = { ...(table === 'Pokedex' && entry.num ? { num: entry.num } : {}), ...entry.data };
+			const data: AnyObject = { ...(table === 'Pokedex' && entry.num ? { num: entry.num } : {}), ...fields };
 			if (table === 'Pokedex') {
 				const tier = [...TIER_FIELDS.keys()].filter(field => field in data).map(field => [field, data[field]]);
 				const events = LEARNSET_FIELDS.filter(field => field in data).map(field => [field, data[field]]);
@@ -130,23 +154,12 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 			}
 			const own: AnyObject = Object.fromEntries(Object.entries(data).sort(([a], [b]) => rank(a) - rank(b)));
 			if (entry.inheritsfrom) own.inheritsFrom = entry.inheritsfrom;
-			if (Object.keys((entry as EffectEntry).events || {}).length) own.events = (entry as EffectEntry).events;
-			for (const [path, text] of Object.entries(code)) {
-				const keys = path.split('.');
-				const last = keys.pop()!;
-				let target = own;
-				for (const key of keys) {
-					if (target[key] !== undefined && !isObject(target[key])) {
-						throw new Error(`${entry.data.name}: ${path} can't be written.`);
-					}
-					target = target[key] ||= {};
-				}
-				target[last] = { [CODE]: codeOf(last, text) };
+			placeCode(own, code);
+			if (entry.trackdex) {
+				own.from = refOf(entry.trackdex);
+			} else if (entry.origin) {
+				Object.assign(own, { from: entry.origin.dexid ? refOf(entry.origin.dexid) : { dex: entry.origin.dex }, static: true });
 			}
-			if (entry.origin && (!entry.trackdex || entry.origin.dexid !== entry.trackdex)) {
-				own.origin = entry.origin.dexid ? refOf(entry.origin.dexid) : { dex: entry.origin.dex };
-			}
-			if (entry.trackdex) own.from = refOf(entry.trackdex);
 			entries[id] = own;
 			for (const [key, uploadid] of Object.entries(entry.sprites)) {
 				if (uploadid.includes('/')) {
@@ -157,17 +170,22 @@ export async function exportDex(loaded: LoadedDex, folder: string, before?: Load
 				const upload = loaded.uploads.get(uploadid);
 				if (!upload || upload.dexid !== row.dexid) throw new Error(`${row.name}'s ${id} ${key} sprite is missing.`);
 				images.set(upload.path, upload);
-				const { artist, credits, display } = upload;
+				const { credits, display } = upload;
 				const file = toID(upload.path.slice(upload.path.indexOf('/') + 1, upload.path.lastIndexOf('.')));
 				const image = {
-					...(artist ? { artist } : {}), ...display,
+					...display,
 					...(credits ? { credits: credits.map(credit => (credit.account ? credit : credit.name)) } : {}),
 					...(table === 'Pokedex' && file !== id && formeOwner(base, loaded.entries, file) !== id ? { species: id } : {}),
 				};
 				if (Object.keys(image).length) settings[upload.path] = image;
 			}
 		}
-		write(FILES[table][0], FILES[table][1], entries);
+		write(FILES[table][0], FILES[table][1], entries, shaped && before ? Object.fromEntries(
+			[...entriesOf(before, table)].filter(([, entry]) => Object.keys((entry as EffectEntry).code || {}).length).map(([id, entry]) => {
+				const { data, code } = fieldsOf(base, table, entry);
+				return [id, placeCode({ ...data }, code)];
+			})
+		) : {});
 		if (table === 'Pokedex') {
 			write('formats-data', 'FormatsData', tiers);
 			write('learnsets', 'Learnsets', learnsets);
@@ -237,9 +255,11 @@ function literal(src: string, node: AnyObject, where: string, lenient: boolean, 
 	}
 	const out: [string, any][] = [];
 	const inherits = node.properties.some((property: AnyObject) => property.type === 'Property' && keyOf(property) === 'inherit');
+	const skipped = lenient ? codeKeys(node) : new Set<string>();
 	for (const property of node.properties) {
 		if (lenient && property.type !== 'Property') continue;
 		const key = keyOf(property);
+		if (skipped.has(key)) continue;
 		if (UNSAFE.includes(key) || property.computed) {
 			if (lenient) continue;
 			throw new Error(`${where}: ${key} at ${property.start} is not allowed.`);
@@ -247,7 +267,7 @@ function literal(src: string, node: AnyObject, where: string, lenient: boolean, 
 		if (key === 'inherit') continue;
 		if (property.method || /Function/.test(property.value.type)) {
 			const start = property.method ? property.start : property.value.start;
-			if (!lenient) out.push([key, { [CODE]: src.slice(start, property.end) }]);
+			out.push([key, { [CODE]: src.slice(start, property.end) }]);
 			continue;
 		}
 		try {
@@ -277,25 +297,42 @@ function read(folder: string, file: string, lenient = false, bases: AnyObject[] 
 	return literal(src, init, `${folder}/${file}.ts`, lenient, bases);
 }
 
-const nested = (value: any) => (isObject(value) && Object.values(value).some(part => typeof part === 'function') ?
-	{ inherit: true, ...Object.fromEntries(Object.entries(value).filter(([, part]) => typeof part !== 'function')) } : value);
+const nested = (value: any, wanted: any) => (isObject(value) && Object.values(value).some(part => typeof part === 'function') ? {
+	inherit: true, ...Object.fromEntries(Object.entries(value).filter(([, part]) => typeof part !== 'function')),
+	...Object.fromEntries(Object.entries(wanted || {}).filter(([, part]) => part === null || (part as AnyObject)?.[CODE])),
+} : value);
+
+function codeKeys(node: AnyObject) {
+	const properties = node.properties.filter((property: AnyObject) => property.type === 'Property');
+	const functions = properties.filter((property: AnyObject) => property.method || /Function/.test(property.value.type)).map(keyOf);
+	const moves = (key: string) => STAT_EVENT.test(key) || PREFIX_EVENT.test(key);
+	const cleared = properties.filter((property: AnyObject) => property.value.raw === 'null').map(keyOf).filter(moves);
+	const moved = cleared.length ? [...cleared, ...functions.filter(moves)] : [];
+	return new Set<string>([...functions, ...moved, ...moved.flatMap(key => EVENT_SUFFIXES.map(suffix => key + suffix))]);
+}
 
 function merge(
-	raw: string, entries: AnyObject, where: string, base: AnyObject, built: AnyObject, below: AnyObject[], engine: AnyObject
+	raw: string, entries: AnyObject, where: string, base: AnyObject, built: AnyObject, below: AnyObject[], engine: AnyObject,
+	previous: AnyObject
 ) {
 	const [src, init] = tableOf(raw, where);
 	const edits: [number, number, string][] = [];
 	const text = (value: unknown) => JSON.stringify(canonical(value));
 	const ident = (key: string) => (/^([a-zA-Z_$][\w$]*|0|[1-9]\d*)$/.test(key) ? key : JSON.stringify(key));
-	const line = (key: string, value: unknown) => `${ident(key)}: ${js(value, '\t\t')}`;
+	const line = (key: string, value: any): string => value?.[CODE] || `${ident(key)}: ${js(value, '\t\t')}`;
 	const seen = new Set<string>();
 	for (const property of init.properties) {
 		if (property.type !== 'Property' || property.value.type !== 'ObjectExpression') continue;
 		const id = keyOf(property);
 		seen.add(id);
 		const current: AnyObject = literal(src, property.value, where, true, below.map(table => table[id]).filter(isObject), 1);
-		const fixed = (part: AnyObject): boolean => {
-			if (part.type !== 'Property' || part.method || /Function/.test(part.value.type)) return true;
+		const old = previous[id] || {};
+		const fixed = (part: AnyObject, i: number, parts: AnyObject[]): boolean => {
+			if (part.type !== 'Property') return true;
+			const key = keyOf(part);
+			const coded = codeKeys({ properties: parts }).has(key);
+			if (parts === property.value.properties && key in old && (coded || JSON.stringify(old[key]).includes(CODE))) return false;
+			if (coded) return true;
 			if (part.value.type === 'ObjectExpression' && part.value.properties.some(fixed)) return true;
 			try {
 				literal(src, part.value, where, false);
@@ -316,14 +353,15 @@ function merge(
 		);
 		if (!('name' in current) && wanted.name === engine[id]?.name) delete wanted.name;
 		if (current.num === 0 && !('num' in wanted)) wanted.num = 0;
-		if (text(current) === text(wanted)) continue;
+		if (text(current) === text(wanted) && !JSON.stringify(old).includes(CODE)) continue;
 		const final = (key: string) => (inherits && built[id] && key in built[id] && typeof built[id][key] !== 'function' ?
-			nested(built[id][key]) : wanted[key]);
+			nested(built[id][key], wanted[key]) : wanted[key]);
 		const lines: string[] = [];
-		for (const part of property.value.properties) {
+		for (const [i, part] of property.value.properties.entries()) {
+			const kept = fixed(part, i, property.value.properties);
 			const key = part.type === 'Property' ? keyOf(part) : '';
-			if (key === 'inherit' || fixed(part) || (key in wanted && text(current[key]) === text(wanted[key]))) {
-				if (key && fixed(part) && text(current[key]) !== text(wanted[key])) {
+			if (key === 'inherit' || kept || (key in wanted && text(current[key]) === text(wanted[key]))) {
+				if (key && kept && text(current[key]) !== text(wanted[key])) {
 					throw new Chat.ErrorMessage(`${id}'s ${key} is written in code, so it can only be changed in the dex's files.`);
 				}
 				lines.push(raw.slice(part.start, part.end));
@@ -339,7 +377,7 @@ function merge(
 		const { name, ...rest } = entries[id];
 		const own = base[id] ? {
 			inherit: true, ...Object.fromEntries(Object.entries(rest).map(([key, value]) => [
-				key, built[id] && key in built[id] && typeof built[id][key] !== 'function' ? nested(built[id][key]) : value,
+				key, built[id] && key in built[id] && typeof built[id][key] !== 'function' ? nested(built[id][key], value) : value,
 			])),
 		} : entries[id];
 		return `\t${ident(id)}: ${js(own, '\t')},\n`;
@@ -380,7 +418,7 @@ export async function readDex(folder: string) {
 	const row: DexRow = {
 		...canonical(JSON.parse(FS(`${folder}/dex.json`).readSync())),
 		dexid: `d${settings.number}` as ID, ownerid: settings.owner.id, ownername: settings.owner.name,
-		official: settings.official, server: settings.server, unlimited: settings.unlimited, visibility: settings.visibility,
+		level: settings.level, server: settings.server, visibility: settings.visibility,
 		password: settings.password, created: settings.created, updated: Number(stdout) * 1000,
 	};
 	if (isMod(row)) row.mod = modOf(folder);
@@ -403,17 +441,19 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 	const tiers = read(folder, 'formats-data', shaped, below('FormatsData')) || {};
 	const learnsets = read(folder, 'learnsets', shaped, below('Learnsets')) || {};
 	const entries = new Map<ID, SpeciesEntry>();
-	for (const [id, { num, origin, from, inheritsFrom, ...data }] of Object.entries(read(folder, 'pokedex', shaped, below('Pokedex')) || {}) as [ID, AnyObject][]) {
+	for (const [id, { num, from, static: frozen, inheritsFrom, ...data }] of Object.entries({
+		...Object.fromEntries(Object.keys({ ...tiers, ...learnsets }).map(id => [id, {}])), ...read(folder, 'pokedex', shaped, below('Pokedex')),
+	}) as [ID, AnyObject][]) {
 		const { learnset, ...events } = learnsets[id] || {};
 		entries.set(id, {
 			speciesid: id, num: num || 0, inheritsfrom: inheritsFrom || null, data: canonical({ ...data, ...tiers[id], ...events }),
-			learnset: canonical(learnset || {}), sprites: {}, origin: originOf(origin || from, data.name),
-			trackdex: from ? dexOf(from, row.name) : null,
+			learnset: canonical(learnset || {}), sprites: {}, origin: originOf(from, data.name),
+			trackdex: from && !frozen ? dexOf(from, row.name) : null,
 		});
 	}
 	const effects = Object.fromEntries([...EFFECT_TABLES, 'TypeChart'].map(table => [table, new Map()])) as Effects;
 	for (const table of [...EFFECT_TABLES, 'TypeChart'] as (EffectTable | 'TypeChart')[]) {
-		for (const [id, { origin, from, inheritsFrom, events, ...fields }] of Object.entries(read(folder, FILES[table][0], shaped, table === 'TypeChart' ? [] : below(table)) || {}) as [ID, AnyObject][]) {
+		for (const [id, { from, static: frozen, inheritsFrom, ...fields }] of Object.entries(read(folder, FILES[table][0], shaped, table === 'TypeChart' ? [] : below(table)) || {}) as [ID, AnyObject][]) {
 			const code: { [path: string]: string } = {};
 			const strip = (object: AnyObject, path: string): AnyObject => Object.fromEntries(
 				Object.entries(object).flatMap(([key, value]) => {
@@ -433,8 +473,8 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 			const data = canonical(strip(fields, ''));
 			const entry = {
 				effecttable: table, effectid: id, num: data.num || 0, inheritsfrom: inheritsFrom || null, data, code,
-				events: canonical(events || {}), sprites: {}, origin: originOf(origin || from, data.name),
-				trackdex: from ? dexOf(from, row.name) : null,
+				events: {}, sprites: {}, origin: originOf(from, data.name),
+				trackdex: from && !frozen ? dexOf(from, row.name) : null,
 			} as EffectEntry;
 			(effects[table] as Map<ID, AnyObject>).set(id, entry);
 		}
@@ -457,6 +497,16 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 		}
 	}
 	const base = baseOf(row);
+	const coded = EFFECT_TABLES.flatMap(table => [...effects[table].values()]).filter(entry => Object.keys(entry.code).length);
+	if (coded.length) {
+		const Pokedex = Object.fromEntries([...entries].map(([id, entry]) => [id, { ...originalOf(entry)?.species, ...entry.data }]));
+		const lookup = lookupTables(base, Pokedex, effectiveEffects(effects));
+		for (const entry of coded) {
+			readEvents(base, entry, lookup, originalEffect(entry.effecttable, entry) as EffectEntry || undefined);
+			entry.events = canonical(entry.events);
+			entry.data = canonical(entry.data);
+		}
+	}
 	const uploads = new Map<string, Upload>();
 	for (const kind of FS(`${folder}/sprites`).readdirIfExistsSync()) {
 		for (const file of FS(`${folder}/sprites/${kind}`).readdirSync()) {
@@ -471,10 +521,10 @@ export async function loadDex(row: DexRow, folder: string, need: (dexid: ID) => 
 			const bytes = FS(`${folder}/sprites/${path}`).readBufferSync();
 			const { width, height } = require('probe-image-size').sync(bytes) || {};
 			if (!width) throw new Error(`${row.name}'s sprite ${path} is not an image.`);
-			const { artist, credits, species, ...display } = images[path] || {};
+			const { credits, species, ...display } = images[path] || {};
 			const upload: Upload = {
 				uploadid, sha: crypto.createHash('sha256').update(bytes).digest('hex'), kind, dexid: row.dexid, path,
-				artist: artist || null, display: canonical(display),
+				display: canonical(display),
 				...(credits ? { credits: credits.map((credit: string | AnyObject) => (isObject(credit) ? credit : { name: credit })) } : {}),
 				format: file.slice(file.lastIndexOf('.') + 1), width, height, bytes: bytes.length,
 			};
@@ -534,8 +584,8 @@ export async function commit(changes: { before?: LoadedDex, after?: LoadedDex, m
 			}
 			FS(`${to}/settings.json`).safeWriteSync(JSON.stringify({
 				number: Number(after.row.dexid.slice(1)), owner: { id: after.row.ownerid, name: after.row.ownername },
-				editors: Object.fromEntries(after.editors), official: after.row.official, server: after.row.server,
-				unlimited: after.row.unlimited, visibility: after.row.visibility, password: after.row.password || null,
+				editors: Object.fromEntries(after.editors), level: after.row.level, server: after.row.server,
+				visibility: after.row.visibility, password: after.row.password || null,
 				created: after.row.created,
 			}, null, '\t') + '\n');
 		}

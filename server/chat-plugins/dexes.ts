@@ -238,8 +238,8 @@ function changed(entry: AnyObject | undefined, original: AnyObject | undefined) 
 }
 
 function comparedTo(loaded: Dexes.LoadedDex) {
-	const { official, parents, mod } = loaded.row;
-	return !official && parents.length ? Dexes.baseOf(loaded.row) : fusedEngine(Dex, Dexes.gameOf(mod).currentMod);
+	const { level, parents, mod } = loaded.row;
+	return level !== 'official' && parents.length ? Dexes.baseOf(loaded.row) : fusedEngine(Dex, Dexes.gameOf(mod).currentMod);
 }
 
 function sortedIds(loaded: Dexes.LoadedDex, table: Dexes.Table, layers: Dexes.LoadedDex[]) {
@@ -247,8 +247,8 @@ function sortedIds(loaded: Dexes.LoadedDex, table: Dexes.Table, layers: Dexes.Lo
 	const ids = table === 'Pokedex' ? loaded.data.species as ID[] : shownIds(loaded, table, layers);
 	const custom = ids.filter(id => !base[table][id]);
 	const own = new Set<string>(Dexes.entriesOf(loaded, table).keys());
-	const world = Dexes.baseOf(loaded.row).data, engine = fusedEngine(Dex, loaded.row.mod).data;
-	const edited = (id: string) => table === 'Pokedex' || own.has(id) || changed(world[table][id], base[table][id]) ||
+	const based = Dexes.baseOf(loaded.row).data, engine = fusedEngine(Dex, loaded.row.mod).data;
+	const edited = (id: string) => table === 'Pokedex' || own.has(id) || changed(based[table][id], base[table][id]) ||
 		changed(engine[table][id], base[table][id]);
 	const modified = ids.filter(id => base[table][id] && edited(id) && (changed(data[table][id], base[table][id]) ||
 		table === 'Pokedex' && (changed(data.Learnsets[id], base.Learnsets[id]) ||
@@ -257,8 +257,8 @@ function sortedIds(loaded: Dexes.LoadedDex, table: Dexes.Table, layers: Dexes.Lo
 }
 
 function baseIds(loaded: Dexes.LoadedDex, table: Dexes.Table) {
-	if (loaded.row.official || !loaded.row.parents.length) return gameIds(comparedTo(loaded), table);
-	if (table === 'Pokedex') return Dexes.worldSpecies(loaded);
+	if (loaded.row.level === 'official' || !loaded.row.parents.length) return gameIds(comparedTo(loaded), table);
+	if (table === 'Pokedex') return Dexes.availableSpecies(loaded);
 	return [...new Set(Dexes.parentsOf(loaded).flatMap(parent => shownIds(parent, table)))];
 }
 
@@ -344,7 +344,7 @@ function dexEntries(loaded: Dexes.LoadedDex) {
 			{ ...original.species, learnset: Object.keys(original.learnset?.learnset || {}) } : id && base.Pokedex[id] ?
 				{ ...base.Pokedex[id], learnset: Object.keys(base.Learnsets[id]?.learnset || {}) } : null;
 	}
-	entries.world = Dexes.worldSpecies(loaded);
+	entries.available = Dexes.availableSpecies(loaded);
 	entries.needed = neededConditions(loaded, entries);
 	entries.types = Object.fromEntries([...loaded.effects.TypeChart.keys()].map(id => [id, base.TypeChart[id] ? 'edited' : 'custom']));
 	entries.own = Object.fromEntries((['Moves', 'Abilities', 'Items', 'Conditions'] as const).map(table => [table,
@@ -410,11 +410,11 @@ function summary(loaded: Dexes.LoadedDex) {
 	return {
 		id: loaded.row.dexid,
 		name: loaded.row.name,
-		hash: loaded.world?.hash || loaded.data.hash,
+		hash: loaded.genTables?.hash || loaded.data.hash,
 		mod: loaded.row.mod,
 		base: Dexes.baseName(loaded.row),
 		parents: loaded.row.parents,
-		official: loaded.row.official,
+		official: loaded.row.level === 'official',
 		...(Dexes.hostedMod(loaded) ? { hosted: Dexes.hostedMod(loaded) } : {}),
 		owner: loaded.row.ownername,
 		editors: [...loaded.editors.values()],
@@ -429,6 +429,7 @@ function summary(loaded: Dexes.LoadedDex) {
 		icons: iconsOf(loaded),
 		formats: [...loaded.formats].map(([formatid, data]) => ({
 			id: formatid, name: Dex.formats.get(formatid).name, ...(data.mod ? { mod: data.mod } : {}),
+			...Object.fromEntries(Dexes.FORMAT_FLAGS.filter(flag => data[flag as keyof typeof data]).map(flag => [flag, true])),
 			...(data.team ? { team: data.team } : {}), ...(Dexes.laddered(loaded, data) ? { ladder: true } : {}),
 			...((Dex.mod(loaded.row.mod).data.Scripts as AnyObject).engineSkips?.includes('statModify') ? { evs: true } : {}),
 		})),
@@ -443,7 +444,7 @@ async function forkHTML(user: User, target: string) {
 	const frozen = toID(flag) === 'static';
 	const source = await sourceDex(user, sourceName);
 	const table = toAnyTable(kind);
-	if (source.row.official && (table === 'Pokedex' || Dexes.LIST_TABLES.includes(table as Dexes.ListTable))) {
+	if (source.row.level === 'official' && (table === 'Pokedex' || Dexes.LIST_TABLES.includes(table as Dexes.ListTable))) {
 		return addHTML(await Dexes.editable(user, dexName), source, table as 'Pokedex' | Dexes.ListTable, [name], frozen);
 	}
 	const { loaded, copied, warnings, missing } = await Dexes.forkEntry(
@@ -461,7 +462,7 @@ async function forkLineHTML(user: User, target: string) {
 	const [name, flag] = rest.split(',').map(part => part.trim());
 	const frozen = toID(flag) === 'static';
 	const source = await sourceDex(user, sourceName);
-	if (source.row.official) {
+	if (source.row.level === 'official') {
 		const line = Dexes.evoLine(source, name).map(species => species.name);
 		return addHTML(await Dexes.editable(user, dexName), source, 'Pokedex', line, frozen);
 	}
@@ -519,12 +520,12 @@ export const commands: Chat.ChatCommands = {
 		stream.confirm(connection, target.trim());
 	},
 	dexes: {
-		async official(target, room, user) {
+		async level(target, room, user) {
 			this.checkCan('bypassall');
 			const [dexName, value] = Utils.splitFirst(target, ',').map(part => part.trim());
 			if (!value) return this.parse('/help dexes');
-			const loaded = await Dexes.setOfficial(Dexes.getDex(dexName), toID(value) === 'on');
-			this.sendReply(`${loaded.row.name} is ${loaded.row.official ? 'now' : 'no longer'} official.`);
+			const loaded = await Dexes.setLevel(Dexes.getDex(dexName), toID(value));
+			this.sendReply(`${loaded.row.name} is now ${loaded.row.level}.`);
 		},
 		async server(target, room, user) {
 			this.checkCan('bypassall');
@@ -533,18 +534,10 @@ export const commands: Chat.ChatCommands = {
 			const loaded = await Dexes.setServer(Dexes.getDex(dexName), toID(value) === 'on');
 			this.sendReply(`${loaded.row.name}'s code ${loaded.row.server ? 'runs' : 'no longer runs'} on the server.`);
 		},
-		async unlimited(target, room, user) {
-			this.checkCan('bypassall');
-			const [dexName, value] = Utils.splitFirst(target, ',').map(part => part.trim());
-			if (!value) return this.parse('/help dexes');
-			const loaded = await Dexes.setUnlimited(Dexes.getDex(dexName), toID(value) === 'on');
-			this.sendReply(`${loaded.row.name} ${loaded.row.unlimited ? 'now has' : 'no longer has'} official dexes' limits.`);
-		},
 	},
 	dexeshelp: [
-		`/dexes official [dex], [on|off] - Official dexes, like a fangame's, have no limits: on their size, editors, description or sprites. Requires: ~`,
+		`/dexes level [dex], [normal|unlimited|official] - Unlimited dexes have no limits on their size, editors, description or sprites. Official dexes, like a fangame's, are also listed for everyone. Requires: ~`,
 		`/dexes server [dex], [on|off] - Runs a dex's code on the server, as a mod installed at the next build, instead of in players' browsers. Requires: ~`,
-		`/dexes unlimited [dex], [on|off] - Gives a dex official dexes' limits without making it official. Requires: ~`,
 	],
 };
 
@@ -566,8 +559,8 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 			return sent?.get(data.id) === digest ? { id: data.id } : data;
 		});
 	},
-	dexworlds() {
-		return Dexes.worlds();
+	dexgens() {
+		return Dexes.gens();
 	},
 	battledata(target) {
 		return Dexes.battleData(target) || null;
@@ -581,7 +574,7 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 		for (const format of formats) {
 			if (format.dexid) battles.set(format.dexid, (battles.get(format.dexid) || 0) + format.battles);
 		}
-		const popular = [...battles.keys()].map(dexid => Dexes.dexes.get(dexid)!).filter(loaded => !loaded.row.official);
+		const popular = [...battles.keys()].map(dexid => Dexes.dexes.get(dexid)!).filter(loaded => loaded.row.level !== 'official');
 		return {
 			formats,
 			gens: [9, 8, 7, 6, 5, 4, 3, 2, 1].map(gen => summary(Dexes.viewDex(`gen${gen}`)!)),
@@ -674,7 +667,7 @@ export const crqHandlers: { [k: string]: Chat.CRQHandler } = {
 		if (loaded) {
 			result.hash = loaded.data.hash;
 			result.entries = dexEntries(loaded);
-			if (!loaded.row.official) {
+			if (loaded.row.level !== 'official') {
 				result.dex = { ...summary(loaded), ...Dexes.clientData(loaded), parentids: loaded.row.parents };
 			}
 		}
