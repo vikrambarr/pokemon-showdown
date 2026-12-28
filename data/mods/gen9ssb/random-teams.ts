@@ -1,4 +1,4 @@
-import RandomTeams from '../../random-battles/gen9/teams';
+import RandomTeams from '../gen9/random-battles/teams';
 
 export interface SSBSet {
 	species: string;

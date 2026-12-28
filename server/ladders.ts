@@ -20,6 +20,7 @@ const PERIODIC_MATCH_INTERVAL = 60 * SECONDS;
 
 import type { ChallengeType } from './room-battle';
 import { BattleReady, BattleChallenge, GameChallenge, BattleInvite, challenges } from './ladders-challenges';
+import { getDex } from './hosted-battle';
 
 export interface LadderRating {
 	elo: number;
@@ -105,6 +106,7 @@ class Ladder extends LadderStore {
 		}
 
 		try {
+			await getDex(this.formatid);
 			this.formatid = Dex.formats.validate(this.formatid);
 		} catch (e: any) {
 			connection.popup(`Your selected format is invalid:\n\n- ${e.message}`);

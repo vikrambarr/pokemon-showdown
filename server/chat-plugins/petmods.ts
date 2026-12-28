@@ -56,7 +56,7 @@ function getSets(species: string | Species, format: Format | string): {
 	species = dex.species.get(species);
 	const folderName = dexFormat.mod;
 	const setsFile = JSON.parse(
-		FS(`data/random-battles/${folderName}/random-sets.json`)
+		FS(`data/mods/${folderName}/random-battles/random-sets.json`)
 			.readIfExistsSync() || '{}'
 	);
 	const data = setsFile[species.id];

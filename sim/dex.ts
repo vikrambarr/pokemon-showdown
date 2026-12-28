@@ -39,11 +39,10 @@ import { Species, DexSpecies } from './dex-species';
 import { DexText } from './dex-text';
 import { Format, DexFormats } from './dex-formats';
 import { Utils } from '../lib/utils';
-import { Tags } from '../data/tags';
+import { Tags } from '../data/mods/gen9/tags';
 
 const BASE_MOD = 'gen9' as ID;
-const DATA_DIR = path.resolve(__dirname, '../data');
-const MODS_DIR = path.resolve(DATA_DIR, './mods');
+const MODS_DIR = path.resolve(__dirname, '../data/mods');
 
 const dexes: { [mod: string]: ModdedDex } = Object.create(null);
 
@@ -117,6 +116,7 @@ export class ModdedDex {
 	gen = 0;
 	parentMod = '';
 	modsLoaded = false;
+	readonly files?: { [name: string]: string };
 
 	dataCache: DexTableData | null;
 	textCache: { [lang: string]: TextTableData | null | undefined };
@@ -138,11 +138,12 @@ export class ModdedDex {
 	readonly aliases: Map<ID, ID> | null = null;
 	readonly fuzzyAliases: Map<ID, ID[]> | null = null;
 
-	constructor(mod = 'base') {
+	constructor(mod = 'base', files?: { [name: string]: string }) {
 		this.isBase = (mod === 'base');
 		this.currentMod = mod;
-		this.dataDir = (this.isBase ? DATA_DIR : MODS_DIR + '/' + this.currentMod);
+		this.dataDir = `${MODS_DIR}/${this.isBase ? BASE_MOD : this.currentMod}`;
 
+		this.files = files;
 		this.dataCache = null;
 		this.textCache = {};
 
@@ -173,7 +174,7 @@ export class ModdedDex {
 	}
 
 	forGen(gen: number) {
-		if (!gen) return this;
+		if (!gen || gen === this.gen) return this;
 		return this.mod(`gen${gen}`);
 	}
 
@@ -447,7 +448,7 @@ export class ModdedDex {
 	loadDataFile(basePath: string, dataType: DataType): AnyObject | void {
 		try {
 			const filePath = basePath + DATA_FILES[dataType];
-			const dataObject = require(filePath);
+			const dataObject = this.files ? this.loadFile(DATA_FILES[dataType]) : require(filePath);
 			if (!dataObject || typeof dataObject !== 'object') {
 				throw new TypeError(`${filePath}, if it exists, must export a non-null object`);
 			}
@@ -473,11 +474,44 @@ export class ModdedDex {
 		if (this.modsLoaded) return this;
 
 		for (const mod of fs.readdirSync(MODS_DIR)) {
-			dexes[mod] = new ModdedDex(mod);
+			dexes[mod] ||= new ModdedDex(mod);
 		}
 		this.modsLoaded = true;
 
 		return this;
+	}
+
+	loadFile(name: string): AnyObject {
+		if (!(name in this.files!)) throw Object.assign(new Error(name), { code: 'ENOENT' });
+		const filename = `${this.dataDir}/${name}.js`;
+		const modRequire = require('module').createRequire(filename);
+		const module = { exports: {} };
+		const run = require('vm').compileFunction(this.files![name], ['module', 'exports', 'require'], { filename });
+		run(module, module.exports, (id: string) => {
+			const [mod, ...file] = path.posix.join(this.currentMod, name, '..', id).split('/');
+			return dexes[mod]?.files ? dexes[mod].loadFile(file.join('/')) : modRequire(id);
+		});
+		return module.exports;
+	}
+
+	setMod(mod: string, files: { [name: string]: string }, isPulled = false) {
+		const old = this.dexes[mod];
+		const { custom } = this.formats;
+		try {
+			dexes[mod] = new ModdedDex(mod, files);
+			const Formats = isPulled ? [] : dexes[mod].loadFile('formats').Formats;
+			this.formats.custom = { ...custom, [mod]: Formats.map((format: AnyObject) => ({ ...format, mod, customDex: mod })) };
+			this.formats.reload();
+			for (const format of this.formats.all()) {
+				if (format.mod === mod) this.formats.getRuleTable(format);
+			}
+		} catch (err) {
+			if (old) dexes[mod] = old;
+			else delete dexes[mod];
+			this.formats.custom = custom;
+			this.formats.reload();
+			throw err;
+		}
 	}
 
 	includeModData(): this {
@@ -590,7 +624,7 @@ export class ModdedDex {
 	loadAliases(): NonNullable<ModdedDex['aliases']> {
 		if (!this.isBase) return Dex.loadAliases();
 		if (this.aliases) return this.aliases;
-		const exported = require(path.resolve(DATA_DIR, 'aliases'));
+		const exported = require(path.resolve(this.dataDir, 'aliases'));
 		const aliases = new Map<ID, ID>();
 		for (const [alias, target] of Object.entries(exported.Aliases)) {
 			aliases.set(alias as ID, toID(target));

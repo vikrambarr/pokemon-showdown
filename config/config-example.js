@@ -183,6 +183,9 @@ exports.potd = '';
  */
 exports.crashguard = true;
 
+/** @type {{[mod: string]: string}} */
+exports.dexes = {};
+
 /**
  * login server data - don't forget the http:// and the trailing slash
  *   This is the URL of the user database and ladder mentioned earlier.

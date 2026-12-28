@@ -83,7 +83,7 @@ Remember: `dex` refers to either `Dex` or `Dex.mod(modID)`.
 
 * Gets information about a Pokémon species or forme. `speciesName` can have any capitalization or whitespace. [This includes nonstandard information](#nonstandard-information).
 
-  Forme information is documented in [data/FORMES.md](./../data/FORMES.md)
+  Forme information is documented in [data/mods/gen9/FORMES.md](./../data/mods/gen9/FORMES.md)
 
 `dex.species.all(): Species[]`
 

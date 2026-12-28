@@ -10,7 +10,7 @@ import {
 const ROOT_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TRANSLATIONS_PATH = path.resolve(ROOT_PATH, 'translations');
 const TEMPLATE_PATH = path.resolve(TRANSLATIONS_PATH, 'en-template');
-const TEXT_PATH = path.resolve(ROOT_PATH, 'data/text');
+const TEXT_PATH = path.resolve(ROOT_PATH, 'data/mods/gen9/text');
 export const UI_TEMPLATE_PATH = path.resolve(TEXT_PATH, 'ui-template.ts');
 export const SOURCE_DIRECTORIES = ['server', 'sim'].map(directory => path.resolve(ROOT_PATH, directory));
 

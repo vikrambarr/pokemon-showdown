@@ -5,7 +5,7 @@
  * @license MIT
  */
 import { Utils } from '../lib/utils';
-import type { TagData } from '../data/tags';
+import type { TagData } from '../data/mods/gen9/tags';
 
 /**
 * Converts anything to an ID. An ID must have only lowercase alphanumeric

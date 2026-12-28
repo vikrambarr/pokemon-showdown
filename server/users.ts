@@ -1440,7 +1440,7 @@ export class User extends Chat.MessageContext {
 		const now = Date.now();
 		const noThrottle = this.hasSysopAccess() || Config.nothrottle;
 
-		if (message.startsWith('/cmd userdetails') || message.startsWith('>> ') || noThrottle) {
+		if (/^(\/cmd userdetails|\/hostbattle |>> )/.test(message) || noThrottle) {
 			// certain commands are exempt from the queue
 			Monitor.activeIp = connection.ip;
 			Chat.parse(message, room, this, connection);

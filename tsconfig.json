@@ -27,10 +27,7 @@
     ],
     "include": [
         "./config/*.ts",
-        "./data/*",
-        "./data/text/**/*",
-        "./data/random-battles/**/*",
-        "./data/mods/*/*",
+        "./data/**/*",
         "./dev-tools/*.ts",
         "./lib/*.ts",
         "./server/**/*.ts",

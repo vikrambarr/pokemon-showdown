@@ -163,7 +163,7 @@ function getSets(species: string | Species, format: string | Format = 'gen9rando
 	if (species.isNonstandard === 'CAP') folderName += 'cap';
 	if (format.team === 'randomFFA') folderName += 'ffa';
 	const setsFile = JSON.parse(
-		FS(`data/random-battles/${folderName}/${isDoubles ? 'doubles-' : ''}sets.json`)
+		FS(`data/mods/${folderName}/random-battles/${isDoubles ? 'doubles-' : ''}sets.json`)
 			.readIfExistsSync() || '{}'
 	);
 	const data = setsFile[species.id];
@@ -179,7 +179,7 @@ function getData(species: string | Species, format: string | Format): AnyObject 
 	format = Dex.formats.get(format);
 	species = dex.species.get(species);
 	const dataFile = JSON.parse(
-		FS(`data/random-battles/${format.mod}/data.json`).readIfExistsSync() || '{}'
+		FS(`data/mods/${format.mod}/random-battles/data.json`).readIfExistsSync() || '{}'
 	);
 	const data = dataFile[species.id];
 	if (!data) return null;
@@ -284,7 +284,7 @@ function battleFactorySets(species: string | Species, tier: string | null, gen =
 	const genNum = parseInt(gen[3]);
 	if (isNaN(genNum) || genNum < 6 || (isBSS && genNum < 7) || (is1v1 && genNum < 9)) return null;
 	const statsFile = JSON.parse(
-		FS(`data/random-battles/gen${genNum}/${isBSS ? `bss-` : is1v1 ? `1v1-` : ``}factory-sets.json`).readIfExistsSync() ||
+		FS(`data/mods/gen${genNum}/random-battles/${isBSS ? `bss-` : is1v1 ? `1v1-` : ``}factory-sets.json`).readIfExistsSync() ||
 		"{}"
 	);
 	if (!Object.keys(statsFile).length) return null;
@@ -440,7 +440,7 @@ function battleFactorySets(species: string | Species, tier: string | null, gen =
 function CAP1v1Sets(species: string | Species) {
 	species = Dex.species.get(species);
 	const statsFile = JSON.parse(
-		FS(`data/random-battles/gen8/cap-1v1-sets.json`).readIfExistsSync() ||
+		FS(`data/mods/gen8/random-battles/cap-1v1-sets.json`).readIfExistsSync() ||
 		"{}"
 	);
 	if (!Object.keys(statsFile).length) return null;
@@ -493,7 +493,7 @@ function CAP1v1Sets(species: string | Species) {
 
 function rrrSets(species: Species) {
 	const rrrData: { [k: string]: { flagshipMove?: string, secondaryMove?: string, otherMoves?: string[] } } =
-		JSON.parse(FS(`data/random-battles/champions/rrr-sets.json`).readIfExistsSync() || '{}');
+		JSON.parse(FS(`data/mods/champions/random-battles/rrr-sets.json`).readIfExistsSync() || '{}');
 	const formatName = Dex.formats.get('gen9championsrosterranchrumble').name;
 	const setsToCheck = [species];
 	if (species.otherFormes) setsToCheck.push(...species.otherFormes.map(pkmn => Dex.species.get(pkmn)));

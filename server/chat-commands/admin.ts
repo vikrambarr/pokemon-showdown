@@ -1059,7 +1059,7 @@ export const commands: Chat.ChatCommands = {
 	async savelearnsets(target, room, user, connection) {
 		this.canUseConsole();
 		this.sendReply("saving...");
-		await FS('data/learnsets.js').write(`'use strict';\n\nexports.Learnsets = {\n` +
+		await FS('data/mods/gen9/learnsets.js').write(`'use strict';\n\nexports.Learnsets = {\n` +
 			Object.entries(Dex.data.Learnsets).map(([id, entry]) => (
 				`\t${id}: {learnset: {\n` +
 				Utils.sortBy(

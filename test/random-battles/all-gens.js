@@ -35,7 +35,7 @@ describe('value rule support (slow)', () => {
 				// Due to frontloading of moveset generation, formats with the new set format do not support
 				// Max Move Counts less than 4
 				if (count < 4) continue;
-				const setsJSON = require(`../../dist/data/random-battles/gen${gen}/sets.json`);
+				const setsJSON = require(`../../dist/data/mods/gen${gen}/random-battles/sets.json`);
 
 				it(`${format.name} should support Max Move Count = ${count}`, () => {
 					testTeam({ format, rounds: 50 }, team => {
@@ -67,7 +67,7 @@ describe('value rule support (slow)', () => {
 					});
 				});
 			} else {
-				const dataJSON = require(`../../dist/data/random-battles/gen${gen}/data.json`);
+				const dataJSON = require(`../../dist/data/mods/gen${gen}/random-battles/data.json`);
 
 				it(`${format.name} should support Max Move Count = ${count}`, () => {
 					testTeam({ format, rounds: 50 }, team => {
@@ -177,7 +177,7 @@ describe("New set format (slow)", () => {
 	};
 	for (const format of Object.keys(formatInfo)) {
 		const filename = formatInfo[format].filename;
-		const setsJSON = require(`../../dist/data/random-battles/${filename}.json`);
+		const setsJSON = require(`../../dist/data/mods/${filename.replace('/', '/random-battles/')}.json`);
 		const dex = common.mod(common.getFormat({ formatid: format }).mod).dex; // verifies format exists
 		const mod = (dex.currentMod === 'base') ? 'gen9' : dex.currentMod;
 		const genNum = dex.gen;
@@ -332,7 +332,7 @@ describe('Battle Factory and BSS Factory data should be valid (slow)', () => {
 	for (const filename of ['gen9/factory-sets', 'gen8/factory-sets', 'gen8/bss-factory-sets', 'gen7/bss-factory-sets', 'gen7/factory-sets', 'gen6/factory-sets']) {
 		it(`${filename}.json should contain valid sets`, function () {
 			this.timeout(0);
-			const setsJSON = require(`../../dist/data/random-battles/${filename}.json`);
+			const setsJSON = require(`../../dist/data/mods/${filename.replace('/', '/random-battles/')}.json`);
 			const mod = filename.split('/')[0] || 'gen' + Dex.gen;
 			const genNum = isNaN(mod[3]) ? Dex.gen : parseInt(mod[3]);
 			const dex = Dex.mod(mod);
@@ -431,7 +431,7 @@ describe('Battle Factory and BSS Factory data should be valid (slow)', () => {
 describe('[Gen 9] BSS Factory data should be valid (slow)', () => {
 	it(`gen9/bss-factory-sets.json should contain valid sets`, function () {
 		this.timeout(0);
-		const setsJSON = require(`../../dist/data/random-battles/gen9/bss-factory-sets.json`);
+		const setsJSON = require(`../../dist/data/mods/gen9/random-battles/bss-factory-sets.json`);
 		const mod = 'gen9';
 		const genNum = 9;
 
@@ -499,7 +499,7 @@ describe('[Gen 9] BSS Factory data should be valid (slow)', () => {
 describe('[Gen 9] 1v1 Factory data should be valid (slow)', () => {
 	it(`gen9/1v1-factory-sets.json should contain valid sets`, function () {
 		this.timeout(0);
-		const setsJSON = require(`../../dist/data/random-battles/gen9/1v1-factory-sets.json`);
+		const setsJSON = require(`../../dist/data/mods/gen9/random-battles/1v1-factory-sets.json`);
 		const mod = 'gen9';
 
 		for (const speciesName in setsJSON) {

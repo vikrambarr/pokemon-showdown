@@ -10,9 +10,9 @@ import {
 	type EffectText, type ModdedEffectText, type OtherNameTable, type TextEffect, type TextLanguage,
 } from './dex-data';
 import type { DexTable } from './dex';
-import type { TagData } from '../data/tags';
+import type { TagData } from '../data/mods/gen9/tags';
 
-const TEXT_DIR = path.resolve(__dirname, '../data/text');
+const TEXT_DIR = path.resolve(__dirname, '../data/mods/gen9/text');
 
 interface RawTextTableData extends Record<OtherNameTable, DexTable<TranslationString>> {
 	Abilities: DexTable<AbilityText>;

@@ -135,7 +135,7 @@ Gigantamax sprites are not considered actual Pokémon formes by the game data. F
 
 Filter them out with `species.placeholderFor`.
 
-For more information on formes whose status as "real" is controversial, see [data/FORMES.md](./../data/FORMES.md)
+For more information on formes whose status as "real" is controversial, see [data/mods/gen9/FORMES.md](./../data/mods/gen9/FORMES.md)
 
 
 "No Ability"

@@ -10,7 +10,7 @@
 import { Dex, toID } from './dex';
 import type { MoveSource } from './dex-species';
 import { Utils } from '../lib/utils';
-import { Tags } from '../data/tags';
+import { Tags } from '../data/mods/gen9/tags';
 import { Teams } from './teams';
 import { PRNG } from './prng';
 import { type RuleTable } from './dex-formats';

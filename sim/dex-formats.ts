@@ -2,7 +2,7 @@ import { Utils } from '../lib/utils';
 import { assignMissingFields, toID, BasicEffect } from './dex-data';
 import type { EventMethods } from './dex-conditions';
 import type { SpeciesData } from './dex-species';
-import { Tags } from '../data/tags';
+import { Tags } from '../data/mods/gen9/tags';
 
 const DEFAULT_MOD = 'gen9';
 const EXISTENCE_TAGS = ['past', 'future', 'lgpe', 'legends', 'unobtainable', 'cap', 'custom', 'nonexistent'];
@@ -434,6 +434,8 @@ export class Format extends BasicEffect implements Readonly<BasicEffect> {
 	 * (Defaults to `true`.)
 	 */
 	readonly rated: boolean | string;
+	declare readonly customDex?: string;
+	declare readonly isHosted?: boolean;
 	/** Game type. */
 	readonly gameType: GameType;
 	/** Number of players, based on game type, for convenience */
@@ -600,6 +602,7 @@ export class DexFormats {
 	readonly dex: ModdedDex;
 	rulesetCache = new Map<ID, Format>();
 	formatsListCache: readonly Format[] | null;
+	custom: { [mod: string]: FormatList } = {};
 
 	constructor(dex: ModdedDex) {
 		this.dex = dex;
@@ -629,7 +632,8 @@ export class DexFormats {
 		if (!Array.isArray(Formats)) {
 			throw new TypeError(`Exported property 'Formats' from "./config/formats.ts" must be an array`);
 		}
-		if (customFormats) Formats = mergeFormatLists(Formats as any, customFormats);
+		Formats = mergeFormatLists(Formats as any, [...(customFormats || []), ...Object.values(this.custom).flat()])
+			.map(format => ({ ...format }));
 
 		let section = '';
 		let column = 1;
@@ -643,6 +647,7 @@ export class DexFormats {
 			}
 			if (!format.section) format.section = section;
 			if (!format.column) format.column = column;
+			if (format.isHosted && this.rulesetCache.has(id)) continue;
 			if (this.rulesetCache.has(id)) throw new Error(`Format #${i + 1} has a duplicate ID: '${id}'`);
 			format.effectType = 'Format';
 			format.baseRuleset = format.ruleset ? format.ruleset.slice() : [];
@@ -664,6 +669,14 @@ export class DexFormats {
 
 		this.formatsListCache = formatsList;
 		return this;
+	}
+
+	reload() {
+		const { Rulesets } = this.dex.data;
+		for (const id of this.rulesetCache.keys()) delete Rulesets[id];
+		this.rulesetCache = new Map();
+		this.formatsListCache = null;
+		for (const format of this.all()) Rulesets[format.id] = { ...format, ruleTable: null };
 	}
 
 	checkDeprecated(format: AnyObject) {

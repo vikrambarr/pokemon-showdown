@@ -23,6 +23,7 @@ import { type MoveRequest, type ChoiceRequest, Side } from './side';
 import { State } from './state';
 import { BattleQueue, type Action } from './battle-queue';
 import { BattleActions } from './battle-actions';
+import { addTooltips } from './tooltips';
 import { Utils } from '../lib/utils';
 declare const __version: any;
 
@@ -1427,6 +1428,7 @@ export class Battle {
 		}
 
 		const requests = this.getRequests(type);
+		if (this.format.customDex) addTooltips(this, requests);
 		for (let i = 0; i < this.sides.length; i++) {
 			this.sides[i].activeRequest = requests[i];
 		}

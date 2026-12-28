@@ -142,6 +142,9 @@ export const readyPromise = cleanupStale().then(() => {
 	}
 
 	Rooms.global.start(Config.subprocessescache);
+	const HostedBattle = require('./hosted-battle');
+	void HostedBattle.refresh();
+	setInterval(() => void HostedBattle.refresh(), 30 * 1000);
 	Verifier.start(Config.subprocessescache);
 	TeamValidatorAsync.start(Config.subprocessescache);
 	Chat.start(Config.subprocessescache);

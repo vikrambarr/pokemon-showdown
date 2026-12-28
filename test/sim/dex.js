@@ -112,7 +112,7 @@ describe('DexText#get', () => {
 	});
 
 	it(`should translate names backed by Dex objects`, () => {
-		const { Tags } = require('../../dist/data/tags');
+		const { Tags } = require('../../dist/data/mods/gen9/tags');
 		assert.deepEqual(Dex.text.get(Dex.types.get('Fire'), 'ja'), { name: 'ほのお' });
 		assert.deepEqual(Dex.text.get(Dex.natures.get('Adamant'), 'ja'), { name: 'いじっぱり' });
 		assert.deepEqual(Dex.text.get(Dex.natures.get('Adamant'), 'en'), { name: 'Adamant' });
@@ -126,7 +126,7 @@ describe('DexText#get', () => {
 		assert.equal(Dex.loadTextData('fr').StatNames['spd:grammar'], 'fs');
 		assert.equal(Dex.loadTextData('fr').StatMediumNames.spd, 'Déf. Spé.');
 		assert.equal(Dex.loadTextData('fr').StatShortNames.spd, 'DSp');
-		const { Tags } = require('../../dist/data/tags');
+		const { Tags } = require('../../dist/data/mods/gen9/tags');
 		assert.equal(Dex.text.get(Tags.physical, 'ja').name, 'ぶつり');
 		assert.equal(Dex.loadTextData('ja').GenderNames.F, 'メス');
 		assert.equal(Dex.loadTextData('ja').ColorNames.Purple, '紫');

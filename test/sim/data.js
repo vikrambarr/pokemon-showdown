@@ -236,8 +236,8 @@ describe('Dex data', () => {
 	});
 
 	it('should have valid Aliases entries', () => {
-		const Aliases = require('../../dist/data/aliases').Aliases;
-		const Tags = require('../../dist/data/tags').Tags;
+		const Aliases = require('../../dist/data/mods/gen9/aliases').Aliases;
+		const Tags = require('../../dist/data/mods/gen9/tags').Tags;
 		for (const aliasid in Aliases) {
 			const targetid = toID(Aliases[aliasid]);
 			if (targetid in Dex.data.Pokedex) {
@@ -269,7 +269,7 @@ describe('Dex data', () => {
 	});
 
 	it('should have valid CompoundWordNames entries', () => {
-		const CompoundWordNames = require('../../dist/data/aliases').CompoundWordNames;
+		const CompoundWordNames = require('../../dist/data/mods/gen9/aliases').CompoundWordNames;
 		const used = new Map();
 		for (const name of CompoundWordNames) {
 			const targetid = toID(name);
@@ -507,7 +507,7 @@ describe('Dex data', () => {
 			// fine, SSB is allowed to; it's not an official format
 			.filter(mod => mod !== 'gen9ssb');
 		// console.log(modNames);
-		const mods = ['data/', ...modNames.map(mod => `data/mods/${mod}/`)];
+		const mods = modNames.map(mod => `data/mods/${mod}/`);
 		const files = ['abilities.js', 'aliases.js', 'conditions.js', 'formats-data.js', 'items.js', 'learnsets.js', 'moves.js', 'natures.js', 'pokedex.js', 'pokemongo.js', 'rulesets.js', 'tags.js', 'typechart.js'];
 		for (const mod of mods) {
 			for (const file of files) {

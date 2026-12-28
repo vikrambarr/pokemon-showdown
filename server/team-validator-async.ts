@@ -9,6 +9,7 @@
 
 import { TeamValidator } from '../sim/team-validator';
 import * as ConfigLoader from './config-loader';
+import { sendDex } from './hosted-battle';
 
 export const PM = new QueryProcessManager<{
 	formatid: string, options?: { removeNicknames?: boolean }, team: string,
@@ -58,6 +59,8 @@ export class TeamValidatorAsync {
 		if (team.length > (25 * 1024 - 6)) { // don't even let it go to the child process
 			return Promise.resolve('0Your team is over 25KB. Please use a smaller team.');
 		}
+		if (this.format.isHosted) return Promise.resolve(`1${team}`);
+		sendDex(PM, this.format);
 		return PM.query({ formatid, options, team });
 	}
 

@@ -138,6 +138,8 @@ export class QueryProcessWrapper<T, U> implements ProcessWrapper {
 				return;
 			}
 
+			if (message.startsWith('EVAL\n')) return;
+
 			const nlLoc = message.indexOf('\n');
 			if (nlLoc <= 0) throw new Error(`Invalid response ${message}`);
 			const taskId = parseInt(message.slice(0, nlLoc));

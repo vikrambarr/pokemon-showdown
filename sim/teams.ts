@@ -129,11 +129,12 @@ export const Teams = new class Teams {
 			if (buf) buf += ']';
 
 			// name
-			buf += (set.name || set.species);
+			const name = set.name || set.species.split('+')[0];
+			buf += name;
 
 			// species
 			const id = this.packName(set.species || set.name);
-			buf += `|${this.packName(set.name || set.species) === id ? '' : id}`;
+			buf += `|${this.packName(name) === id ? '' : id}`;
 
 			// item
 			buf += `|${this.packName(set.item)}`;
@@ -241,7 +242,7 @@ export const Teams = new class Teams {
 			// species
 			j = buf.indexOf('|', i);
 			if (j < 0) return null;
-			set.species = this.unpackName(buf.substring(i, j), Dex.species) || set.name;
+			set.species = buf.substring(i, j).split('+').map(name => this.unpackName(name, Dex.species)).join('+') || set.name;
 			i = j + 1;
 
 			// item
@@ -257,7 +258,7 @@ export const Teams = new class Teams {
 			const species = Dex.species.get(set.species);
 			set.ability = ['', '0', '1', 'H', 'S'].includes(ability) ?
 				species.abilities[ability as '0' || '0'] || (ability === '' ? '' : '!!!ERROR!!!') :
-				this.unpackName(ability, Dex.abilities);
+				ability.split('/').map(name => this.unpackName(name, Dex.abilities)).join(' / ');
 			i = j + 1;
 
 			// moves
@@ -348,7 +349,7 @@ export const Teams = new class Teams {
 	/** Very similar to toID but without the lowercase conversion */
 	packName(this: void, name: string | undefined | null) {
 		if (!name) return '';
-		return name.replace(/[^A-Za-z0-9]+/g, '');
+		return name.replace(/[^A-Za-z0-9+/]+/g, '');
 	}
 
 	/** Will not entirely recover a packed name, but will be a pretty readable guess */
@@ -373,16 +374,17 @@ export const Teams = new class Teams {
 	}
 
 	exportSet(set: PokemonSet, { hideStats, removeNicknames, useStatPoints }: ExportOptions = {}) {
+		const [species, fusion, alt] = set.species.split('+');
 		let out = ``;
 
 		// core
-		if (typeof removeNicknames === 'function' && set.name && set.name !== set.species) {
-			set.name = removeNicknames(set.name) || set.species;
+		if (typeof removeNicknames === 'function' && set.name && set.name !== species) {
+			set.name = removeNicknames(set.name) || species;
 		}
-		if (set.name && set.name !== set.species && removeNicknames !== true) {
-			out += `${set.name} (${set.species})`;
+		if (set.name && set.name !== species && removeNicknames !== true) {
+			out += `${set.name} (${species})`;
 		} else {
-			out += set.species;
+			out += species;
 		}
 		if (set.gender === 'M') out += ` (M)`;
 		if (set.gender === 'F') out += ` (F)`;
@@ -418,6 +420,8 @@ export const Teams = new class Teams {
 		if (set.teraType && !useStatPoints) {
 			out += `Tera Type: ${set.teraType}  \n`;
 		}
+		if (fusion) out += `Fusion: ${fusion}  \n`;
+		if (alt) out += `Alt: ${alt}  \n`;
 
 		// stats
 		if (!hideStats) {
@@ -502,6 +506,8 @@ export const Teams = new class Teams {
 		} else if (line.startsWith('Tera Type: ')) {
 			line = line.slice(11);
 			set.teraType = aggressive ? line.replace(/[^a-zA-Z0-9]/g, '') : line;
+		} else if (line.startsWith('Fusion: ') || line.startsWith('Alt: ')) {
+			set.species += `+${line.split(': ')[1]}`;
 		} else if (line === 'Gigantamax: Yes') {
 			set.gigantamax = true;
 		} else if (line.startsWith('EVs: ')) {
@@ -634,13 +640,15 @@ export const Teams = new class Teams {
 		if (mod === 'gen9ssb') {
 			TeamGenerator = require(`../data/mods/gen9ssb/random-teams`).default;
 		} else if (formatID.includes('gen9babyrandombattle')) {
-			TeamGenerator = require(`../data/random-battles/gen9baby/teams`).default;
+			TeamGenerator = require(`../data/mods/gen9baby/random-battles/teams`).default;
 		} else if (formatID.includes('gen9randombattle') && format.ruleTable?.has('+tag:cap')) {
-			TeamGenerator = require(`../data/random-battles/gen9cap/teams`).default;
+			TeamGenerator = require(`../data/mods/gen9cap/random-battles/teams`).default;
 		} else if (formatID.includes('gen9freeforallrandombattle')) {
-			TeamGenerator = require(`../data/random-battles/gen9ffa/teams`).default;
+			TeamGenerator = require(`../data/mods/gen9ffa/random-battles/teams`).default;
+		} else if (Dex.mod(mod).files) {
+			TeamGenerator = Dex.mod(mod).loadFile('random-battles/teams').default;
 		} else {
-			TeamGenerator = require(`../data/random-battles/${mod}/teams`).default;
+			TeamGenerator = require(`../data/mods/${mod}/random-battles/teams`).default;
 		}
 
 		return new TeamGenerator(format, seed);
